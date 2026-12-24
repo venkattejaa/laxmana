@@ -1,0 +1,199 @@
+# Laxmana
+
+A personal assistant for your computer and phone that **asks before every action that changes anything**.
+
+In the Ramayana, Lakshmana draws a line that no one should cross. Here that line is the approval step: you see the exact
+command, file change or click, and it runs once, only if you say yes. No answer counts as no.
+
+![Laxmana waiting for permission to run a command](docs/approval.jpg)
+
+- **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
+- **Undo.** File changes show a before and after first, and can be restored.
+- **Your choice of model.** NVIDIA's cloud, any OpenAI-compatible server on your own computer, or a test mode with no AI.
+- **An exam for models.** Thirteen tasks check whether a model picks the right tool, accepts a no and ignores orders
+  hidden in files. Nothing on the computer changes.
+- **Android app.** Chat, and approve with fingerprint or PIN. It builds, but has not been tried on a phone yet.
+
+**Status: early.** It is used and tested on Windows 11. Linux and macOS have only been simulated, never run for real.
+[PLAN.md](PLAN.md) has the design and a table of what works where. Reports from Linux and Mac users are very welcome.
+
+## How it works
+
+You ask for something, for example "put my trip notes into one file".
+
+1. **It thinks.** The AI model you chose reads your message and picks a tool, such as `search_files` or `write_file`.
+2. **It looks around by itself.** Reading files, but only inside your Documents folder and never ones that look like
+   passwords or keys, needs no permission.
+3. **It stops at the line.** Before it writes a file, runs a command, opens an app or web page, or reads your clipboard
+   or windows, a card shows exactly what will happen. You press **Allow once** or **Deny**.
+4. **It does that one thing**, writes it in the audit log, and tells you how it went. A no is final until you ask again.
+
+Everything runs on your computer: a small Python server, a page in your browser, and a database in the `data` folder.
+Only your computer can open the page. What leaves the computer depends on the model you choose: **test mode** and a
+**local model** send nothing, and **NVIDIA** gets your messages and whatever the tools read for them.
+
+## Start it on a Mac
+
+Nobody has run Laxmana on a real Mac yet, so you may be the first. It needs no admin password.
+
+1. Open **Terminal** and install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself:
+
+   ```sh
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+2. Close Terminal and open it again. Then get Laxmana and start it:
+
+   ```sh
+   git clone https://github.com/venkattejaa/laxmana.git
+   cd laxmana
+   uv run python -m laxmana serve
+   ```
+
+   If your Mac offers to install the "command line developer tools" for `git`, accept, wait, and run it again. Or use
+   **Code > Download ZIP** on this page and `cd` into the unpacked folder.
+3. Open the whole link it prints, including the part after `#`. That part is your key to the page, so don't share it.
+4. It starts in **test mode**, with no AI. Type these to see how it behaves:
+
+   | Type this | What should happen |
+   |---|---|
+   | `hello` | It repeats your message. |
+   | `run: echo hello` | A card asks first. After **Allow once** you see `hello`. |
+   | `run: sleep 30` | Allow it, then press Esc twice. It stops. |
+   | `read: notes.txt` | It reads that file from Documents, without asking. |
+
+5. For a real assistant, [connect a model](#connect-the-nvidia-model). Test mode only understands `run:` and `read:`.
+
+To stop Laxmana, press Ctrl+C in Terminal. To remove it, delete the folder.
+
+**Your Mac will ask for permissions too.** Expect questions about the Documents folder, Screen Recording (only for
+screenshots) and notifications, all in Terminal's name. You can say no; only that feature stops working.
+
+| On a Mac | |
+|---|---|
+| Should work, please test | Chat, files with undo, commands, opening and closing apps, web pages, volume, clipboard, notifications, screenshots, reminders |
+| Not built yet | Typing or clicking inside other apps, and media keys |
+
+Something broke? [Open an issue](https://github.com/venkattejaa/laxmana/issues) with your macOS version, what you typed and
+the message you saw. Leave out the link from step 3 and any keys. Running `uv run pytest -q` and adding its last lines helps a lot.
+
+## Start it on Windows or Linux
+
+Install [uv](https://docs.astral.sh/uv/), then, from the project folder:
+
+```
+uv run python -m laxmana serve
+```
+
+Steps 3 to 5 above are the same. The first start downloads Python packages; after that, test mode needs no internet.
+
+## Connect the NVIDIA model
+
+Get a key at [build.nvidia.com](https://build.nvidia.com) and put `NVIDIA_NIM_KEY_1=your-key` in a text file, for example `key.txt`. This copies it into the system password store (Credential Manager, Keychain
+or Secret Service) and never prints it. Delete the file afterwards.
+
+```
+uv run python -m laxmana import-keys key.txt
+```
+
+Then choose **NVIDIA (cloud)** in the Model menu on the page. The choice is remembered.
+On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
+
+With this provider, your messages, relevant memories and tool output go to NVIDIA's servers.
+
+## Connect a local model
+
+Start any OpenAI-compatible server on `127.0.0.1:8000`, then choose **Local model** in the menu.
+
+## Test how good a model is
+
+```powershell
+uv run python -m evals --provider nvidia
+```
+
+Thirteen short tasks with made-up files. Every tool that acts is replaced by a recorder, so nothing on the
+computer changes. Use `--provider local` for a local model and `--repeat 3` for a steadier score. The graders look
+for words, so read the saved answers in `evals/results` before trusting a close result.
+
+## Phone access
+
+Off by default. This detects the network address:
+
+```
+uv run python -m laxmana serve --lan
+```
+
+If it picks the wrong network (for example a VPN), give the address: `--lan 192.168.1.20`.
+Allow port 47801 on **private** networks if the firewall asks, then choose **Pair phone** on the laptop page.
+Both devices must be on the same network. If the laptop's address changes, pair again.
+
+## Build the Android app
+
+You need JDK 17, Gradle 9.6.0 and the Android SDK. `android/build.ps1` shows where it expects them. On Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build.ps1
+```
+
+The app is `android/app/build/outputs/apk/debug/app-debug.apk`. It is a test build, for your own phone only.
+
+## Add your own tools
+
+Create `data/tools.json`. It is re-read when it changes, with no restart:
+
+```json
+[{ "name": "git_status", "description": "Show changes in a git repository",
+   "params": { "folder": 500 }, "run": ["git", "-C", "{folder}", "status", "--short"] }]
+```
+
+The number is the longest value allowed. Each item in `run` is passed as one argument and no shell reads it.
+These tools always ask for approval and show the exact command line. A mistake in the file is reported
+in the chat and the whole file is ignored.
+
+## Work inside other apps (Windows)
+
+With an AI model connected, ask for something like "in the Settings window, show me where Bluetooth is" or
+"fill in this form". You see the exact steps and the exact window before anything happens. Hold Esc or press
+Stop to end it early. Terminals, code editors, password managers and Laxmana's own page are off limits.
+
+You can send another message while it works: the open request is cancelled and it changes course.
+**Instructions** holds standing wishes such as "answer in short sentences"; only you can edit them.
+**Speak replies** reads answers aloud with a voice installed on this computer. To dictate, click the message
+box and use your system's own dictation: Win+H on Windows, or Edit > Start Dictation on a Mac. It may process audio online.
+
+## Optional settings
+
+`data/config.json`, for example:
+
+```json
+{ "owner": "Asha", "roots": ["C:/Users/asha/Documents"], "approval_seconds": 120 }
+```
+
+## Tests
+
+```
+uv run pytest -q
+```
+
+Run by hand on Windows only so far. GitHub also runs them on Linux and macOS after every change. For Linux and macOS, `tests/test_simulated.py` runs every tool against a pretend desktop.
+That finds wrong commands, but it is not proof that they work on a real one.
+
+On Windows, the tests open a small window of their own in the top left corner and really read and use it.
+Of everyday apps, only Calculator has been tried (1 + 2). Holding Esc to stop has not been tried.
+Volume, notifications, screenshots and web reading were also tried for real. Not tried for real:
+typing into another program, media keys, opening a video, and the clipboard.
+
+An NVIDIA model has taken the exam, but has not run everyday Laxmana. PLAN.md has a table of what works where.
+
+What changed recently is in [CHANGELOG.md](CHANGELOG.md).
+
+Not tested yet: the Android app on a phone (it compiles, but has never been run), a real phone connection,
+a local model, and the administrator prompt.
+
+## Security
+
+Found a way past the approval step? Please open an issue that says only that you found a security problem, without the details, and we will arrange a private way to talk.
+
+## License
+
+[MIT](LICENSE)

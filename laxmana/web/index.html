@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laxmana</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body data-state="offline">
+<aside>
+  <div id="who">
+    <svg id="ring" viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="glow" cx="60" cy="60" r="30"/>
+      <circle class="track" cx="60" cy="60" r="48"/>
+      <circle class="line" cx="60" cy="60" r="48" pathLength="100"/>
+      <circle class="core" cx="60" cy="60" r="9"/>
+    </svg>
+    <div>
+      <h1>Laxmana</h1>
+      <p id="doing" role="status">Connecting…</p>
+    </div>
+    <button id="menu" aria-expanded="false" aria-controls="tools">Menu</button>
+  </div>
+  <div id="tools">
+    <div id="chats">
+      <label for="chat-list">Chat</label>
+      <select id="chat-list"></select>
+      <button id="new-chat">New chat</button>
+      <button id="delete-chat">Delete chat</button>
+    </div>
+    <nav aria-label="Tools">
+      <button id="show-memory">Memory</button>
+      <button id="show-reminders">Reminders</button>
+      <button id="show-files">Changed files</button>
+      <button id="show-instructions">Instructions</button>
+      <button id="show-audit">Audit log</button>
+      <button id="pair">Pair phone</button>
+      <button id="show-devices">Devices</button>
+      <button id="speak" aria-pressed="false">Speak replies: off</button>
+    </nav>
+    <label for="provider">Model</label>
+    <select id="provider"></select>
+    <p id="status">Connecting…</p>
+  </div>
+</aside>
+<main>
+  <div id="chat" aria-live="polite"></div>
+  <section id="approvals" aria-label="Waiting for your approval"></section>
+  <form id="form">
+    <textarea id="text" rows="2" placeholder="Message Laxmana" aria-label="Message"></textarea>
+    <button type="submit" class="main">Send</button>
+    <button type="button" id="stop" title="Or press Esc twice on this page">Stop</button>
+  </form>
+</main>
+<dialog id="panel"><div id="panel-body"></div><button id="close">Close</button></dialog>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,370 @@
+"use strict";
+// All text goes in through textContent, so nothing from the model or a file can become HTML.
+const $ = (id) => document.getElementById(id);
+const MAIN = "main"; // the chat the phone app shows
+let session = sessionStorage.getItem("chat") || MAIN;
+if (location.hash.length > 1) {
+  sessionStorage.setItem("token", location.hash.slice(1));
+  history.replaceState(null, "", "/");
+}
+const token = sessionStorage.getItem("token") || "";
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Error " + r.status);
+  return data;
+}
+
+// Shows ```code```, `code` and **bold** from a reply. Builds elements, never HTML.
+function rich(text) {
+  const box = el("div");
+  text.split(/```[^\n`]*\n([\s\S]*?)```\n?/).forEach((part, i) => {
+    if (i % 2) return box.append(el("pre", part.replace(/\n$/, "")));
+    part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach((bit, j) => {
+      if (j % 2) box.append(bit[0] === "`" ? el("code", bit.slice(1, -1)) : el("strong", bit.slice(2, -2)));
+      else if (bit) box.append(bit);
+    });
+  });
+  return box;
+}
+
+function add(node, fresh) {
+  const chat = $("chat");
+  $("hello")?.remove();
+  if (fresh) node.classList.add("new");
+  chat.append(node);
+  if (atEnd || !fresh || node.classList.contains("user")) toEnd();
+}
+// Follows new messages, but never pulls someone away from what they are reading.
+let atEnd = true, tall = 0;
+const toEnd = () => { $("chat").scrollTop = $("chat").scrollHeight; atEnd = true; };
+$("chat").onscroll = () => { const c = $("chat"); if (c.clientHeight === tall) atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
+new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); }).observe($("chat")); // an approval card takes room from the chat
+function say(role, text, fresh = true) {
+  const node = role === "assistant" ? rich(text) : el("div", text);
+  node.className = "msg " + role;
+  add(node, fresh);
+}
+
+const WORDS = {
+  run_command: "run a command", run_admin: "run a command as administrator", run_python: "run a Python script",
+  write_file: "write a file", edit_file: "change a file", restore_file: "restore a file", delete_file: "delete a file",
+  open_app: "open an app", close_app: "close an app", open_url: "open a link", lock_screen: "lock the screen",
+  set_volume: "change the volume", media_control: "control what is playing", play_media: "play from YouTube",
+  get_clipboard: "read the clipboard", set_clipboard: "replace the clipboard", notify: "show a notification",
+  set_timer: "set a timer", set_reminder: "set a reminder", screenshot: "take a screenshot", type_text: "type text",
+  press_key: "press a key", list_windows: "list open windows", read_window: "read a window", do_steps: "use an app",
+  read_web_page: "read a web page", search_text: "search inside files", read_file: "read a file", list_dir: "look in a folder",
+  search_files: "find files", system_info: "check this computer", remember: "save to memory", recall: "check its memory",
+};
+const words = (tool) => (Object.hasOwn(WORDS, tool) ? WORDS[tool] : "use " + tool);
+
+// What Laxmana is doing. Waiting for an answer comes first, whichever chat it is in.
+const busy = new Set();
+let online = false, step = null;
+function show() {
+  const waiting = document.querySelector(".approval"), running = step?.isConnected && step.classList.contains("running");
+  const [state, text] = !online ? ["offline", "Not connected"]
+    : waiting ? ["waiting", "Waiting for your answer"]
+    : running ? ["working", "Working: " + step.dataset.words]
+    : busy.has(session) ? ["thinking", "Thinking"]
+    : speechSynthesis.speaking ? ["speaking", "Speaking"]
+    : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
+  document.body.dataset.state = state;
+  if ($("doing").textContent !== text) $("doing").textContent = text;
+}
+
+function showStep(tool, state) {
+  if (state === "running") {
+    step = el("div", undefined, "step running");
+    step.dataset.words = words(tool);
+    step.append(el("i"), el("span", step.dataset.words));
+    return add(step, true);
+  }
+  if (!step?.isConnected) return;
+  step.classList.replace("running", state);
+  if (state !== "done") step.lastChild.textContent += ` (${state})`;
+}
+
+function hello() {
+  const box = el("div"), tries = el("div");
+  box.id = "hello";
+  for (const text of ["How is this laptop doing?", "Find my newest notes", "Remind me tomorrow at 9:00 to "]) {
+    const b = el("button", text.trim() + (text.endsWith(" ") ? "…" : ""));
+    b.onclick = () => { $("text").value = text; $("text").focus(); };
+    tries.append(b);
+  }
+  box.append(el("h2", "What should I do?"), el("p", "I can read your documents on my own. I ask you before I change files, use apps or visit web pages."), tries);
+  $("chat").append(box);
+}
+
+// Lines keep their + and -, so colour is never the only difference.
+function diffView(text) {
+  const pre = el("pre");
+  for (const line of text.replace(/\n$/, "").split("\n")) {
+    pre.append(el("span", line + "\n", { "+": "added", "-": "removed" }[line[0]] || ""));
+  }
+  return pre;
+}
+
+function showApproval(a) {
+  if (document.querySelector(`[data-id="${CSS.escape(a.id)}"]`)) return;
+  const card = el("div", undefined, "approval");
+  card.dataset.id = a.id;
+  const fuse = el("div", undefined, "fuse"), left = el("span", undefined, "left");
+  const seconds = () => Math.max(0, Math.round(a.expires - Date.now() / 1000));
+  fuse.style.animationDuration = seconds() + "s";
+  const tick = () => { left.textContent = `${Math.floor(seconds() / 60)}:${String(seconds() % 60).padStart(2, "0")} left, then it counts as no`; };
+  const timer = setInterval(() => (card.isConnected ? tick() : clearInterval(timer)), 1000);
+  tick();
+  card.append(fuse, el("h2", `Let Laxmana ${words(a.tool)}?`));
+  if (a.session_id !== session) card.append(el("p", "Asked in another chat: " + chatName(a.session_id)));
+  for (const [name, value] of Object.entries(a.args)) card.append(el("div", name), name === "changes" ? diffView(value) : el("pre", value));
+  const answer = async (approve) => {
+    card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    try { await api("POST", "/api/approvals/" + a.id, { digest: a.digest, approve }); }
+    catch (e) { say("note", "Approval not accepted: " + e.message); }
+    card.remove();
+    show();
+  };
+  const no = el("button", "Deny"), yes = el("button", "Allow once", "main");
+  no.onclick = () => answer(false);
+  yes.onclick = () => answer(true);
+  const answers = el("div", undefined, "answers");
+  answers.append(no, yes, left);
+  card.append(answers);
+  $("approvals").append(card);
+  show();
+}
+
+// Only voices installed on this computer: others send the text to a cloud service.
+let speaking = false;
+speechSynthesis.getVoices(); // browsers load the list after the first request
+const localVoice = () => {
+  const v = speechSynthesis.getVoices().filter((x) => x.localService);
+  return v.find((x) => x.default) || v[0];
+};
+function speak(text) {
+  const voice = localVoice();
+  if (!speaking || !voice) return;
+  const u = new SpeechSynthesisUtterance(text.slice(0, 1500));
+  u.voice = voice;
+  u.lang = voice.lang;
+  u.onstart = u.onend = u.onerror = show;
+  speechSynthesis.speak(u);
+}
+$("speak").onclick = () => {
+  if (!speaking && !localVoice()) return say("note", "This browser has no voice installed on this computer.");
+  speaking = !speaking;
+  if (!speaking) speechSynthesis.cancel();
+  $("speak").textContent = "Speak replies: " + (speaking ? "on" : "off");
+  $("speak").setAttribute("aria-pressed", speaking);
+};
+
+function onEvent(e) {
+  handle(e);
+  show();
+}
+function handle(e) {
+  if (e.type === "message" && e.role === "user") busy.add(e.session_id);
+  if (e.type === "idle") busy.delete(e.session_id);
+  if (e.type === "notice") return say("note", e.detail);
+  if (e.type === "paired") return say("note", "Phone paired: " + e.name);
+  if (e.type === "approval") return showApproval(e.approval);
+  if (e.type === "approval_closed") return document.querySelector(`[data-id="${CSS.escape(e.id)}"]`)?.remove();
+  if (e.type === "chat_deleted") return e.session_id === session ? openChat(MAIN) : listChats();
+  if (e.type === "message" && e.role === "user") listChats();
+  if (e.session_id !== session) return;
+  if (e.type === "message") {
+    say(e.role, e.content);
+    speechSynthesis.cancel();
+    if (e.role === "assistant") speak(e.content);
+  }
+  if (e.type === "tool") showStep(e.tool, e.state);
+  if (e.type === "idle" && step?.classList.contains("running")) showStep("", "stopped"); // stopped part-way
+  if (e.type === "error") say("note", e.detail);
+}
+
+const NAMES = { fake: "Test mode (no AI)", nvidia: "NVIDIA (cloud)", local: "Local model" };
+let current = "";
+$("provider").onchange = async () => {
+  const want = $("provider").value;
+  try {
+    if (want === "nvidia" && !confirm("Your messages, saved facts and tool output will be sent to NVIDIA. Continue?")) return;
+    current = (await api("POST", "/api/provider", { provider: want })).provider;
+  } catch (e) { say("note", e.message); }
+  finally { $("provider").value = current; }
+};
+
+// Chats
+let chats = [];
+function chatName(id) {
+  const title = chats.find((c) => c.id === id)?.title || "New chat";
+  return id === MAIN ? "Main, also on the phone" : title;
+}
+async function listChats() {
+  try { chats = await api("GET", "/api/sessions"); } catch { return; }
+  const ids = [...new Set([MAIN, session, ...chats.map((c) => c.id)])];
+  $("chat-list").replaceChildren(...ids.map((id) => new Option(chatName(id), id)));
+  $("chat-list").value = session;
+}
+async function openChat(id) {
+  session = id;
+  sessionStorage.setItem("chat", id);
+  speechSynthesis.cancel();
+  await reload().catch((e) => say("note", e.message));
+  $("text").focus();
+}
+$("chat-list").onchange = () => openChat($("chat-list").value);
+// Not randomUUID: some browsers offer that only on https pages.
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+$("new-chat").onclick = () => openChat(newId());
+$("delete-chat").onclick = async () => {
+  if (!confirm(`Delete the messages in "${chatName(session)}"? This can't be undone. The audit log keeps its record of actions.`)) return;
+  try { await api("DELETE", "/api/sessions/" + session); } catch (e) { say("note", e.message); }
+};
+
+async function reload() {
+  const wanted = session;
+  const [status, messages, approvals] = await Promise.all([
+    api("GET", "/api/status"), api("GET", `/api/sessions/${wanted}/messages`), api("GET", "/api/approvals"), listChats()]);
+  if (wanted !== session) return; // another chat was opened meanwhile
+  $("chat").replaceChildren();
+  $("approvals").replaceChildren();
+  messages.forEach((m) => say(m.role, m.content, false));
+  if (!messages.length) hello();
+  approvals.forEach(showApproval);
+  busy.clear();
+  status.busy.forEach((id) => busy.add(id));
+  online = true;
+  show();
+  $("status").textContent = "Connected" + (status.phone_access ? ", phone access on" : "");
+  $("provider").replaceChildren(...status.providers.map((p) => new Option(NAMES[p] || p, p)));
+  $("provider").value = current = status.provider;
+}
+
+async function listen() {
+  for (;;) {
+    try {
+      const r = await fetch("/api/events", { headers: { Authorization: "Bearer " + token } });
+      if (r.status === 401) {
+        $("status").textContent = "Not signed in. Open the link printed when Laxmana started.";
+        return;
+      }
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        let end;
+        while ((end = buffer.indexOf("\n\n")) >= 0) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (block.startsWith("event: ready")) await reload();
+          else if (block.startsWith("data: ")) onEvent(JSON.parse(block.slice(6)));
+        }
+      }
+    } catch { /* reconnect below */ }
+    $("status").textContent = "Disconnected, retrying…";
+    online = false;
+    show();
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+}
+
+$("form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  try { await api("POST", "/api/chat", { session_id: session, text }); $("text").value = ""; }
+  catch (e) { say("note", e.message); }
+};
+$("text").onkeydown = (ev) => {
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("form").requestSubmit(); }
+};
+const stop = () => {
+  speechSynthesis.cancel();
+  return api("POST", `/api/sessions/${session}/stop`).catch((e) => say("note", e.message));
+};
+$("stop").onclick = stop;
+let lastEsc = 0;
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || ev.repeat || ev.isComposing || $("panel").open) return;
+  if (ev.timeStamp - lastEsc < 600) { lastEsc = 0; stop(); } else lastEsc = ev.timeStamp;
+});
+$("menu").onclick = () => $("menu").setAttribute("aria-expanded", $("menu").closest("aside").classList.toggle("open"));
+$("close").onclick = () => $("panel").close();
+
+function open(title, ...nodes) {
+  $("panel-body").replaceChildren(el("h2", title), ...nodes);
+  if (!$("panel").open) $("panel").showModal();
+}
+function row(text, label, action) {
+  const r = el("div", undefined, "row");
+  r.append(el("span", text));
+  if (label) { const b = el("button", label); b.onclick = action; r.append(b); }
+  return r;
+}
+const guard = (fn) => () => fn().catch((e) => open("Not available", el("p", e.message)));
+
+$("pair").onclick = guard(async () => {
+  const p = await api("POST", "/api/pair/start");
+  const img = el("img");
+  img.src = p.qr;
+  img.alt = "Pairing QR code";
+  open("Pair phone", el("p", "Scan with the phone's camera. Works once, for 5 minutes."), img, el("pre", p.link));
+});
+const devices = guard(async () => {
+  const list = await api("GET", "/api/devices");
+  open("Devices", ...(list.length ? list.map((d) => row(d.name + (d.revoked ? " (removed)" : ""), d.revoked ? "" : "Remove",
+    async () => { await api("DELETE", "/api/devices/" + d.id); devices(); })) : [el("p", "No phones paired.")]));
+});
+const memory = guard(async () => {
+  const list = await api("GET", "/api/memory");
+  open("Memory", ...(list.length ? list.map((m) => row(m.fact, "Forget",
+    async () => { await api("DELETE", "/api/memory/" + m.id); memory(); })) : [el("p", "Nothing saved yet.")]));
+});
+const reminders = guard(async () => {
+  const list = await api("GET", "/api/reminders");
+  open("Reminders", ...(list.length ? list.map((r) => row(`${new Date(r.due * 1000).toLocaleString()}  ${r.message}`, "Cancel",
+    async () => { await api("DELETE", "/api/reminders/" + r.id); reminders(); })) : [el("p", "Nothing waiting.")]));
+});
+$("show-reminders").onclick = reminders;
+$("show-files").onclick = guard(async () => {
+  const list = await api("GET", "/api/files");
+  open("Files Laxmana changed", el("p", "Restore brings back the copy from before the last change. You see the difference first."),
+    ...(list.length ? list.map((f) => row(`${f.path}  (${f.why} ${f.at})`, "Restore", async () => {
+      try { await api("POST", "/api/files/restore", { session_id: session, path: f.path }); $("panel").close(); }
+      catch (e) { open("Not available", el("p", e.message)); }
+    })) : [el("p", "None yet.")]));
+});
+$("show-instructions").onclick = guard(async () => {
+  const box = el("textarea"), save = el("button", "Save");
+  box.rows = 8;
+  box.maxLength = 2000;
+  box.className = "wide";
+  box.setAttribute("aria-label", "Instructions");
+  box.value = (await api("GET", "/api/instructions")).text;
+  save.onclick = guard(async () => { await api("POST", "/api/instructions", { text: box.value }); $("panel").close(); });
+  open("Instructions", el("p", "Laxmana follows these in every chat. It can't change them itself. Don't put passwords here."), box, save);
+});
+$("show-devices").onclick = devices;
+$("show-memory").onclick = memory;
+$("show-audit").onclick = guard(async () => {
+  const list = await api("GET", "/api/audit");
+  open("Audit log", ...list.map((a) => row(`${new Date(a.at * 1000).toLocaleString()}  ${a.tool}  ${a.outcome}  (${a.who})  ${a.args}`)));
+});
+listen();

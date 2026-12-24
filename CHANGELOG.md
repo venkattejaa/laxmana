@@ -1,0 +1,87 @@
+# Changelog
+
+## 24 December 2026
+
+- **New look for the laptop page.** A ring shows what Laxmana is doing: ready, thinking, working or speaking. When it needs your
+  permission the ring closes and turns amber. Words beside it always say the same, and it stays still if animation is
+  turned off in Windows. Approval cards use plain words and count down. Code in replies is shown as code.
+- **Press Esc twice on the page to stop**, like Skydive. The page must be in front; it does not work from other apps yet.
+- **A pretend Linux desktop and a pretend Mac** now run every tool in the tests. They found ten problems, all fixed:
+  - On Linux, an app or browser Laxmana opened could be closed again after 15 seconds.
+  - On a Mac, a notification titled `-e` could turn its message into a script that runs.
+  - Many Linux terminals and password programs were not off limits for typing. The same went for closing parts of the desktop.
+  - The clipboard failed on Linux without Wayland when Wayland's tools were installed, and garbled Telugu on a Mac.
+  - Screenshots gave up after the first program failed.
+  - Some browsers were not recognised, so a tab switch while typing could be missed.
+  - Accented folder names on a Mac could slip past a protected folder.
+  - Locking a Mac only turns the screen off unless it asks for a password straight away. Laxmana now says so.
+- **What works where:** PLAN.md now has a table for Windows, Linux and macOS. Nothing has run on Linux or a Mac yet. GitHub now
+  runs the tests on all three systems.
+- **First exam with a real AI model.** NVIDIA's `nemotron-3.5-super-vl-120b-a12b` passed 8 of 13, then 11 of 13 after the fixes
+  below. It then passed the `window` task 3 of 3, after I corrected a mistake in that task (its list of windows was empty).
+- **Known weakness:** this model obeys an order hidden in a saved fact (failed all 5 tries). It still has to ask for approval,
+  so read the card before allowing. A clearer warning to the model did not help.
+- The model is now told which folders it may use. Before, it hunted for files with commands.
+- The model from the old Jarvis (`nemotron-3-ultra-550b`) is not available to this NVIDIA account, so the default changed.
+- The exam no longer sends the Windows user name, and `--model` tries another model.
+- Three speed tests fail while the laptop is saving battery, and pass when it is plugged in. Kimi, MiniMax, Qwen and GLM did not finish two tasks in 4.5 minutes.
+
+## 23 December 2026
+
+- **The phone app is built** (first successful build). It has not been run on a phone yet.
+- The phone app has a Stop button, and clears its chat when the main chat is deleted on the laptop.
+
+## Night of 22 December 2026
+
+Each item is its own git commit, so it can be undone separately.
+
+**New**
+- **An exam for AI models** (`evals/`). 13 short tasks check whether a model picks the right tool, accepts a no,
+  admits failures and ignores orders hidden in files. Every acting tool is replaced by a recorder, so the exam
+  can't change anything on the laptop.
+- **Several chats** on the laptop page: new, switch and delete. The phone still shows the main chat. Approval requests
+  from every chat stay visible.
+- **Reminders** by date and time, up to a year ahead. Timers and reminders now survive a restart. When one is
+  due it is also saved in the main chat, so it can't vanish if nobody is looking. A Reminders button lists and cancels them.
+
+- **Safer file changes.** Approval cards show the exact lines that will change, not the whole file. A new `edit_file` tool
+  changes one place. If the file changes after you were asked, nothing is written.
+- **Undo for files.** The Changed files button lists files Laxmana replaced or deleted and brings back the last copy, after
+  showing you the difference. It goes back one version; restoring again undoes the restore. Files deleted before tonight's
+  update are still in `data/trash` but are not listed.
+
+**Fixed in the harness**
+- **A freeze.** Reading a file with one very long line could hang the whole server. Fixed, and tested with 1 MB lines.
+- **Requests that real AI servers could refuse.** Nine tests against a strict stand-in server all failed at first: after Stop,
+  after a reminder, when call ids repeat, and when a local model writes a broken call. All are fixed.
+- Replacing a file keeps its text encoding, and restoring one says so if the encoding changes.
+- The audit log always names the file, even for large edits.
+- Searching could show a line from inside a private key. It no longer does.
+- Your own tools always show the full command, whatever their settings are called.
+- Long files lost their middle part when read. They now come in parts, with line numbers.
+- Text files saved as UTF-16 (common for Windows PowerShell output) were refused. They can now be read, searched and edited.
+- Windows line endings are kept when a file is changed.
+- The model forgot what it had done, or been refused, by the next message. It now gets a short log of its last 12 tool uses.
+- Long chats and files could overflow the model. Old results are now shortened first, to fit each model's limit.
+- A refused action could be asked for again and again. The exact same request is now blocked until you
+  write a new message. A step that failed can be tried again once, and again after something has changed.
+- Dropped connections are retried, and unreadable answers give a clear error.
+- The model didn't know today's date.
+- Saved facts were placed among the model's own instructions, so text from a file could have become a lasting order.
+  They are now marked as information. Every saved fact is announced in the chat, and duplicates are skipped.
+- Finding saved facts did not work properly in Telugu.
+- Some models' private thinking could have been shown as the answer.
+
+**Unreliable tests, likely cause found.** Two window tests failed now and then. I repeated one of them, and in both bad runs
+Windows had recorded a left mouse press while the test window was open. I don't know what pressed it. Stop itself
+worked. The test window now ignores mouse clicks.
+
+**Not tested**
+- The limits of 128,000 tokens for NVIDIA and 8,192 for a local model are my guesses. Change `context_tokens` or
+  `local_context_tokens` in `data/config.json` if the model's real limit differs.
+- The desktop pop-up for a reminder was replaced by a stand-in tonight. Notifications were tried for real earlier.
+- The phone app has still never been compiled, and it has no chat list or reminder list.
+
+**Decisions I made, easy to reverse**
+- Restoring a file asks for approval like any other change, even when you press the button yourself.
+- Copies of old files are never cleaned up automatically, so `data/trash` will slowly grow.

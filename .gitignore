@@ -1,0 +1,13 @@
+.venv/
+data/
+__pycache__/
+.pytest_cache/
+.env*
+*.key
+*.pem
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+evals/results/
+API_KEYS_INVENTORY.md

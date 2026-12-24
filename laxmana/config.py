@@ -1,0 +1,78 @@
+"""Settings. Optional overrides live in data/config.json. No secrets belong in that file."""
+
+import getpass
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+
+
+def documents_folder() -> Path:
+    """Linux can rename this folder (often in the user's language) and records where it is."""
+    try:
+        text = (Path.home() / ".config" / "user-dirs.dirs").read_text(encoding="utf-8")
+        if m := re.search(r'^XDG_DOCUMENTS_DIR="\$HOME/([^"]+)"', text, re.M):
+            return Path.home() / m.group(1)
+    except OSError:
+        pass
+    return Path.home() / "Documents"
+
+
+DOCUMENTS = documents_folder()
+PROVIDERS = ("fake", "nvidia", "local")
+
+
+@dataclass
+class Settings:
+    data_dir: Path = PROJECT_DIR / "data"
+    # File tools only work inside these folders.
+    roots: list[Path] = field(default_factory=lambda: [DOCUMENTS])
+    # File tools may never write or delete here, even with approval.
+    protected: list[Path] = field(default_factory=lambda: [PROJECT_DIR, DOCUMENTS / "LEO-LFM"])
+    owner: str = field(default_factory=getpass.getuser)  # what Laxmana calls you
+    instructions: str = ""  # standing instructions, edited on the laptop page and never by the model
+    provider: str = "fake"  # fake | nvidia | local
+    model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    nvidia_url: str = "https://integrate.api.nvidia.com/v1"
+    local_url: str = "http://127.0.0.1:8000/v1"
+    local_model: str = "auto"
+    approval_seconds: int = 120
+    command_seconds: int = 120
+    # The big Nemotron model can think for minutes; the old Jarvis used these same limits.
+    model_seconds: int = 1200
+    max_tokens: int = 32768
+    context_tokens: int = 128_000  # how much the NVIDIA model can take in and write together
+    local_context_tokens: int = 8192
+    port: int = 47800
+    lan_port: int = 47801
+
+
+def load(data_dir: Path | None = None) -> Settings:
+    s = Settings()
+    if data_dir:
+        s.data_dir = data_dir
+    s.data_dir.mkdir(parents=True, exist_ok=True)
+    s.data_dir.chmod(0o700)  # private on Linux and macOS; Windows uses the folder's own permissions
+    path = s.data_dir / "config.json"
+    if path.exists():
+        for key, value in json.loads(path.read_text(encoding="utf-8")).items():
+            if key == "data_dir" or not hasattr(s, key):
+                raise ValueError(f"unknown setting in {path}: {key}")
+            if key == "roots":
+                value = [Path(v) for v in value]
+            if key == "protected":  # may add folders, never remove the built-in ones
+                value = s.protected + [Path(v) for v in value]
+            setattr(s, key, value)
+    if s.provider not in PROVIDERS:
+        raise ValueError(f"unknown provider: {s.provider}")
+    return s
+
+
+def save(settings: Settings, key: str, value):
+    """Change one value in config.json and keep the rest."""
+    path = settings.data_dir / "config.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data[key] = value
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
