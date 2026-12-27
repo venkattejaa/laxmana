@@ -20,10 +20,11 @@ Install [uv](https://docs.astral.sh/uv/), then:
 ```
 git clone https://github.com/venkattejaa/laxmana.git
 cd laxmana
-uv run pytest -q
+uv run --group page pytest -q
 ```
 
-The tests need no key and no AI model. On Windows they open a small window of their own for a moment.
+The tests need no key and no AI model. On Windows they open a small window of their own for a moment. The page is tested
+in the Chrome or Edge you already have. Without `--group page` those tests are skipped.
 
 ## Rules for code
 

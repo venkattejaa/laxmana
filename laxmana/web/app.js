@@ -153,7 +153,11 @@ function showApproval(a) {
   const timer = setInterval(() => (card.isConnected ? tick() : clearInterval(timer)), 1000);
   tick();
   card.append(fuse, el("h2", `Let Laxmana ${words(a.tool)}?`));
-  if (a.session_id !== session) card.append(el("p", "Asked in another chat: " + chatName(a.session_id)));
+  if (a.session_id !== session) {
+    const where = el("p", elsewhere(a.session_id));
+    where.dataset.chat = a.session_id;
+    card.append(where);
+  }
   for (const [name, value] of Object.entries(a.args)) card.append(el("div", name), name === "changes" ? diffView(value) : el("pre", value));
   const answer = async (approve) => {
     card.querySelectorAll("button").forEach((b) => (b.disabled = true));
@@ -333,8 +337,11 @@ function chatName(id) {
   const title = chats.find((c) => c.id === id)?.title || "New chat";
   return id === MAIN ? "Main, also on the phone" : title;
 }
+const elsewhere = (id) => "Asked in another chat: " + chatName(id);
 async function listChats() {
   try { chats = await api("GET", "/api/sessions"); } catch { return; }
+  // A question can arrive before the name of the chat it belongs to.
+  document.querySelectorAll(".approval [data-chat]").forEach((p) => { p.textContent = elsewhere(p.dataset.chat); });
   const ids = [...new Set([MAIN, session, ...chats.map((c) => c.id)])];
   $("chat-list").replaceChildren(...ids.map((id) => new Option(chatName(id), id)));
   $("chat-list").value = session;
