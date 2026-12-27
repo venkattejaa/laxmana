@@ -57,6 +57,7 @@ Nothing that changes the computer runs until you approve that exact action.
    certificate fingerprint carried in the pairing QR code.
 
 **Known limits.** Once you approve a command it runs with your full user rights, so read it first.
+A model can still follow an order hidden in a file or a saved fact. The approval card is what stops it.
 Stop and the time limit end normal commands, but may not end an admin command that has already started.
 With the NVIDIA provider, your messages, recalled memories and tool output leave the laptop. File reads
 inside Documents need no approval, so their contents can go too.

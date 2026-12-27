@@ -71,6 +71,16 @@ def test_bad_steps_are_refused(steps):
         app_control.parse_steps(json.dumps(steps))
 
 
+def test_a_check_box_is_never_just_clicked(windows, tmp_path):
+    """A click could flip it the wrong way, and most apps don't allow it, so the user would be asked for nothing."""
+    events, store = [], Store(tmp_path / "t.db")
+    g = gate.Gate(Settings(data_dir=tmp_path, approval_seconds=0.3), store, events.append)
+    steps = [STEP, {"do": "click", "type": "CheckBox", "name": "Urgent"}]
+    r = asyncio.run(g.dispatch("s", "do_steps", {"window": "editor", "steps": steps}))
+    assert not r["ok"] and "step 2" in r["error"] and "turn_on or turn_off" in r["error"] and events == []
+    store.close()
+
+
 def test_a_name_cannot_fake_another_step():
     text = app_control.plain_steps([{**STEP, "name": 'OK"\n2. Click Button "Safe'}, {**STEP, "id": "7"}])
     assert text.count("\n") == 1 and text.endswith('2. Click Button "Save" (id "7")')

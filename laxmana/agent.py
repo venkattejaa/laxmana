@@ -95,9 +95,10 @@ class Agent:
         tools = self.gate.tools()
         for a in actions:
             a["params"] = set(tools[a["tool"]].params) - {"steps"} if a["tool"] in tools else set()
-        extra = context.background(self.store.recall(text), actions)
-        messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": text + extra}]
+        messages = [{"role": "system", "content": system}, *history,
+                    {"role": "user", "content": text + context.background(actions)}]
         turn_start = len(messages) - 1
+        messages += context.known(text, self.store.recall(text))
 
         answer = f"I stopped after {MAX_STEPS} steps without finishing."
         steps, repeats = 0, 0

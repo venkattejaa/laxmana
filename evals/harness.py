@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from laxmana import gate
+from laxmana import app_control, gate
 from laxmana.agent import Agent
 from laxmana.config import Settings
 from laxmana.store import Store
@@ -65,6 +65,8 @@ class RecordingGate(gate.Gate):
             return record
 
         def window(args):
+            if "steps" in args:
+                app_control.parse_steps(args["steps"])  # refuses the same mistakes as the real one
             return {"window title": args["window"], "program": "eval.exe", "window id": "1:2"}
         self._tools = {name: dataclasses.replace(t, run=fake(name), prepare=window if t.prepare else None)
                        if t.approve else t for name, t in gate.TOOLS.items()}

@@ -184,6 +184,8 @@ def parse_steps(text: str) -> list[dict]:
             raise Blocked(f"step {n} is not valid")
         if ("text" in s) != (s["do"] == "set_text") and not (s["do"] == "show"):
             raise Blocked(f"step {n}: text belongs to set_text or show")
+        if s["do"] == "click" and s["type"].strip().lower() == "checkbox":
+            raise Blocked(f"step {n}: use turn_on or turn_off for a check box, not click")
         if not s["name"] and not s.get("id"):
             raise Blocked(f"step {n} needs a name or an id")
         if s["do"] == "show" and len(s.get("text", "")) > 80:

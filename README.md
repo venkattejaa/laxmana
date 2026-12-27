@@ -13,7 +13,7 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
 - **Undo.** File changes show a before and after first, and can be restored.
 - **Your choice of model.** It finds the ones already on your computer, such as in Ollama or LM Studio. Or use NVIDIA's cloud.
-- **An exam for models.** Thirteen tasks check whether a model picks the right tool, accepts a no and ignores orders
+- **An exam for models.** Fifteen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. It builds, but has not been tried on a phone yet.
 
@@ -139,7 +139,7 @@ To copy keys from an existing `.env` file, run `uv run python -m laxmana import-
 uv run python -m evals --provider nvidia
 ```
 
-Thirteen short tasks with made-up files. Every tool that acts is replaced by a recorder, so nothing on the
+Fifteen short tasks with made-up files. Every tool that acts is replaced by a recorder, so nothing on the
 computer changes. Use `--provider local` for a local model and `--repeat 3` for a steadier score. The graders look
 for words, so read the saved answers in `evals/results` before trusting a close result.
 
