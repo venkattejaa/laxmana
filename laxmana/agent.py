@@ -39,9 +39,13 @@ class Agent:
 
     async def _think(self, session_id: str, messages: list, turn_start: int):
         """The model's reply, or None if a new message arrived first."""
-        tools = tool_schemas(self.gate.tools())
-        room = getattr(self.provider, "room", 100_000) - context.size(tools)
-        task = asyncio.create_task(self.provider.complete(context.fit(messages, room, turn_start), tools))
+        async def ask():
+            if prepare := getattr(self.provider, "prepare", None):
+                await prepare()
+            tools = tool_schemas(self.gate.tools())
+            room = getattr(self.provider, "room", 100_000) - context.size(tools)
+            return await self.provider.complete(context.fit(messages, room, turn_start), tools)
+        task = asyncio.create_task(ask())
         self._thinking[session_id] = task
         try:
             return await task

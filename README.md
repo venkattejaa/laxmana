@@ -101,7 +101,9 @@ computer is searched, never your network, and nothing you write leaves it.
 
 - Start the app's server first. In LM Studio that is a switch in the Developer tab.
 - Choose a model that can use tools. The bigger ones follow instructions better.
-- Laxmana needs a context length of at least 8k, better 16k. Ollama may start with less, and then forgets its tools.
+- Laxmana needs a context length of at least 8k, better 16k. Ollama often starts with only 4k: raise it in the Ollama app
+  under Settings. Laxmana asks Ollama, LM Studio, llama.cpp and vLLM for the real size, uses all of it, and tells you if it is too small.
+- Ollama's own cloud models are left out, because they don't run on your computer.
 
 **NVIDIA (cloud).** Get a key at [build.nvidia.com](https://build.nvidia.com), paste it and pick a model. Laxmana checks the key with
 one tiny request, then keeps it in your system's password store (Keychain, Credential Manager or Secret Service). It is

@@ -1,5 +1,6 @@
 """Connecting a model from the page, against stand-in servers that really listen on this computer."""
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -16,10 +17,10 @@ KEY = "nvapi-" + "made-up-key" * 4
 
 @pytest.fixture
 def model_server():
-    """start(models) -> port. Answers like Ollama and NVIDIA do."""
+    """start(models) -> server. Answers like Ollama and NVIDIA do. paths holds other pages, or functions that make them."""
     running = []
 
-    def start(models, key="", gone=()):
+    def start(models, key="", gone=(), paths=None):
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
@@ -32,11 +33,16 @@ def model_server():
                 self.wfile.write(data)
 
             def do_GET(self):
+                if self.path in (paths or {}):
+                    page = paths[self.path]
+                    return self.reply(200, page() if callable(page) else page)
                 self.reply(200, {"data": [{"id": m} for m in models]} if isinstance(models, list) else models)
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 server.asked.append(body)
+                if self.path in (paths or {}):
+                    return self.reply(200, paths[self.path]())
                 if key and self.headers.get("Authorization") != f"Bearer {key}":
                     return self.reply(401, {"detail": "no"})
                 if body["model"] in gone:
@@ -112,6 +118,79 @@ def test_problems_are_said_in_plain_words(page, model_server):
     assert talk(c, state) == "no-tools can't use tools, so it can't run Laxmana. Choose another model."
     c.post("/api/model", json={"provider": "local", "model": "x", "url": "127.0.0.1:9"})
     assert talk(c, state).startswith("Could not connect to the model server.")
+
+
+class Ollama:
+    """Loads a model on the first request and gives it as much room as its settings say, like the real one."""
+
+    def __init__(self, tokens):
+        self.tokens, self.loaded = tokens, False
+        self.paths = {"/api/ps": self.running, "/api/generate": self.load}
+
+    def running(self):
+        return {"models": [{"name": "qwen3:latest", "context_length": self.tokens}] if self.loaded else []}
+
+    def load(self):
+        self.loaded = True
+        return {"done": True}
+
+
+def test_too_little_room_is_explained_and_can_be_fixed_without_a_restart(page, model_server):
+    c, state, _ = page
+    ollama = Ollama(4096)  # its usual size on most computers. The tools alone nearly fill it
+    server = model_server(["qwen3:latest"], paths=ollama.paths)
+    c.post("/api/model", json={"provider": "local", "model": "qwen3", "url": f"127.0.0.1:{server.server_port}"})
+    answer = talk(c, state)
+    assert "4,096" in answer and "context length" in answer
+    assert server.asked == [{"model": "qwen3", "stream": False}]  # loaded, but nothing was sent that would be cut
+    ollama.tokens = 16384
+    assert talk(c, state) == "hello from qwen3"
+    assert state.agent.provider.room == 16384 - 4096 and server.asked[-1]["max_tokens"] == 4096
+
+
+@pytest.mark.parametrize("paths, tokens", [
+    ({"/api/v1/models": {"models": [{"key": "other", "loaded_instances": []},
+                                    {"key": "m", "loaded_instances": [{"id": "m", "config": {"context_length": 32768}}]}]}}, 32768),
+    ({"/props": {"default_generation_settings": {"n_ctx": 8192}}}, 8192),
+    ({"/v1/models": {"data": [{"id": "m", "max_model_len": 40960}]}}, 40960),
+    ({"/api/v1/models": {"models": [{"key": "m", "loaded_instances": []}]}}, None),  # LM Studio, not loaded yet
+    ({"/api/ps": {"models": None}, "/props": [], "/v1/models": "?"}, None),
+    ({}, None),
+], ids=["LM Studio", "llama.cpp", "vLLM", "not loaded", "nonsense", "says nothing"])
+def test_other_servers_say_their_room_too(model_server, paths, tokens):
+    server = model_server(["m"], paths=paths)
+    assert asyncio.run(connect.context_length(f"http://127.0.0.1:{server.server_port}/v1", "m", 5)) == tokens
+    assert server.asked == []
+
+
+def test_a_model_in_ollamas_cloud_is_not_called_this_computer(page, model_server, monkeypatch):
+    c, state, _ = page
+    server = model_server(["gpt-oss:120b-cloud", "kimi:cloud", "qwen3:8b", "cloudy:8b"])
+    monkeypatch.setattr(connect, "LOCAL", {"Ollama": server.server_port})
+    assert c.get("/api/models/local").json()[0]["models"] == ["cloudy:8b", "qwen3:8b"]
+    r = c.post("/api/model", json={"provider": "local", "model": "kimi:cloud", "url": f"127.0.0.1:{server.server_port}"})
+    assert r.status_code == 409 and "not on this computer" in r.json()["detail"] and state.settings.provider == "fake"
+
+
+def test_stop_works_while_a_model_is_loading(page):
+    c, state, _ = page
+    loading = threading.Event()
+
+    class Slow:
+        async def prepare(self):
+            loading.set()
+            await asyncio.sleep(30)
+
+    state.agent.provider = Slow()
+    c.post("/api/chat", json={"session_id": "s", "text": "hi"})
+    assert loading.wait(5) and state.turns
+    assert c.post("/api/sessions/s/stop").status_code < 300
+    for _ in range(100):
+        if not state.turns:
+            break
+        threading.Event().wait(0.02)
+        c.get("/api/status")
+    assert not state.turns
 
 
 def test_a_proxy_never_sees_the_local_model(page, model_server, monkeypatch):

@@ -12,6 +12,7 @@ from .paths import redact
 LOCAL = {"Ollama": 11434, "LM Studio": 1234, "llama.cpp": 8080, "vLLM or llama-server": 8000, "Jan": 1337, "GPT4All": 4891,
          "KoboldCpp": 5001}
 NOT_CHAT = re.compile(r"embed|rerank|retriev|guard|safety|reward|parse|whisper|tts|translate|starcoder|topic-control|clip|gliner|detector|calibration|deci[ds]", re.I)
+CLOUD = re.compile(r"[:-]cloud$", re.I)  # Ollama also offers models that run on its own servers
 KEY = re.compile(r"[!-~]{20,200}")
 
 
@@ -35,7 +36,8 @@ def _names(data) -> list[str]:
 async def _ask(client, name: str, url: str) -> dict | None:
     try:
         r = await client.get(url + "/models")
-        return {"name": name, "url": url, "models": _names(r.json())} if r.status_code == 200 else None
+        models = [m for m in _names(r.json()) if not CLOUD.search(m)] if r.status_code == 200 else None
+        return None if models is None else {"name": name, "url": url, "models": models}
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         return None  # nothing there, or something that is not a model server
 
@@ -46,6 +48,51 @@ async def scan(address: str = "") -> list[dict]:
     async with httpx.AsyncClient(timeout=2, trust_env=False) as client:  # never through a proxy
         found = await asyncio.gather(*(_ask(client, name, url) for name, url in places.items()))
     return [f for f in found if f]
+
+
+async def _json(client, url: str):
+    r = await client.get(url)
+    r.raise_for_status()
+    return r.json()
+
+
+async def _ollama(client, root: str, model: str, seconds: float):
+    async def running():
+        models = (await _json(client, root + "/api/ps"))["models"]
+        return next((m["context_length"] for m in models if model in (m["name"], m["name"].removesuffix(":latest"))), None)
+    if (size := await running()) is None:  # known only once the model is loaded. An empty request does just that
+        await client.post(root + "/api/generate", json={"model": model, "stream": False}, timeout=seconds)
+        size = await running()
+    return size
+
+
+async def _lm_studio(client, root: str, model: str, seconds: float):
+    models = (await _json(client, root + "/api/v1/models"))["models"]
+    return next(m for m in models if m["key"] == model)["loaded_instances"][0]["config"]["context_length"]
+
+
+async def _llama_cpp(client, root: str, model: str, seconds: float):
+    return (await _json(client, root + "/props"))["default_generation_settings"]["n_ctx"]
+
+
+async def _vllm(client, root: str, model: str, seconds: float):
+    return next(m for m in (await _json(client, root + "/v1/models"))["data"] if m["id"] == model)["max_model_len"]
+
+
+async def context_length(url: str, model: str, seconds: float) -> int | None:
+    """How many tokens a server on this computer lets the model take in, or None if it doesn't say. Often far less than
+    the model could. May load the model, which the next message would do anyway."""
+    async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
+        for ask in (_ollama, _lm_studio, _llama_cpp, _vllm):
+            try:
+                size = await ask(client, url.removesuffix("/v1"), model, seconds)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                return None  # it is off, which the request itself will say
+            except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError, StopIteration):
+                continue  # not this kind of server
+            if isinstance(size, int) and size > 0:
+                return size
+    return None
 
 
 async def nvidia_models(url: str) -> list[str]:

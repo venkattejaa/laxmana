@@ -8,6 +8,10 @@
 - Clear messages instead of raw errors when a model server is off, a model is gone or a model can't use tools. Laxmana also
   starts in test mode, instead of not at all, when the saved model can't be used.
 - Chats with a model on your own computer no longer go through a proxy, if one is set.
+- **Local models get the room they really have.** Ollama gives a model only 4,096 tokens on most computers. Laxmana's tools alone
+  nearly fill that, so the model silently forgot them. Laxmana now asks the server for the real size, says so if it is too
+  small, and uses more when there is more, including longer answers.
+- Ollama's cloud models are no longer listed as running on this computer.
 - **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat
   has read anything from outside, saving a fact asks you first and shows the exact words.
 - GitHub now builds the phone app after each change to it.

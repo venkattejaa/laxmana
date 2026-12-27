@@ -44,7 +44,7 @@ class Settings:
     model_seconds: int = 1200
     max_tokens: int = 32768
     context_tokens: int = 128_000  # how much the NVIDIA model can take in and write together
-    local_context_tokens: int = 8192
+    local_context_tokens: int = 8192  # used only if the server on this computer doesn't say
     port: int = 47800
     lan_port: int = 47801
 

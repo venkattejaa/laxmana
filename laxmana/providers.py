@@ -6,11 +6,12 @@ To plug in LEO-LFM later, add a class with the same method.
 import asyncio
 import json
 import re
+import time
 from dataclasses import dataclass, field
 
 import httpx
 
-from . import context, vault
+from . import connect, context, vault
 from .paths import redact
 
 
@@ -93,6 +94,31 @@ class OpenAIProvider:
         return reply
 
 
+class LocalProvider(OpenAIProvider):
+    """A model on this computer. Its server decides how much it can take in, and quietly cuts off the start of anything
+    longer, which is where the tools and rules are. So ask the server first."""
+    NEEDS = 8000  # the tools and rules take about half of this
+
+    def __init__(self, base_url: str, model: str, **options):
+        super().__init__(base_url, model, text_calls=True, max_tokens=1024, **options)
+        self.base_url, self.asked = base_url, float("-inf")
+
+    async def prepare(self):
+        """Called before every request, because the user can change the size at any time."""
+        if time.monotonic() - self.asked < 30:
+            return
+        tokens = await connect.context_length(self.base_url, self.model, self.seconds)
+        if tokens is not None:
+            if tokens < self.NEEDS:
+                raise RuntimeError(
+                    f"{self.model} has room for only {tokens:,} tokens, and Laxmana needs at least {self.NEEDS:,}. Raise the "
+                    "context length in the settings of the app that runs it (16,000 is better, but takes more memory). "
+                    "Then send your message again.")
+            self.max_tokens = 1024 if tokens < 12_000 else min(tokens // 4, 8192)
+            self.room = tokens - self.max_tokens
+        self.asked = time.monotonic()
+
+
 def _json_or_none(text):
     try:
         return json.loads(text) if isinstance(text, str) else text
@@ -136,7 +162,8 @@ def make(settings):
                               seconds=settings.model_seconds, max_tokens=settings.max_tokens,
                               context_tokens=settings.context_tokens)
     if settings.provider == "local":
-        return OpenAIProvider(settings.local_url, settings.local_model, text_calls=True,
-                              seconds=settings.model_seconds, max_tokens=1024,
-                              context_tokens=settings.local_context_tokens)
+        if connect.CLOUD.search(settings.local_model):
+            raise RuntimeError(f"{settings.local_model} runs on Ollama's servers, not on this computer. Choose another model.")
+        return LocalProvider(settings.local_url, settings.local_model, seconds=settings.model_seconds,
+                             context_tokens=settings.local_context_tokens)
     return FakeProvider()
