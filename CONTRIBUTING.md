@@ -8,7 +8,7 @@ Thank you for helping. You don't have to write code: trying Laxmana and
 - **Mac and Linux.** Much of it has never been used by hand there. [PLAN.md](PLAN.md) has a table of what works where.
   Try anything marked "Automatic" or "Written" and report what happened, also when it simply worked.
 - **Local models.** Which model did you use, in which app, and does it pass `uv run python -m evals --provider local`?
-- **The phone app.** It builds, but has not been tried on a phone yet.
+- **The phone app.** It runs on an emulator in the automatic tests, but has not been tried on a real phone yet.
 - **Not built yet:** typing into other apps and media keys on a Mac, and using the buttons in other apps on Linux and a Mac.
 
 For a larger change, please open an issue first, so nobody works for nothing.

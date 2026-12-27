@@ -16,7 +16,7 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Your choice of model.** It finds the ones already on your computer, such as in Ollama or LM Studio. Or use NVIDIA's cloud.
 - **An exam for models.** Fifteen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
-- **Android app.** Chat, and approve with fingerprint or PIN. It builds, but has not been tried on a phone yet.
+- **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
 
 **Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far.
 [PLAN.md](PLAN.md) has the design and a table of what works where. Reports from Linux and Mac users are very welcome:
@@ -166,6 +166,10 @@ powershell -ExecutionPolicy Bypass -File android\build.ps1
 
 The app is `android/app/build/outputs/apk/debug/app-debug.apk`. It is a test build, for your own phone only.
 
+**Without building it:** GitHub keeps a test build of the newest version. Sign in to GitHub, open the newest green run on the
+[android page](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml) and download `laxmana-android-test-build`.
+Each of these builds is signed with a different throwaway key, so remove the old app before you install a newer one.
+
 ## Add your own tools
 
 Create `data/tools.json`. It is re-read when it changes, with no restart:
@@ -221,7 +225,10 @@ start, not proof. PLAN.md has a table of what works where.
 
 What changed recently is in [CHANGELOG.md](CHANGELOG.md).
 
-Not tested yet: the Android app on a phone (it compiles, but has never been run), a real phone connection,
+GitHub also uses the phone app on an Android 16 emulator after each change to it: pairing, chat, a yes with the PIN, a no,
+a lost connection and more. [android/try_on_emulator.py](android/try_on_emulator.py) lists every step.
+
+Not tested yet: the Android app on a real phone and over real Wi-Fi, fingerprint and face unlock,
 everyday use with a real local model, and the administrator prompt.
 
 ## Security

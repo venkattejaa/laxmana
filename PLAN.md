@@ -142,7 +142,7 @@ action, keeps an audit log, and lets you choose the model.
 
 1. **Core**: gate, executor, agent, server, web page, tests.
 2. **Android app**: pairing, chat, approve/deny with fingerprint or PIN, notifications.
-   First build made on 23 December 2026. Not yet run on a phone.
+   First build made on 23 December 2026. Runs on an emulator in the automatic tests, not yet on a real phone.
 3. **Voice**: port `stt_engine.py` (Whisper) and `tts_engine.py` (Fish Audio) as front ends that
    send text to the same chat API. Needs the GPU or CPU to be free.
 4. **Local 8B model**: run a GGUF server and set the provider to `local`.
