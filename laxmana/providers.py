@@ -52,18 +52,20 @@ class OpenAIProvider:
         self.retry_wait = retry_wait
         self.seconds, self.max_tokens, self.transport = seconds, max_tokens, transport
         self.url, self.model, self.text_calls = base_url.rstrip("/") + "/chat/completions", model, text_calls
+        # A chat with a model on this computer must not leave through a proxy.
+        self.proxy = httpx.URL(base_url).host not in ("127.0.0.1", "localhost")
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
 
     async def complete(self, messages, tools) -> Reply:
         body = {"model": self.model, "messages": context.tidy(messages), "tools": tools, "tool_choice": "auto",
                 "temperature": 0.3, "max_tokens": self.max_tokens}
         timeout = httpx.Timeout(self.seconds, connect=15)
-        async with httpx.AsyncClient(timeout=timeout, transport=self.transport) as client:
+        async with httpx.AsyncClient(timeout=timeout, transport=self.transport, trust_env=self.proxy) as client:
             for attempt in range(3):
                 try:
                     r = await client.post(self.url, json=body, headers=self.headers)
                 except httpx.ConnectError:
-                    raise RuntimeError("could not connect to the model server") from None
+                    raise RuntimeError("Could not connect to the model server. Start it, or press the Model button to choose another.") from None
                 except httpx.TimeoutException:
                     raise RuntimeError(f"the model did not answer within {self.seconds} seconds") from None
                 except httpx.TransportError:  # the connection dropped part-way
@@ -73,6 +75,10 @@ class OpenAIProvider:
                     if r.status_code not in (429, 502, 503) or attempt == 2:
                         break
                 await asyncio.sleep(self.retry_wait * 2**attempt)
+        if r.status_code == 400 and "does not support tools" in r.text:  # what Ollama says
+            raise RuntimeError(f"{self.model} can't use tools, so it can't run Laxmana. Choose another model.")
+        if r.status_code in (404, 410):
+            raise RuntimeError(f"the model server does not have {self.model}. Choose another model.")
         if r.status_code != 200:
             raise RuntimeError(f"model server answered {r.status_code}: {redact(r.text[:300])}")
         try:
@@ -114,11 +120,18 @@ def parse_reply(message: dict, text_calls: bool = False) -> Reply:
     return Reply(text, calls)
 
 
+def describe(settings) -> dict:
+    """The model in use, in words for the page."""
+    model = {"nvidia": settings.model, "local": settings.local_model}.get(settings.provider, "")
+    name = {"nvidia": f"NVIDIA: {model.split('/')[-1]}", "local": f"This computer: {model}"}.get(settings.provider, "Test mode (no AI)")
+    return {"provider": settings.provider, "model": model, "name": name}
+
+
 def make(settings):
     if settings.provider == "nvidia":
         key = vault.get("NVIDIA_NIM_KEY_1")
         if not key:
-            raise RuntimeError("No NVIDIA key saved. Run: uv run python -m laxmana import-keys <path to old .env>")
+            raise RuntimeError("No NVIDIA key saved. Press the Model button on the laptop page to add one.")
         return OpenAIProvider(settings.nvidia_url, settings.model, key,
                               seconds=settings.model_seconds, max_tokens=settings.max_tokens,
                               context_tokens=settings.context_tokens)

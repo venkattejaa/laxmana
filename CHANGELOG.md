@@ -2,6 +2,12 @@
 
 ## 27 December 2026
 
+- **Connect a model from the page** ([#1](https://github.com/venkattejaa/laxmana/issues/1)). Before, the menu only had names to choose from, with no
+  place for a key. Now the **Model** button finds models already on your computer (Ollama, LM Studio, llama.cpp and others),
+  and takes an NVIDIA key, checks it and lists NVIDIA's models. The key goes straight to the system's password store.
+- Clear messages instead of raw errors when a model server is off, a model is gone or a model can't use tools. Laxmana also
+  starts in test mode, instead of not at all, when the saved model can't be used.
+- Chats with a model on your own computer no longer go through a proxy, if one is set.
 - **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat
   has read anything from outside, saving a fact asks you first and shows the exact words.
 - GitHub now builds the phone app after each change to it.

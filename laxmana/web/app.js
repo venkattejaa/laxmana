@@ -107,6 +107,11 @@ function hello() {
     tries.append(b);
   }
   box.append(el("h2", "What should I do?"), el("p", "I can read your documents on my own. I ask you before I change files, use apps or visit web pages."), tries);
+  if (model.provider === "fake") {
+    const b = el("button", "Connect a model", "main");
+    b.onclick = connect;
+    box.replaceChildren(el("h2", "Connect a model to start"), el("p", "Laxmana needs an AI model to understand you. Use one on this computer, or NVIDIA's cloud. Until then this is test mode, which only repeats what you type."), b);
+  }
   $("chat").append(box);
 }
 
@@ -197,16 +202,111 @@ function handle(e) {
   if (e.type === "error") say("note", e.detail);
 }
 
-const NAMES = { fake: "Test mode (no AI)", nvidia: "NVIDIA (cloud)", local: "Local model" };
-let current = "";
-$("provider").onchange = async () => {
-  const want = $("provider").value;
-  try {
-    if (want === "nvidia" && !confirm("Your messages, saved facts and tool output will be sent to NVIDIA. Continue?")) return;
-    current = (await api("POST", "/api/provider", { provider: want })).provider;
-  } catch (e) { say("note", e.message); }
-  finally { $("provider").value = current; }
-};
+// The model
+let model = { provider: "" };
+function showModel(m) {
+  model = m;
+  $("model").textContent = m.name;
+  if ($("hello")) { $("hello").remove(); hello(); }
+}
+const part = (title, ...nodes) => { const s = el("section"); s.append(el("h3", title), ...nodes); return s; };
+const problem = (text) => { const p = el("p", text, "problem"); p.setAttribute("role", "alert"); return p; };
+async function useModel(choice, place) {
+  try { showModel(await api("POST", "/api/model", choice)); }
+  catch (e) { return place.append(problem(e.message)); }
+  $("panel").close();
+  say("note", "Now using " + model.name + ".");
+}
+function picker(names, chosen, use) {
+  const list = el("select"), go = el("button", "Use this model", "main"), line = el("div", undefined, "line");
+  list.append(...names.map((n) => new Option(n, n)));
+  if (names.includes(chosen)) list.value = chosen;
+  list.setAttribute("aria-label", "Model");
+  go.onclick = async () => { 
+    line.parentNode.querySelector(".problem")?.remove();
+    go.disabled = true;
+    go.textContent = "Checking…";
+    await use(list.value, line.parentNode);
+    go.disabled = false;
+    go.textContent = "Use this model";
+  };
+  line.append(list, go);
+  return line;
+}
+
+async function fillLocal(box, address = "") {
+  box.replaceChildren(el("p", "Looking for models on this computer…"));
+  let found = [], wrong = "";
+  try { found = await api("GET", "/api/models/local" + (address ? "?address=" + encodeURIComponent(address) : "")); }
+  catch (e) { wrong = e.message; }
+  const nodes = [];
+  for (const f of found) {
+    const group = el("div");
+    group.append(el("p", f.name, "found"), f.models.length
+      ? picker(f.models, model.model, (name, place) => useModel({ provider: "local", model: name, url: f.url }, place))
+      : el("p", "It is running, but has no chat model yet. Download one in that app, then scan again."));
+    if (f.name === "Ollama") group.append(el("p", "Ollama often keeps too little of a chat. If answers ignore your tools, raise its context length to 16k or more in Ollama's settings.", "quiet"));
+    nodes.push(group);
+  }
+  if (wrong) nodes.push(problem(wrong));
+  else if (!found.length) nodes.push(el("p", address ? "No model server answered at that address."
+    : "None found. Install Ollama or LM Studio, download a model that can use tools, start its server, then scan again."));
+  const where = el("input"), again = el("button", "Scan again"), line = el("div", undefined, "line");
+  where.placeholder = "Other address, such as 127.0.0.1:9000";
+  where.setAttribute("aria-label", "Address of another model server on this computer");
+  where.value = address;
+  again.onclick = () => fillLocal(box, where.value.trim());
+  where.onkeydown = (ev) => { if (ev.key === "Enter") again.click(); };
+  line.append(where, again);
+  box.replaceChildren(...nodes, line);
+}
+
+async function fillNvidia(box) {
+  box.replaceChildren(el("p", "Loading…"));
+  let info;
+  try { info = await api("GET", "/api/models/nvidia"); } catch (e) { return box.replaceChildren(problem(e.message)); }
+  const about = el("p", "With NVIDIA, your messages, saved facts and whatever the tools read are sent to NVIDIA.");
+  if (!info.key_saved) {
+    const how = el("p", "Get a free key at "), link = el("a", "build.nvidia.com"), key = el("input"), save = el("button", "Check and save key", "main"), line = el("div", undefined, "line");
+    link.href = "https://build.nvidia.com";
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    how.append(link, ". It is kept in this computer's password store, not in a file.");
+    key.type = "password";
+    key.autocomplete = "off";
+    key.placeholder = "nvapi-…";
+    key.setAttribute("aria-label", "NVIDIA key");
+    save.onclick = async () => {
+      box.querySelector(".problem")?.remove();
+      save.disabled = true;
+      save.textContent = "Checking…";
+      try { await api("POST", "/api/keys/nvidia", { key: key.value }); key.value = ""; return fillNvidia(box); }
+      catch (e) { box.append(problem(e.message)); }
+      save.disabled = false;
+      save.textContent = "Check and save key";
+    };
+    key.onkeydown = (ev) => { if (ev.key === "Enter") save.click(); };
+    line.append(key, save);
+    return box.replaceChildren(about, how, line);
+  }
+  const names = info.models.length ? info.models : [info.suggested];
+  const forget = row("A key is saved.", "Remove key", async () => {
+    try { showModel((await api("DELETE", "/api/keys/nvidia")).model); fillNvidia(box); } catch (e) { box.append(problem(e.message)); }
+  });
+  box.replaceChildren(about, forget, picker(names, model.provider === "nvidia" ? model.model : info.suggested,
+    (name, place) => useModel({ provider: "nvidia", model: name }, place)));
+  if (info.problem) box.append(problem(info.problem));
+}
+
+function connect() {
+  const here = el("div"), cloud = el("div"), test = el("div"), off = el("button", "Use test mode");
+  off.onclick = () => useModel({ provider: "fake" }, test);
+  test.append(el("p", "Repeats what you type, and understands run: and read:. Nothing leaves this computer."), off);
+  open("Connect a model", el("p", "Now: " + model.name), part("On this computer", here), part("NVIDIA (cloud)", cloud), part("Test mode, no AI", test));
+  fillLocal(here);
+  fillNvidia(cloud);
+}
+$("connect").onclick = connect;
 
 // Chats
 let chats = [];
@@ -241,6 +341,7 @@ async function reload() {
   const [status, messages, approvals] = await Promise.all([
     api("GET", "/api/status"), api("GET", `/api/sessions/${wanted}/messages`), api("GET", "/api/approvals"), listChats()]);
   if (wanted !== session) return; // another chat was opened meanwhile
+  showModel(status.model);
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
   messages.forEach((m) => say(m.role, m.content, false));
@@ -251,8 +352,6 @@ async function reload() {
   online = true;
   show();
   $("status").textContent = "Connected" + (status.phone_access ? ", phone access on" : "");
-  $("provider").replaceChildren(...status.providers.map((p) => new Option(NAMES[p] || p, p)));
-  $("provider").value = current = status.provider;
 }
 
 async function listen() {

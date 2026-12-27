@@ -39,7 +39,7 @@ def test_slow_and_unreachable_models_give_clear_errors():
         raise httpx.ConnectError("x")
     with pytest.raises(RuntimeError, match="did not answer within"):
         ask(slow)
-    with pytest.raises(RuntimeError, match="could not connect"):
+    with pytest.raises(RuntimeError, match="Could not connect"):
         ask(down)
 
 

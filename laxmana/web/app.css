@@ -12,7 +12,7 @@ html, body { height: 100%; }
 * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 body { margin: 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); background: var(--bg); color: var(--fg); font: 16px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 h1 { font-size: 24px; line-height: 1.1; margin: 0; }
-textarea, button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; min-height: 40px; transition: background-color .15s, border-color .15s; }
+textarea, button, select, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; min-height: 40px; transition: background-color .15s, border-color .15s; }
 button { cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
@@ -28,6 +28,8 @@ aside :focus-visible { outline-color: var(--light); }
 #tools { display: flex; flex-direction: column; gap: 8px; flex: 1; }
 #chats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #chats label, #chats select { grid-column: 1 / -1; }
+#connect { text-align: left; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+#connect small { font-size: 14px; opacity: .8; }
 aside label { font-size: 14px; opacity: .8; margin-bottom: -4px; }
 aside button, aside select { background: transparent; border-color: var(--side-line); min-width: 0; padding-inline: 10px; }
 aside select { width: 100%; text-overflow: ellipsis; }
@@ -94,6 +96,15 @@ dialog { width: min(760px, 92vw); max-height: 85vh; overflow: auto; background: 
 dialog::backdrop { background: #04161799; }
 dialog h2 { margin-top: 0; }
 dialog img { display: block; max-width: 100%; margin: 0 auto; background: #fff; }
+dialog section { border-top: 1px solid var(--line); padding: 4px 0 14px; }
+dialog h3 { margin: 12px 0 4px; font-size: 17px; }
+dialog section p { margin: 4px 0 8px; }
+dialog a { color: var(--accent); }
+.line { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.line > :is(input, select) { flex: 1 1 220px; min-width: 0; }
+.found { font-weight: 600; }
+.quiet { font-size: 14px; color: var(--quiet); }
+.problem { color: var(--bad); }
 .row { display: flex; gap: 10px; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
 .row > span { min-width: 0; }
 

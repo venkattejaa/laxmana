@@ -12,12 +12,12 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 
 - **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
 - **Undo.** File changes show a before and after first, and can be restored.
-- **Your choice of model.** NVIDIA's cloud, any OpenAI-compatible server on your own computer, or a test mode with no AI.
+- **Your choice of model.** It finds the ones already on your computer, such as in Ollama or LM Studio. Or use NVIDIA's cloud.
 - **An exam for models.** Thirteen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. It builds, but has not been tried on a phone yet.
 
-**Status: early.** It is used and tested on Windows 11. Linux and macOS have only been simulated, never run for real.
+**Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far.
 [PLAN.md](PLAN.md) has the design and a table of what works where. Reports from Linux and Mac users are very welcome.
 
 ## How it works
@@ -37,7 +37,7 @@ Only your computer can open the page. What leaves the computer depends on the mo
 
 ## Start it on a Mac
 
-Nobody has run Laxmana on a real Mac yet, so you may be the first. It needs no admin password.
+Laxmana is new on the Mac, so expect rough edges and please report them. It needs no admin password.
 
 1. Open **Terminal** and install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself:
 
@@ -65,7 +65,7 @@ Nobody has run Laxmana on a real Mac yet, so you may be the first. It needs no a
    | `run: sleep 30` | Allow it, then press Esc twice. It stops. |
    | `read: notes.txt` | It reads that file from Documents, without asking. |
 
-5. For a real assistant, [connect a model](#connect-the-nvidia-model). Test mode only understands `run:` and `read:`.
+5. For a real assistant, [connect a model](#connect-a-model). Test mode only understands `run:` and `read:`.
 
 To stop Laxmana, press Ctrl+C in Terminal. To remove it, delete the folder.
 
@@ -90,23 +90,25 @@ uv run python -m laxmana serve
 
 Steps 3 to 5 above are the same. The first start downloads Python packages; after that, test mode needs no internet.
 
-## Connect the NVIDIA model
+## Connect a model
 
-Get a key at [build.nvidia.com](https://build.nvidia.com) and put `NVIDIA_NIM_KEY_1=your-key` in a text file, for example `key.txt`. This copies it into the system password store (Credential Manager, Keychain
-or Secret Service) and never prints it. Delete the file afterwards.
+Press **Model** in the menu on the left (or **Connect a model** on the start screen).
 
-```
-uv run python -m laxmana import-keys key.txt
-```
+**On this computer.** Laxmana looks for [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM, Jan, GPT4All
+and KoboldCpp, and lists the models they have. Pick one. If your server uses another port, type its address. Only this
+computer is searched, never your network, and nothing you write leaves it.
 
-Then choose **NVIDIA (cloud)** in the Model menu on the page. The choice is remembered.
-On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
+- Start the app's server first. In LM Studio that is a switch in the Developer tab.
+- Choose a model that can use tools. The bigger ones follow instructions better.
+- Laxmana needs a context length of at least 8k, better 16k. Ollama may start with less, and then forgets its tools.
 
-With this provider, your messages, relevant memories and tool output go to NVIDIA's servers.
+**NVIDIA (cloud).** Get a key at [build.nvidia.com](https://build.nvidia.com), paste it and pick a model. Laxmana checks the key with
+one tiny request, then keeps it in your system's password store (Keychain, Credential Manager or Secret Service). It is
+never shown again, and a paired phone can't see or change it. With NVIDIA, your messages, relevant memories and whatever
+the tools read go to NVIDIA's servers.
 
-## Connect a local model
-
-Start any OpenAI-compatible server on `127.0.0.1:8000`, then choose **Local model** in the menu.
+The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
+To copy keys from an existing `.env` file, run `uv run python -m laxmana import-keys path/to/.env`.
 
 ## Test how good a model is
 
@@ -191,7 +193,7 @@ An NVIDIA model has taken the exam, but has not run everyday Laxmana. PLAN.md ha
 What changed recently is in [CHANGELOG.md](CHANGELOG.md).
 
 Not tested yet: the Android app on a phone (it compiles, but has never been run), a real phone connection,
-a local model, and the administrator prompt.
+everyday use with a real local model, and the administrator prompt.
 
 ## Security
 

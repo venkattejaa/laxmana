@@ -70,9 +70,9 @@ def load(data_dir: Path | None = None) -> Settings:
     return s
 
 
-def save(settings: Settings, key: str, value):
-    """Change one value in config.json and keep the rest."""
+def save(settings: Settings, **values):
+    """Change these values in config.json and keep the rest."""
     path = settings.data_dir / "config.json"
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    data[key] = value
+    data.update(values)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

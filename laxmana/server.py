@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, providers, textfiles
+from . import config, connect, providers, textfiles, vault
 from .agent import Agent
 from .gate import Gate
 from .store import Store
@@ -26,6 +26,7 @@ PUBLIC = {("GET", "/"), ("GET", "/app.js"), ("GET", "/app.css"), ("POST", "/api/
 SESSION = r"^[\w\-]{1,64}$"
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 PAIR_SECONDS = 300
+NVIDIA_KEY = "NVIDIA_NIM_KEY_1"
 
 
 class Bus:
@@ -115,8 +116,14 @@ class AnswerIn(BaseModel):
     approve: bool
 
 
-class ProviderIn(BaseModel):
+class ModelIn(BaseModel):
     provider: str = Field(max_length=20)
+    model: str = Field(default="", max_length=200, pattern=r"^[\w\-./:@+ ]*$")
+    url: str = Field(default="", max_length=100)
+
+
+class KeyIn(BaseModel):
+    key: str = Field(max_length=400)
 
 
 class InstructionsIn(BaseModel):
@@ -155,24 +162,86 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
 
     @app.get("/api/status")
     async def status(request: Request):
-        return {"you": request.scope["identity"], "provider": state.settings.provider,
-                "providers": config.PROVIDERS, "tools": sorted(state.gate.tools()),
+        return {"you": request.scope["identity"], "model": providers.describe(state.settings), "tools": sorted(state.gate.tools()),
                 "phone_access": state.lan is not None, "busy": sorted(state.turns)}
 
-    @app.post("/api/provider")
-    async def set_provider(body: ProviderIn, request: Request):
-        owner(request)
-        if body.provider not in config.PROVIDERS:
-            raise HTTPException(422, "unknown provider")
+    def use(**changes) -> dict:
+        """Switch to other settings for the model, and remember them."""
         if state.turns:
             raise HTTPException(409, "wait for the current answer first")
         try:
-            new = providers.make(dataclasses.replace(state.settings, provider=body.provider))
+            new = providers.make(dataclasses.replace(state.settings, **changes))
         except RuntimeError as e:
             raise HTTPException(409, str(e))
-        state.agent.provider, state.settings.provider = new, body.provider
-        config.save(state.settings, "provider", body.provider)
-        return {"provider": body.provider}
+        config.save(state.settings, **changes)
+        for name, value in changes.items():
+            setattr(state.settings, name, value)
+        state.agent.provider = new
+        return providers.describe(state.settings)
+
+    @app.post("/api/model")
+    async def set_model(body: ModelIn, request: Request):
+        owner(request)
+        if body.provider == "fake":
+            return use(provider="fake")
+        if body.provider not in config.PROVIDERS or not body.model.strip():
+            raise HTTPException(422, "choose a model")
+        if body.provider == "nvidia":
+            key = await asyncio.to_thread(vault.get, NVIDIA_KEY)
+            if key and not state.turns:
+                try:  # so a model that is gone is reported now, not in the middle of a chat
+                    await connect.check_nvidia(state.settings.nvidia_url, key, body.model)
+                except RuntimeError as e:
+                    raise HTTPException(409, str(e))
+            return use(provider="nvidia", model=body.model)
+        try:
+            return use(provider="local", local_model=body.model, local_url=connect.local_url(body.url))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/models/local")
+    async def local_models(request: Request, address: str = ""):
+        owner(request)
+        try:
+            return await connect.scan(address[:100])
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/models/nvidia")
+    async def nvidia_models(request: Request):
+        owner(request)
+        models, problem = [], ""
+        try:
+            models = await connect.nvidia_models(state.settings.nvidia_url)
+        except RuntimeError as e:
+            problem = str(e)
+        key = await asyncio.to_thread(vault.get, NVIDIA_KEY)
+        return {"key_saved": bool(key), "models": models, "problem": problem, "suggested": config.Settings.model}
+
+    @app.post("/api/keys/nvidia")
+    async def save_key(body: KeyIn, request: Request):
+        """The key goes to NVIDIA to be checked and to the system password store. It is never sent back or logged."""
+        owner(request)
+        key = body.key.strip()
+        if not connect.KEY.fullmatch(key):
+            raise HTTPException(422, "that does not look like a key. NVIDIA's start with nvapi-")
+        try:
+            await connect.check_nvidia(state.settings.nvidia_url, key, config.Settings.model)
+            await asyncio.to_thread(vault.save, NVIDIA_KEY, key)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        state.gate.private.append(key)
+        if state.settings.provider == "nvidia":
+            state.agent.provider = providers.make(state.settings)
+        return {"key_saved": True}
+
+    @app.delete("/api/keys/nvidia")
+    async def forget_key(request: Request):
+        owner(request)
+        if state.settings.provider == "nvidia":
+            use(provider="fake")
+        await asyncio.to_thread(vault.forget, NVIDIA_KEY)
+        return {"key_saved": bool(await asyncio.to_thread(vault.get, NVIDIA_KEY)), "model": providers.describe(state.settings)}
 
     @app.get("/api/instructions")
     async def instructions(request: Request):
@@ -183,7 +252,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     async def set_instructions(body: InstructionsIn, request: Request):
         owner(request)
         state.settings.instructions = body.text.strip()
-        config.save(state.settings, "instructions", state.settings.instructions)
+        config.save(state.settings, instructions=state.settings.instructions)
         return {"text": state.settings.instructions}
 
     @app.post("/api/chat", status_code=202)
@@ -199,7 +268,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
             except asyncio.CancelledError:
                 state.bus.publish({"type": "error", "session_id": sid, "detail": "Stopped. An admin command that already started may still be running."})
             except Exception as e:
-                state.bus.publish({"type": "error", "session_id": sid, "detail": f"{type(e).__name__}: {e}"})
+                state.bus.publish({"type": "error", "session_id": sid, "detail": str(e) if type(e) is RuntimeError else f"{type(e).__name__}: {e}"})
             finally:
                 state.turns.pop(sid, None)
                 state.bus.publish({"type": "idle", "session_id": sid})

@@ -135,7 +135,7 @@ def test_provider_can_be_switched_live_by_the_laptop_only(tmp_path, monkeypatch)
     phone = {"Authorization": f"Bearer {state.store.add_device('p')}"}
     with TestClient(create_app(state, {"127.0.0.1"}), base_url="http://127.0.0.1") as c:
         def switch(name, who):
-            return c.post("/api/provider", json={"provider": name}, headers=who).status_code
+            return c.post("/api/model", json={"provider": name, "model": "m", "url": "127.0.0.1:9"}, headers=who).status_code
         assert switch("local", phone) == 403
         assert switch("nope", owner) == 422
         assert switch("nvidia", owner) == 409  # no key saved

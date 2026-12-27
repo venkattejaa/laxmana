@@ -25,6 +25,21 @@ def get(name: str) -> str | None:
     return saved or os.environ.get(name)
 
 
+def save(name: str, value: str):
+    try:
+        keyring.set_password(SERVICE, name, value)
+    except keyring.errors.KeyringError:
+        raise RuntimeError(f"This computer has no password store to keep the key in. Set {name} as an environment "
+                           "variable and start Laxmana again.") from None
+
+
+def forget(name: str):
+    try:
+        keyring.delete_password(SERVICE, name)
+    except keyring.errors.KeyringError:
+        pass  # it was not there
+
+
 def import_env(path: Path) -> list[str]:
     """Copy allowed keys out of an old .env. Returns names only; values are never printed."""
     saved = []

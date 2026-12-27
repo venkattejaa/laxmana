@@ -68,14 +68,20 @@ async def serve(args):
         lan = {"url": f"https://{args.lan}:{settings.lan_port}", "fingerprint": fingerprint}
         hosts.add(args.lan)
         tls = {"ssl_certfile": str(crt), "ssl_keyfile": str(key)}
-    state = State(settings, providers.make(settings), lan)
+    try:
+        provider = providers.make(settings)
+    except RuntimeError as e:  # still start, because the page is where this is fixed
+        print(f"Starting in test mode: {e}")
+        settings.provider = "fake"
+        provider = providers.make(settings)
+    state = State(settings, provider, lan)
     app = create_app(state, hosts)
     common = dict(log_level="warning", proxy_headers=False, server_header=False, timeout_graceful_shutdown=2)
     servers = [uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, **common))]
     if lan:
         servers.append(uvicorn.Server(uvicorn.Config(app, host=args.lan, port=settings.lan_port, **tls, **common)))
 
-    print(f"Laxmana is running (provider: {settings.provider}). Open this link on the laptop, and keep it private:")
+    print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
     print(f"  http://127.0.0.1:{settings.port}/#{state.owner_token}", flush=True)
     print(f"Phone access: {lan['url'] if lan else 'off'}", flush=True)
 
