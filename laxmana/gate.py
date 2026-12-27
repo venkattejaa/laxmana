@@ -75,8 +75,9 @@ TOOLS: dict[str, Tool] = {
                          {"at": 16, "message": 300}, desktop.set_timer, check=desktop.check_reminder),
     "screenshot": Tool("Save a picture of the screen for the user. You will not see it.", {}, desktop.screenshot,
                        note="Saves everything on your screens to Pictures/Laxmana. The AI model does not see it."),
-    "type_text": Tool("Type text into an open window. window is part of its title. Never use this for passwords.",
-                      {"window": 200, "text": 3000}, desktop.type_text, prepare=app_control.prepare_window, interrupt=True,
+    "type_text": Tool("Type text into an open window. window is part of its title. A line break presses Enter, which sends "
+                      "the message in many chat apps. Never use this for passwords.",
+                      {"window": 200, "text": 3000}, desktop.type_text, prepare=desktop.prepare_text, interrupt=True,
                       note="After you allow this, click that window if it does not come to the front (10 seconds)."),
     "press_key": Tool("Press one key or shortcut, like enter or ctrl+s, in an open window. window is part of its title.",
                       {"window": 200, "keys": 40}, desktop.press_key, check=desktop.check_key,

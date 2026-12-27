@@ -53,6 +53,7 @@ class Computer:
         self.alive: dict[int, str] = {}  # apps that were opened and still run
         self.windows = {101: [2001, "Notes", "gedit", ""], 102: [2002, "Build log", "xfce4-terminal", ""]}
         self.front, self.pids = 101, 5000
+        self.after_enter = None  # the window that comes to the front when Enter is pressed
 
     # Each program returns (exit code, output), or "stays" if it runs until its app is closed.
     def answer(self, argv, data, env, piped):
@@ -164,6 +165,8 @@ class Computer:
         *mods, key = rest[0].split("+")
         assert set(mods) <= {"ctrl", "alt", "shift"} and key in KEYSYMS, rest[0]
         self.windows[self.front][3] += f"<{rest[0]}>"
+        if key == "Return" and self.after_enter:
+            self.front = self.after_enter
         return 0, ""
 
     # Mac
@@ -411,6 +414,25 @@ def test_linux_typing_reaches_only_the_named_window(make):
     assert c.do("type_text", window="Notes", text="a -- b\n\tc")["ok"]
     assert c.do("press_key", window="Notes", keys="ctrl+pagedown")["ok"]
     assert c.windows[101][3] == "a -- b<Return><Tab>c<ctrl+Next>" and c.windows[102][3] == ""
+
+
+def test_the_card_says_which_keys_a_text_presses(make):
+    c = make("Linux")
+    assert c.do("type_text", window="Notes", text="one\r\ntwo\rthree\tfour")["ok"]
+    card = c.cards[-1]["args"]
+    assert card["text"] == "one\ntwo\nthree\tfour" and "Enter (2 times) and Tab. In a chat" in card["also presses"]
+    assert c.windows[101][3] == "one<Return>two<Return>three<Tab>four"
+    assert c.do("type_text", window="Notes", text="one line")["ok"] and "also presses" not in c.cards[-1]["args"]
+    seen = len(c.cards)
+    assert "control characters" in c.do("type_text", window="Notes", text="a\x1b:q")["error"] and len(c.cards) == seen
+
+
+def test_nothing_is_typed_after_enter_opened_another_window(make):
+    c = make("Linux")
+    c.after_enter = 102
+    r = c.do("type_text", window="Notes", text="hi\nrm -rf")
+    assert not r["ok"] and "after 3 characters" in r["error"]
+    assert c.windows[101][3] == "hi<Return>" and c.windows[102][3] == ""
 
 
 @pytest.mark.parametrize("program", ["xfce4-terminal", "gnome-terminal-server", "gnome-terminal-", "ptyxis", "kgx", "tilix", "foot",

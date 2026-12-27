@@ -96,10 +96,24 @@ def test_typing_stops_when_the_window_changes(typing, monkeypatch):
 def test_typed_events(typing):
     typing["front"] = NOTEPAD
     assert desktop.type_text({**APPROVED, "text": "é\n😀"}, None, GO)["typed"] == 3
-    events = typing["sent"][0]
-    assert events[:2] == [(0, 0xE9, 4), (0, 0xE9, 6)] and events[2:4] == [(0x0D, 0, 0), (0x0D, 0, 2)] and len(events) == 8
+    letter, enter, smiley = typing["sent"]
+    assert letter == [(0, 0xE9, 4), (0, 0xE9, 6)] and enter == [(0x0D, 0, 0), (0x0D, 0, 2)]
+    assert smiley == [(0, 0xD83D, 4), (0, 0xD83D, 6), (0, 0xDE00, 4), (0, 0xDE00, 6)]
     desktop.press_key({**APPROVED, "keys": "ctrl+s"}, None, GO)
-    assert typing["sent"][1] == [(0x11, 0, 0), (0x53, 0, 0), (0x53, 0, 2), (0x11, 0, 2)]
+    assert typing["sent"][3] == [(0x11, 0, 0), (0x53, 0, 0), (0x53, 0, 2), (0x11, 0, 2)]
+
+
+def test_nothing_is_typed_after_enter_closed_the_window(typing, monkeypatch):
+    typing["front"] = NOTEPAD
+
+    def send(events):
+        typing["sent"].append(events)
+        if events[0][0] == 0x0D:
+            typing["front"] = OTHER
+        return True
+    monkeypatch.setattr(desktop, "_send", send)
+    r = desktop.type_text({**APPROVED, "text": "hi\nthere"}, None, GO)
+    assert not r["ok"] and "3 characters" in r["error"] and len(typing["sent"]) == 2
 
 
 # Web pages

@@ -260,36 +260,42 @@ def _wait_for_window(args, cancel) -> dict | None:
     return None
 
 
+def prepare_text(args) -> dict:
+    """Finds the window, and says which keys the text presses: the card must show all of what will happen."""
+    text = re.sub(r"\r\n?", "\n", args["text"])
+    if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", text):
+        raise app_control.Blocked("the text has invisible control characters. Use press_key for keys like Esc")
+    found = {**app_control.prepare_window(args), "text": text}
+    keys = [f"{name} ({n} times)" if n > 1 else name for name, n in (("Enter", text.count("\n")), ("Tab", text.count("\t"))) if n]
+    if keys:
+        found["also presses"] = " and ".join(keys) + (
+            ". In a chat or a form, Enter can send what is there." if "\n" in text else "")
+    return found
+
+
 def type_text(args, settings, cancel):
     if problem := _wait_for_window(args, cancel):
         return problem
-    text, done = args["text"].replace("\r\n", "\n"), 0
-    for start in range(0, len(text), 20):
-        # Checked again for every few letters: stop if the user switches to something else.
+    done = 0
+    # The window is checked again for every few letters. Enter and Tab go alone, because Enter can close the window or open
+    # another one, and the rest must not land there.
+    for piece in re.findall(r"[\n\t]|[^\n\t]{1,20}", args["text"]):
         if cancel.is_set() or not _in_front(args):
             return {"ok": False, "error": f"stopped after {done} characters because the window changed"}
-        part = text[start:start + 20]
-        if executor.OS == "Windows":
-            events = []
-            for c in part:
-                if c in "\n\t":
-                    vk = 0x0D if c == "\n" else 0x09
-                    events += [(vk, 0, 0), (vk, 0, 2)]
-                else:
-                    raw = c.encode("utf-16-le")
-                    for i in range(0, len(raw), 2):
-                        unit = int.from_bytes(raw[i:i + 2], "little")
-                        events += [(0, unit, 4), (0, unit, 4 | 2)]
-            sent = _send(events)
+        key = {"\n": "enter", "\t": "tab"}.get(piece)
+        if executor.OS != "Windows":  # xdotool leaves out line breaks when it types
+            sent = _run(["xdotool", "key", X11_NAMES[key]] if key else ["xdotool", "type", "--delay", "10", "--", piece],
+                        10, cancel)["ok"]
+        elif key:
+            sent = _send([(KEYS[key], 0, 0), (KEYS[key], 0, 2)])
         else:
-            # xdotool leaves out line breaks when it types, so those and tabs are pressed as keys.
-            sent = all(_run(["xdotool", "key", X11_NAMES["enter" if piece == "\n" else "tab"]] if piece in "\n\t" else
-                            ["xdotool", "type", "--delay", "10", "--", piece], 10, cancel)["ok"]
-                       for piece in re.split(r"([\n\t])", part) if piece)
+            raw = piece.encode("utf-16-le")
+            units = [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
+            sent = _send([(0, unit, flags) for unit in units for flags in (4, 4 | 2)])
         if not sent:
             return {"ok": False, "error": f"the system refused after {done} characters (is it an administrator window?)"}
-        done += len(part)
-        time.sleep(0.03)
+        done += len(piece)
+        time.sleep(0.15 if key == "enter" else 0.03)  # time for a window to close or open
     return {"ok": True, "typed": done}
 
 

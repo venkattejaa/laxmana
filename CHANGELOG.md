@@ -5,6 +5,7 @@
 - **Long chats keep your wishes.** The model gets only the newest 30 messages of a chat. Older ones were dropped without a word, so "always call my trip Blue Heron" was forgotten after 15 questions. Now your own older words stay as a short note. With NVIDIA's model the wish was kept in 0 of 8 tries before and in 8 of 8 now, and nothing you had asked for earlier was done twice.
 - The exam for models has two new tasks for this, 17 in all.
 - **The desktop tools now run on a real Linux desktop and a real Mac after every change**, not only against pretend ones: clipboard, volume, notifications, screenshot, opening and closing apps and web pages, and on Linux typing, media keys and Wayland. Each test checks what really happened, for example the letters in the saved file. Fixed on the way: typing on Linux silently left out line breaks.
+- **Typing says which keys it presses.** A line break in a text presses Enter, and in a chat that can send the message. The card now says so. After every Enter, Laxmana checks again that the same window is in front, so the rest can't land in another one. Text with invisible control characters is refused.
 
 ## 0.1.0 (27 December 2026)
 
