@@ -3,6 +3,7 @@
 name: linux desktop
 on:
   push:
+    branches: ["**"]  # not for version tags: that commit was tested already
     paths: ["laxmana/**", "tests/test_real_desktop.py", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 permissions:

@@ -35,11 +35,27 @@ def ask(*argv) -> str:
     return subprocess.run(argv, capture_output=True, text=True, timeout=20).stdout.strip()
 
 
+def explain() -> str:
+    """What is open and running, for the log"""
+    lines = []
+    if LINUX:
+        for more in (["--onlyvisible"], []):
+            r = subprocess.run(["xdotool", "search", *more, "--name", "."], capture_output=True, text=True, timeout=20)
+            lines.append(f"xdotool search {more}: code {r.returncode}, {r.stderr.strip()!r}")
+            lines += [f"  {w}: {ask('xdotool', 'getwindowname', w)!r}" for w in r.stdout.split()]
+        lines.append("browser: " + ask("xdg-mime", "query", "default", "x-scheme-handler/http"))
+    me = psutil.Process().username()
+    lines += sorted({" ".join(p.info["cmdline"] or [p.info["name"]])[:200]
+                     for p in psutil.process_iter(["name", "cmdline", "username"]) if p.info["username"] == me})
+    return "\n".join(lines)
+
+
 def until(what, seconds=30):
     """Waits until what() gives something, and returns it."""
     end = time.monotonic() + seconds
     while not (found := what()):
-        assert time.monotonic() < end, "it did not happen in time"
+        if time.monotonic() > end:
+            pytest.fail("it did not happen in time\n" + explain(), pytrace=False)
         time.sleep(0.2)
     return found
 

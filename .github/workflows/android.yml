@@ -3,6 +3,7 @@
 name: android
 on:
   push:
+    branches: ["**"]  # not for version tags: that commit was tested already
     paths: ["android/**", ".github/workflows/android.yml", "laxmana/__main__.py", "laxmana/executor.py", "laxmana/gate.py", "laxmana/server.py"]
   workflow_dispatch:
 permissions:

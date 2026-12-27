@@ -1,6 +1,9 @@
 # Runs the tests on real Windows and Linux machines. Needs no keys and never calls an AI model. mac.yml does the Mac.
 name: tests
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ["**"]  # not for version tags: that commit was tested already
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:  # a newer push makes an unfinished run pointless

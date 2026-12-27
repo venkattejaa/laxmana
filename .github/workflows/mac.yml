@@ -1,7 +1,10 @@
 # Runs the tests on a real Mac. Separate from tests.yml, because GitHub often has no Mac free. The run then ends after
 # 15 minutes with "The job was not acquired by Runner", which says nothing about Laxmana.
 name: mac
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ["**"]  # not for version tags: that commit was tested already
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:  # a newer push makes an unfinished run pointless
