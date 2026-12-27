@@ -74,8 +74,8 @@ inside Documents need no approval, so their contents can go too.
 ### What works where (27 December 2026)
 
 - **Tested**: used by hand on a real computer.
-- **Automatic**: the tests really run this on GitHub's Linux and Mac machines after every change
-  (`tests.yml` and `mac.yml` in `.github/workflows`). Nobody has told us yet how it goes in everyday use.
+- **Automatic**: the tests really run this on GitHub's Windows, Linux and Mac machines after every change
+  (`tests.yml`, `mac.yml` and `desktop.yml` in `.github/workflows`). Nobody has told us yet how it goes in everyday use.
 - **Written**: the code exists and passes against a pretend desktop in `tests/test_simulated.py`, but it has never run on
   that system. The pretend desktops are built from documentation, so they can share its mistakes and ours.
 
@@ -85,14 +85,17 @@ inside Documents need no approval, so their contents can go too.
 | Running and stopping commands | Tested | Automatic | Automatic |
 | Everyday chats with an NVIDIA model | Tested, ten chats | Not tried | Not tried |
 | Everyday chats with a local model | Not tried | Not tried | Not tried |
-| Admin prompt, open and close apps | Tested, except the admin prompt | Written | Written |
-| Volume, clipboard, notifications, screenshot | Tested, except the clipboard | Written, needs `wpctl`, `xclip` or `wl-copy`, and a screenshot tool | Written, will ask for Screen Recording |
-| Typing and keys in another window | Only in a test window | Written, needs `xdotool` and X11, not Wayland | Not built |
+| Open and close apps, open web pages | Tested | Automatic | Automatic |
+| Volume, screenshot | Tested | Automatic with `wpctl` and `scrot`; other screenshot tools: written | Automatic. Your Mac will ask for Screen Recording |
+| Clipboard | Automatic | Automatic with `xclip`; `wl-copy` on Wayland: written | Automatic |
+| Notifications | Tested | Automatic | Accepted in the tests, but nobody has seen one |
+| Admin prompt, locking the screen | Written | Written | Written |
+| Typing and keys in another window | Only in a test window | Automatic, needs `xdotool` and X11, not Wayland | Not built |
 | Media keys | Written | Written, needs `playerctl` | Not built |
 | Buttons and fields in other apps, Esc to stop | Tested in a test window and Calculator; holding Esc not tried | Not built | Not built |
 
-To check on a real Mac: the admin dialog, Keychain, Screen Recording and notification permissions, opening apps by
-name, and links that point outside the allowed folders.
+To check on a real Mac: the admin dialog, Keychain, Screen Recording and notification permissions, and links that point
+outside the allowed folders.
 
 ## Dropped from the old Jarvis on purpose
 

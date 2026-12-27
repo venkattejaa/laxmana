@@ -1,4 +1,4 @@
-"""Laxmana's desktop tools on a real Linux desktop and a real Mac.
+"""Laxmana's desktop tools on a real Linux desktop and a real Mac, and the clipboard on Windows.
 
 They change the volume and the clipboard, open windows and type, so they run only on GitHub's computers, or with
 LAXMANA_DESKTOP=1. Each test looks at what really happened, not only at whether a program said it was fine.
@@ -26,8 +26,8 @@ from laxmana.config import Settings
 from laxmana.store import Store
 
 LINUX, MAC = executor.OS == "Linux", executor.OS == "Darwin"
-pytestmark = pytest.mark.skipif(not os.environ.get("LAXMANA_DESKTOP") or not (LINUX or MAC),
-                                reason="uses the real desktop: set LAXMANA_DESKTOP=1 on Linux or macOS")
+pytestmark = pytest.mark.skipif(not os.environ.get("LAXMANA_DESKTOP"), reason="uses the real desktop: set LAXMANA_DESKTOP=1")
+not_windows = pytest.mark.skipif(not (LINUX or MAC), reason="tried by hand on Windows")
 linux_only = pytest.mark.skipif(not LINUX, reason="not built for macOS yet")
 TELUGU = "నమస్తే Asha"
 
@@ -64,7 +64,7 @@ def until(what, seconds=30):
 @pytest.fixture(scope="module", autouse=True)
 def desktop_session():
     """On Linux: a window manager, notifications and sound, on the screen and bus that the workflow started."""
-    if MAC:
+    if not LINUX:
         yield
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -109,6 +109,7 @@ def volume() -> tuple[int, bool]:
     return int(re.search(r"output volume:(\d+)", text)[1]), "output muted:true" in text
 
 
+@not_windows
 def test_volume(do):
     if MAC and "output volume:missing value" in ask("osascript", "-e", "get volume settings"):
         pytest.skip("this Mac has no loudspeaker whose volume can be changed")
@@ -121,6 +122,7 @@ def test_volume(do):
         assert volume()[1] == (change == "mute")
 
 
+@not_windows
 def test_notification(do):
     title, message = f"-e {TELUGU}", "--help\n<b>Tea</b> is ready"
     result = do("notify", title=title, message=message)
@@ -149,6 +151,7 @@ def running(name) -> list[psutil.Process]:
             if (p.info["name"] or "").lower() == name.lower() and p.info["status"] != psutil.STATUS_ZOMBIE]
 
 
+@not_windows
 def test_open_and_close_an_app_and_take_a_picture(do):
     app = "Mousepad" if LINUX else "TextEdit"
     assert not running(app)
@@ -168,6 +171,7 @@ def test_open_and_close_an_app_and_take_a_picture(do):
     assert not do("close_app", process=app)["ok"]
 
 
+@not_windows
 def test_open_a_web_page(do):
     asked = []
 

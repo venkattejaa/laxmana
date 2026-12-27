@@ -24,3 +24,5 @@ jobs:
           python-version: "3.12"
       - run: pip install uv
       - run: uv run --frozen --group page pytest -q -rs
+        env:
+          LAXMANA_DESKTOP: ${{ matrix.os == 'windows-latest' && '1' || '' }}  # desktop.yml does it on Linux

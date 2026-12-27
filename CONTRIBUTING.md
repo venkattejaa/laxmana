@@ -26,6 +26,9 @@ uv run --group page pytest -q
 The tests need no key and no AI model. On Windows they open a small window of their own for a moment. The page is tested
 in the Chrome or Edge you already have. Without `--group page` those tests are skipped.
 
+To try the real desktop tools too, on Linux (X11) or a Mac, set `LAXMANA_DESKTOP=1`. This changes the volume and the
+clipboard, and opens windows. `.github/workflows/desktop.yml` lists the programs it needs on Linux.
+
 ## Rules for code
 
 These keep the promise that nothing happens without a yes. A change that breaks one can't be accepted.

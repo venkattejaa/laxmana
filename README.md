@@ -18,8 +18,9 @@ command, file change or click, and it runs once, only if you say yes. No answer 
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
 
-**Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far.
-[PLAN.md](PLAN.md) has the design and a table of what works where. Reports from Linux and Mac users are very welcome:
+**Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far. They
+use the real clipboard, volume, apps and more there. [PLAN.md](PLAN.md) has the design and a table of what works where.
+Reports from Linux and Mac users are very welcome:
 [CONTRIBUTING.md](CONTRIBUTING.md) says where help is needed most.
 
 ## How it works
@@ -77,7 +78,8 @@ screenshots) and notifications, all in Terminal's name. You can say no; only tha
 
 | On a Mac | |
 |---|---|
-| Should work, please test | Chat, files with undo, commands, opening and closing apps, web pages, volume, clipboard, notifications, screenshots, reminders |
+| Works in the tests on a real Mac | Chat, files with undo, commands, opening and closing apps, web pages, volume, clipboard, screenshots |
+| Should work, please test | Notifications and reminders, admin commands, locking the screen, and everything above in everyday use |
 | Not built yet | Typing or clicking inside other apps, and media keys |
 
 Something broke? [Open an issue](https://github.com/venkattejaa/laxmana/issues) with your macOS version, what you typed and
@@ -210,13 +212,14 @@ uv run pytest -q
 
 Run by hand on Windows only so far. GitHub also runs them on Windows, Linux and macOS after every change. It often has
 no Mac free, so the mac badge can be red for hours without a mistake in Laxmana: the run then says "not acquired by Runner".
-For Linux and macOS, `tests/test_simulated.py` runs every tool against a pretend desktop.
-That finds wrong commands, but it is not proof that they work on a real one.
+For Linux and macOS, `tests/test_simulated.py` runs every tool against a pretend desktop. That finds wrong commands, but it is
+not proof. So `tests/test_real_desktop.py` uses the real one on GitHub's computers, and checks what really happened: the
+volume afterwards, the letters in a saved file. It stays off on yours, because it changes the volume and the clipboard.
 
 On Windows, the tests open a small window of their own in the top left corner and really read and use it.
 Of everyday apps, only Calculator has been tried (1 + 2). Holding Esc to stop has not been tried.
 Volume, notifications, screenshots and web reading were also tried for real. Not tried for real:
-typing into another program, media keys, opening a video, and the clipboard.
+typing into another program, media keys and opening a video.
 
 On 27 December 2026, NVIDIA's `nemotron-3.5-super-vl-120b-a12b` had ten everyday chats with Laxmana on Windows, with made-up
 files, twice: finding and summarising notes, creating and changing files, a command, a web page, a reminder, memory, and a question in
