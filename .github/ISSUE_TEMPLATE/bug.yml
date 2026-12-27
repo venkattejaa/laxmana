@@ -1,0 +1,21 @@
+name: Something broke
+description: Tell us what happened. Please leave out keys, passwords and the link that starts Laxmana.
+labels: [bug]
+body:
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: macOS 26, Windows 11, Ubuntu 24.04, or your phone model
+    validations: {required: true}
+  - type: textarea
+    id: typed
+    attributes: {label: What did you type or press?}
+    validations: {required: true}
+  - type: textarea
+    id: happened
+    attributes: {label: What happened, and what did you expect?}
+    validations: {required: true}
+  - type: input
+    id: model
+    attributes: {label: "Which model? (test mode, NVIDIA or local)"}
