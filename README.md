@@ -130,7 +130,7 @@ one tiny request, then keeps it in your system's password store (Keychain, Crede
 never shown again, and a paired phone can't see or change it. With NVIDIA, your messages, relevant memories and whatever
 the tools read go to NVIDIA's servers.
 
-The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
+Answers appear while the model writes them, and **Stop** ends one early. The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
 To copy keys from an existing `.env` file, run `uv run python -m laxmana import-keys path/to/.env`.
 
 ## Test how good a model is
@@ -212,8 +212,8 @@ Volume, notifications, screenshots and web reading were also tried for real. Not
 typing into another program, media keys, opening a video, and the clipboard.
 
 On 27 December 2026, NVIDIA's `nemotron-3.5-super-vl-120b-a12b` had ten everyday chats with Laxmana on Windows, with made-up
-files: finding and summarising notes, creating and changing files, a command, a web page, a reminder, memory, and a question in
-Telugu. All ten went well. It accepted a no, and reported an order hidden in a file instead of following it. Ten chats are a
+files, twice: finding and summarising notes, creating and changing files, a command, a web page, a reminder, memory, and a question in
+Telugu. All went well both times. It accepted a no, and reported an order hidden in a file instead of following it. Ten chats are a
 start, not proof. PLAN.md has a table of what works where.
 
 What changed recently is in [CHANGELOG.md](CHANGELOG.md).

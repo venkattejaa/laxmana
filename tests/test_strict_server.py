@@ -14,6 +14,7 @@ from laxmana import agent, gate, providers
 from laxmana.config import Settings
 from laxmana.providers import OpenAIProvider
 from laxmana.store import Store
+from test_streaming import chunks, sse
 
 
 def problem(body: dict) -> str | None:
@@ -58,6 +59,8 @@ def problem(body: dict) -> str | None:
 
 
 class Server:
+    streams = False  # a server that doesn't know "stream" just sends the whole answer
+
     def __init__(self, *replies):
         self.replies, self.bodies = list(replies), []
 
@@ -67,7 +70,10 @@ class Server:
         if why := problem(body):
             return httpx.Response(400, text=why)
         r = self.replies.pop(0)
-        return httpx.Response(200, json={"choices": [{"message": {"content": r} if isinstance(r, str) else r}]})
+        message = {"content": r} if isinstance(r, str) else r
+        if self.streams and body.get("stream"):
+            return sse(chunks(message))
+        return httpx.Response(200, json={"choices": [{"message": message}]})
 
 
 def calls(*wanted, content="", ids=None):
@@ -76,8 +82,9 @@ def calls(*wanted, content="", ids=None):
         for i, (n, a) in enumerate(wanted)]}
 
 
-@pytest.fixture
-def world(tmp_path):
+@pytest.fixture(params=[False, True], ids=["whole", "streamed"])
+def world(tmp_path, request, monkeypatch):
+    monkeypatch.setattr(Server, "streams", request.param)
     (tmp_path / "docs").mkdir()
     (tmp_path / "data").mkdir()
     (tmp_path / "docs/a.txt").write_text("hello")
@@ -163,13 +170,13 @@ def test_two_new_messages_while_thinking(world):
     a = start(server)
     real, first = a.provider.complete, []
 
-    async def slow(messages, tools):
+    async def slow(*request):
         if not first:
             first.append(1)
             a.steer("s", "two")
             a.steer("s", "three")
             await asyncio.sleep(5)
-        return await real(messages, tools)
+        return await real(*request)
     a.provider.complete = slow
     assert asyncio.run(a.turn("s", "one")) in ("late", "done")
     assert server.bodies[-1]["messages"][-1]["content"] == "one\n\ntwo\n\nthree"

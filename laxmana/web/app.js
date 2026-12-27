@@ -55,7 +55,24 @@ new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); })
 function say(role, text, fresh = true) {
   const node = role === "assistant" ? rich(text) : el("div", text);
   node.className = "msg " + role;
-  add(node, fresh);
+  if (role === "assistant" && draft?.isConnected) { swap(node); draft = null; } else add(node, fresh);
+}
+
+// The answer while it is being written. Each event has the whole text so far.
+let draft = null;
+function swap(node) {
+  const c = $("chat");
+  atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 8; // measured now, so a small scroll up is enough to stay there
+  draft.replaceWith(node);
+  if (atEnd) toEnd();
+}
+function showDraft(text) {
+  if (!text) { draft?.remove(); draft = null; return; }
+  const node = rich(text + (text.split("```").length % 2 ? "" : "\n```")); // shows a code block before it is closed
+  node.className = "msg assistant";
+  node.setAttribute("aria-live", "off"); // a screen reader reads it once, when it is finished
+  if (draft?.isConnected) swap(node); else add(node, true);
+  draft = node;
 }
 
 const WORDS = {
@@ -79,6 +96,7 @@ function show() {
   const [state, text] = !online ? ["offline", "Not connected"]
     : waiting ? ["waiting", "Waiting for your answer"]
     : running ? ["working", "Working: " + step.dataset.words]
+    : draft?.isConnected ? ["thinking", "Answering"]
     : busy.has(session) ? ["thinking", "Thinking"]
     : speechSynthesis.speaking ? ["speaking", "Speaking"]
     : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
@@ -192,10 +210,11 @@ function handle(e) {
   if (e.type === "chat_deleted") return e.session_id === session ? openChat(MAIN) : listChats();
   if (e.type === "message" && e.role === "user") listChats();
   if (e.session_id !== session) return;
+  if (e.type === "draft") return showDraft(e.content);
   if (e.type === "message") {
     say(e.role, e.content);
     speechSynthesis.cancel();
-    if (e.role === "assistant") speak(e.content);
+    if (e.role === "assistant" && !e.stopped) speak(e.content);
   }
   if (e.type === "tool") showStep(e.tool, e.state);
   if (e.type === "idle" && step?.classList.contains("running")) showStep("", "stopped"); // stopped part-way
@@ -371,7 +390,7 @@ function signedOut() {
 async function listen() {
   for (;;) {
     try {
-      const r = await fetch("/api/events", { headers: { Authorization: "Bearer " + token } });
+      const r = await fetch("/api/events?drafts=1", { headers: { Authorization: "Bearer " + token } });
       if (r.status === 401) return signedOut();
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";

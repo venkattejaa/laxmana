@@ -27,6 +27,7 @@ class Agent:
         self.provider, self.gate, self.store, self.publish = provider, gate, store, publish
         self._inbox: dict[str, list[str]] = {}  # messages sent while a turn is running
         self._thinking: dict[str, asyncio.Task] = {}
+        self._drafts: dict[str, str] = {}  # unfinished answers the user can see
 
     def steer(self, session_id: str, text: str):
         """A new message during a turn. The model gets it before it does anything else."""
@@ -37,6 +38,16 @@ class Agent:
         if task := self._thinking.get(session_id):
             task.cancel()
 
+    def _draft(self, session_id: str, text: str = ""):
+        """Shows the answer so far. No text takes it back. Always the whole text, so a page that missed one is right again."""
+        if text != self._drafts.get(session_id, ""):
+            self._drafts[session_id] = text
+            self.publish({"type": "draft", "session_id": session_id, "content": text})
+
+    def _say(self, session_id: str, text: str, **more):
+        self.store.add_message(session_id, "assistant", text)
+        self.publish({"type": "message", "session_id": session_id, "role": "assistant", "content": text, **more})
+
     async def _think(self, session_id: str, messages: list, turn_start: int):
         """The model's reply, or None if a new message arrived first."""
         async def ask():
@@ -44,7 +55,8 @@ class Agent:
                 await prepare()
             tools = tool_schemas(self.gate.tools())
             room = getattr(self.provider, "room", 100_000) - context.size(tools)
-            return await self.provider.complete(context.fit(messages, room, turn_start), tools)
+            show = [lambda text: self._draft(session_id, text)] if getattr(self.provider, "streams", False) else []
+            return await self.provider.complete(context.fit(messages, room, turn_start), tools, *show)
         task = asyncio.create_task(ask())
         self._thinking[session_id] = task
         try:
@@ -59,8 +71,14 @@ class Agent:
     async def turn(self, session_id: str, text: str) -> str:
         try:
             return await self._turn(session_id, text)
+        except asyncio.CancelledError:
+            if seen := self._drafts.get(session_id):  # the user has read it, so it stays in the chat
+                self._say(session_id, seen + "\n\n[stopped]", stopped=True)
+            raise
         finally:
             self._inbox.pop(session_id, None)
+            self._draft(session_id)
+            self._drafts.pop(session_id, None)
 
     async def _turn(self, session_id: str, text: str) -> str:
         rows = self.store.messages(session_id, 30)
@@ -98,11 +116,12 @@ class Agent:
                 break
             steps += 1
             reply = await self._think(session_id, messages, turn_start)
-            if reply is None or (not reply.calls and self._inbox.get(session_id)):
-                continue  # out of date before the user saw it
-            if not reply.calls:
+            if reply and not reply.calls and not self._inbox.get(session_id):
                 answer = reply.text.strip() or "The model returned an empty answer."
                 break
+            self._draft(session_id)
+            if reply is None or not reply.calls:
+                continue  # a new message made it out of date
             messages.append({"role": "assistant", "content": reply.text, "tool_calls": [
                 {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}}
                 for c in reply.calls]})
@@ -127,6 +146,5 @@ class Agent:
                 messages.append({"role": "tool", "tool_call_id": call.id,
                                  "content": json.dumps(result, ensure_ascii=False)})
 
-        self.store.add_message(session_id, "assistant", answer)
-        self.publish({"type": "message", "session_id": session_id, "role": "assistant", "content": answer})
+        self._say(session_id, answer)
         return answer

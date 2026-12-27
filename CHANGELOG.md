@@ -12,6 +12,10 @@
   nearly fill that, so the model silently forgot them. Laxmana now asks the server for the real size, says so if it is too
   small, and uses more when there is more, including longer answers.
 - Ollama's cloud models are no longer listed as running on this computer.
+- **Answers appear while they are written.** You no longer wait for the last word, which helps most with a slow model on your own
+  computer. Stop keeps what was already there. A call that arrives only half never runs, and a model's private thinking stays
+  hidden. With NVIDIA's model a 250-word answer started after 8 seconds instead of 14; short answers gain little, because it
+  thinks first. Tried with NVIDIA and a slow stand-in, not yet with a real local model. The phone still gets whole answers.
 - **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat
   has read anything from outside, saving a fact asks you first and shows the exact words.
 - **An easier first try.** Test mode says how an action went in plain words instead of showing raw data, a missing file is

@@ -33,14 +33,17 @@ class Bus:
     """Sends live events to every connected client."""
 
     def __init__(self):
-        self.queues: set[asyncio.Queue] = set()
+        self.queues: dict[asyncio.Queue, bool] = {}  # and whether it wants to see answers while they are written
 
     def publish(self, event: dict):
-        for q in list(self.queues):
+        draft = event["type"] == "draft"
+        for q, wants_drafts in list(self.queues.items()):
+            if draft and (not wants_drafts or (event["content"] and q.qsize() > 20)):
+                continue  # a slow page can do without some of them, because the next one has the whole text again
             try:
                 q.put_nowait(event)
             except asyncio.QueueFull:  # stuck client: drop it, it reloads state when it reconnects
-                self.queues.discard(q)
+                self.queues.pop(q)
                 q.get_nowait()
                 q.put_nowait(None)
 
@@ -300,10 +303,10 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         return state.store.messages(session_id, 100)
 
     @app.get("/api/events")
-    async def events(request: Request):
+    async def events(request: Request, drafts: bool = False):
         token, client = request.scope["token"], request.scope["client"]
         queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-        state.bus.queues.add(queue)
+        state.bus.queues[queue] = drafts
 
         async def stream():
             try:
@@ -318,7 +321,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
                         return
                     yield f"data: {json.dumps(event)}\n\n" if event else ": ping\n\n"
             finally:
-                state.bus.queues.discard(queue)
+                state.bus.queues.pop(queue, None)
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 
