@@ -17,9 +17,13 @@ command, file change or click, and it runs once, only if you say yes. No answer 
   Groq, Google Gemini, OpenRouter, Mistral and more. When one reaches its limit, the next key or model takes over.
 - **Pictures and videos.** Paste a screenshot or drop in a photo or video, and ask about it.
 - **Voice, your way.** Speak a message or have answers read aloud, with an app on your computer or a cloud service you choose.
+- **Eight themes**, on the laptop and the phone. The logo shows what Laxmana is doing: it moves while it works, and the ring around it
+  closes while it waits for you.
 - **An exam for models.** Seventeen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, talk, send photos, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
+
+![The eight themes: Night watch, Daybreak, Forest, Rekha, Ocean, Holi, Palm leaf and High contrast](docs/themes.jpg)
 
 **Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far. They
 use the real clipboard, volume, apps and more there. [PLAN.md](PLAN.md) has the design and a table of what works where.
@@ -290,6 +294,10 @@ everyday use with a real local model, and the administrator prompt.
 ## Security
 
 Found a way past the approval step? [SECURITY.md](SECURITY.md) says how to report it and what counts.
+
+## News
+
+[@laxmanaai](https://www.instagram.com/laxmanaai/) on Instagram.
 
 ## License
 
