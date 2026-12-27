@@ -69,13 +69,27 @@ class Phone:
         self.shell("svc power stayon true; settings put system screen_off_timeout 1800000; "
                    "settings put global hide_error_dialogs 1; settings put global animator_duration_scale 0; "
                    "settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
-        self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+        self.unlock()
         # The keyboard app also handles typed keys: it changes capitals, and loses letters while it is starting.
         self.keyboards = self.shell("ime list -s").split()
         self.keyboard(False)
         self.adb("install", "-r", "-g", apk, seconds=240)
         self.shell(f"locksettings set-pin {PIN}")
+        self.unlock(PIN)
         self.shell("logcat -c")
+
+    def unlock(self, pin: str = ""):
+        """Leaves the lock screen. After a slow start it can still come up when the test has already begun."""
+        for _ in range(10):
+            self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+            time.sleep(2)
+            if "NotificationShade" not in self.shell("dumpsys window | grep mCurrentFocus; true"):  # the lock screen is a part of it
+                return
+            if pin:
+                self.type(pin)
+                self.key("ENTER")
+                time.sleep(2)
+        raise Problem("the emulator stayed locked")
 
     def keyboard(self, on: bool):
         """Turns the keyboard on the screen on or off."""
