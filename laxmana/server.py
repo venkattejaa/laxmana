@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, connect, pictures, providers, services, textfiles, vault, voice
+from . import config, connect, phones, pictures, providers, services, textfiles, vault, voice
 from .agent import Agent
 from .gate import Gate
 from .router import Rests
@@ -90,7 +90,8 @@ class AuthMiddleware:
 
 class State:
     def __init__(self, settings, provider, lan: dict | None = None):
-        self.settings, self.lan = settings, lan  # lan = {"url", "fingerprint"} when phone access is on
+        self.settings, self.lan = settings, lan  # lan = {"url", "fingerprint", "name"} when phone access is on
+        self.phones = None  # opens and closes phone access
         self.store = Store(settings.data_dir / "laxmana.db")
         self.bus = Bus()
         self.gate = Gate(settings, self.store, self.bus.publish)
@@ -165,6 +166,11 @@ class InstructionsIn(BaseModel):
 class RestoreIn(BaseModel):
     session_id: str = Field(pattern=SESSION)
     path: str = Field(min_length=1, max_length=500)
+
+
+class PhoneIn(BaseModel):
+    on: bool
+    address: str = Field(default="", max_length=15)
 
 
 class PairIn(BaseModel):
@@ -556,14 +562,37 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
             raise HTTPException(410 if result == "gone" else 409, result)
         return {"ok": True}
 
+    def phone_access() -> dict:
+        return {"on": state.lan is not None, "url": state.lan["url"] if state.lan else "", "addresses": phones.addresses()}
+
+    @app.get("/api/phone")
+    async def phone(request: Request):
+        owner(request)
+        return await asyncio.to_thread(phone_access)
+
+    @app.post("/api/phone")
+    async def set_phone(body: PhoneIn, request: Request):
+        """Lets paired phones in from this computer's own network, or shuts them all out. Remembered for the next start."""
+        owner(request)
+        if not state.phones:
+            raise HTTPException(409, "phone access is not possible here")
+        try:
+            await (state.phones.open(body.address) if body.on else state.phones.close())
+        except (RuntimeError, phones.BadAddress) as e:
+            raise HTTPException(409, str(e))
+        state.settings.phone_access = body.on
+        config.save(state.settings, phone_access=body.on)
+        return await asyncio.to_thread(phone_access)
+
     @app.post("/api/pair/start")
     async def pair_start(request: Request):
         owner(request)
         if not state.lan:
-            raise HTTPException(409, "phone access is off; restart with --lan <this laptop's address>")
+            raise HTTPException(409, "phone access is off. Turn it on first")
         state.pair_code = "".join(secrets.choice(CODE_LETTERS) for _ in range(10))
         state.pair_expires, state.pair_tries = time.time() + PAIR_SECONDS, 0
-        link = "laxmana://pair?" + urlencode({"u": state.lan["url"], "c": state.pair_code, "f": state.lan["fingerprint"]})
+        link = "laxmana://pair?" + urlencode({"u": state.lan["url"], "c": state.pair_code, "f": state.lan["fingerprint"],
+                                                 **({"n": state.lan["name"]} if state.lan.get("name") else {})})
         out = io.BytesIO()
         segno.make(link, error="m").save(out, kind="png", scale=6, border=4)
         return {"link": link, "expires": state.pair_expires,

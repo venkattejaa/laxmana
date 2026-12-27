@@ -2,73 +2,14 @@
 
 import argparse
 import asyncio
-import datetime
-import errno
-import hashlib
-import ipaddress
-import socket
 import webbrowser
 from pathlib import Path
 
 import uvicorn
 
 from . import config, providers, services, vault
+from .phones import COMMON, BadAddress, Phones, lan_address, listen
 from .server import State, create_app
-
-
-def my_address() -> str:
-    """This computer's address on its main network. Connecting a UDP socket sends nothing."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("192.0.2.1", 9))
-        except OSError:
-            raise argparse.ArgumentTypeError("not connected to a network") from None
-        return s.getsockname()[0]
-
-
-def lan_address(text: str) -> str:
-    if text == "auto":
-        text = my_address()
-    ip = ipaddress.ip_address(text)
-    tailscale = ip.version == 4 and ip in ipaddress.ip_network("100.64.0.0/10")
-    if ip.version != 4 or ip.is_unspecified or ip.is_loopback or not (ip.is_private or tailscale):
-        raise argparse.ArgumentTypeError("use this laptop's own private IPv4 address, e.g. 192.168.1.20")
-    return str(ip)
-
-
-def certificate(folder: Path) -> tuple[Path, Path, str]:
-    """Create the self-signed certificate once. The phone pins its fingerprint."""
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-
-    crt, key = folder / "tls.crt", folder / "tls.key"
-    if not (crt.exists() and key.exists()):
-        private = ec.generate_private_key(ec.SECP256R1())
-        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Laxmana")])
-        now = datetime.datetime.now(datetime.timezone.utc)
-        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(private.public_key())
-                .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
-                .not_valid_after(now + datetime.timedelta(days=1825)).sign(private, hashes.SHA256()))
-        key.touch(mode=0o600)
-        key.write_bytes(private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                              serialization.NoEncryption()))
-        crt.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    der = x509.load_pem_x509_certificate(crt.read_bytes()).public_bytes(serialization.Encoding.DER)
-    return crt, key, hashlib.sha256(der).hexdigest()
-
-
-def listen(host: str, port: int, instead: str) -> socket.socket:
-    """Takes the port before anything is printed, so a second Laxmana never says that it is running."""
-    try:
-        return socket.create_server((host, port))
-    except OSError as e:
-        if e.errno == errno.EADDRNOTAVAIL:
-            raise RuntimeError(f"{host} is not an address of this computer. Use --lan alone to let Laxmana find it.") from None
-        if e.errno == errno.EADDRINUSE:
-            raise RuntimeError(f"Port {port} is already in use. If Laxmana is running in another window, use its page, or stop "
-                               f"it there with Ctrl+C first. To use another port, {instead}.") from None
-        raise RuntimeError(f"Can't use port {port}: {e.strerror}. To use another port, {instead}.") from None
 
 
 async def serve(args):
@@ -77,15 +18,8 @@ async def serve(args):
         settings.provider = args.provider
     if args.port:
         settings.port = args.port
-    sockets = [listen("127.0.0.1", settings.port, f"add --port {settings.port + 10}")]
-    lan, hosts, tls = None, {"127.0.0.1", "localhost"}, {}
-    if args.lan:
-        sockets.append(listen(args.lan, settings.lan_port, "set lan_port in data/config.json"))
-        crt, key, fingerprint = certificate(settings.data_dir)
-        lan = {"url": f"https://{args.lan}:{settings.lan_port}", "fingerprint": fingerprint}
-        hosts.add(args.lan)
-        tls = {"ssl_certfile": str(crt), "ssl_keyfile": str(key)}
-    state = State(settings, providers.FakeProvider(), lan)
+    taken, hosts = listen("127.0.0.1", settings.port, f"add --port {settings.port + 10}"), {"127.0.0.1", "localhost"}
+    state = State(settings, providers.FakeProvider())
     state.gate.private += services.all_keys(settings)
     try:
         state.connect()
@@ -93,22 +27,24 @@ async def serve(args):
         print(f"Starting in test mode: {e}")
         settings.provider = "fake"
     app = create_app(state, hosts)
-    common = dict(log_level="warning", proxy_headers=False, server_header=False, timeout_graceful_shutdown=2)
-    servers = [uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, **common))]
-    if lan:
-        servers.append(uvicorn.Server(uvicorn.Config(app, host=args.lan, port=settings.lan_port, **tls, **common)))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, **COMMON))
+    state.phones, phone_access = Phones(app, hosts, state), "off"
+    if args.lan or settings.phone_access:
+        try:
+            await state.phones.open(args.lan or "")
+            phone_access = state.lan["url"]
+        except (RuntimeError, BadAddress) as e:
+            if args.lan:
+                taken.close()
+                state.store.close()
+                raise
+            phone_access = f"not possible now ({e}). It starts when there is a network"
+            state.phones.follow()
 
     print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
     link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
     print(f"  {link}", flush=True)
-    print(f"Phone access: {lan['url'] if lan else 'off'}", flush=True)
-
-    async def run(server, taken):
-        try:
-            await server.serve(sockets=[taken])
-        finally:
-            for other in servers:
-                other.should_exit = True
+    print(f"Phone access: {phone_access}", flush=True)
 
     async def show_page():
         if not await asyncio.to_thread(webbrowser.open, link):
@@ -118,8 +54,9 @@ async def serve(args):
     if args.open:
         background.append(asyncio.create_task(show_page()))
     try:
-        await asyncio.gather(*(run(*pair) for pair in zip(servers, sockets, strict=True)))
+        await server.serve(sockets=[taken])
     finally:
+        await state.phones.close()
         rest = [*background, *state.turns.values(), *state.jobs]
         for task in rest:
             task.cancel()
@@ -144,7 +81,7 @@ def main():
     s = sub.add_parser("serve", help="start the assistant")
     s.add_argument("--open", action="store_true", help="open the page in your browser")
     s.add_argument("--lan", type=lan_address, nargs="?", const="auto",
-                   help="also allow paired phones, on this address or the detected one (off by default)")
+                   help="also allow paired phones, on this address or the detected one. The page can do this too, under Pair phone")
     s.add_argument("--provider", choices=config.PROVIDERS)
     s.add_argument("--port", type=int)
     s.add_argument("--data", type=Path)

@@ -317,7 +317,10 @@ function handle(e) {
   if (e.type === "message" && e.role === "user") busy.add(e.session_id);
   if (e.type === "idle") busy.delete(e.session_id);
   if (e.type === "notice") return say("note", e.detail);
-  if (e.type === "paired") return say("note", "Phone paired: " + e.name);
+  if (e.type === "paired") {
+    if ($("start-pairing")) phonePanel(); // takes the used code away and shows the new phone
+    return say("note", "Phone paired: " + e.name);
+  }
   if (e.type === "approval") return showApproval(e.approval);
   if (e.type === "approval_closed") return document.querySelector(`[data-id="${CSS.escape(e.id)}"]`)?.remove();
   if (e.type === "chat_deleted") return e.session_id === session ? openChat(MAIN) : listChats();
@@ -925,18 +928,52 @@ function row(text, label, action) {
 }
 const guard = (fn) => () => fn().catch((e) => open("Not available", el("p", e.message)));
 
-$("pair").onclick = guard(async () => {
-  const p = await api("POST", "/api/pair/start");
-  const img = el("img");
-  img.src = p.qr;
-  img.alt = "Pairing QR code";
-  open("Pair phone", el("p", "Scan with the phone's camera. Works once, for 5 minutes."), img, el("pre", p.link));
+// Phone: turning access on, pairing, and the phones that may get in.
+const phonePanel = guard(async () => {
+  const [info, list] = await Promise.all([api("GET", "/api/phone"), api("GET", "/api/devices")]);
+  const place = el("div"), paired = list.filter((d) => !d.revoked);
+  const change = async (button, on, address = "") => {
+    place.querySelector(".problem")?.remove();
+    button.disabled = true;
+    try {
+      const now = await api("POST", "/api/phone", { on, address });
+      $("status").textContent = "Connected" + (now.on ? ", phone access on" : "");
+      await phonePanel();
+      if (on && !paired.length) $("start-pairing")?.click();
+    } catch (e) { button.disabled = false; place.append(problem(e.message)); }
+  };
+  const app = el("a", "How to get the app");
+  app.href = "https://github.com/venkattejaa/laxmana#build-the-android-app";
+  app.target = "_blank";
+  app.rel = "noreferrer";
+  if (!info.on) {
+    const go = el("button", "Turn on phone access", "main"), where = el("select"), line = el("div", undefined, "line");
+    where.setAttribute("aria-label", "Network");
+    where.append(...info.addresses.map((a) => new Option(`${a.name}: ${a.address}`, a.address)));
+    go.onclick = () => change(go, true, where.value);
+    line.append(...(info.addresses.length > 1 ? [where] : []), go);
+    place.append(el("p", "Chat and answer Laxmana's questions from your phone, while both are on the same network. Only phones you pair get in, "
+      + "and what they send is encrypted."), line, el("p", "If your firewall asks, allow it for private networks.", "quiet"));
+  } else {
+    const pair = el("button", "Pair a phone", "main"), off = el("button", "Turn off phone access"), line = el("div", undefined, "line"), code = el("div");
+    pair.id = "start-pairing";
+    pair.onclick = async () => {
+      try {
+        const p = await api("POST", "/api/pair/start"), img = el("img");
+        img.src = p.qr;
+        img.alt = "Pairing QR code";
+        code.replaceChildren(el("p", "Scan this with the phone's camera. It works once, for 5 minutes."), img, el("pre", p.link));
+      } catch (e) { code.replaceChildren(problem(e.message)); }
+    };
+    off.onclick = () => change(off, false);
+    line.append(pair, off);
+    place.append(el("p", "On, at " + info.url.replace("https://", "") + "."), line, code);
+  }
+  app.className = "quiet";
+  open("Phone", place, part("Paired phones", ...(paired.length ? paired.map((d) => row(d.name, "Remove",
+    async () => { await api("DELETE", "/api/devices/" + d.id); phonePanel(); })) : [el("p", "None yet.")])), app);
 });
-const devices = guard(async () => {
-  const list = await api("GET", "/api/devices");
-  open("Devices", ...(list.length ? list.map((d) => row(d.name + (d.revoked ? " (removed)" : ""), d.revoked ? "" : "Remove",
-    async () => { await api("DELETE", "/api/devices/" + d.id); devices(); })) : [el("p", "No phones paired.")]));
-});
+$("pair").onclick = phonePanel;
 const memory = guard(async () => {
   const list = await api("GET", "/api/memory");
   open("Memory", ...(list.length ? list.map((m) => row(m.fact, "Forget",
@@ -966,7 +1003,6 @@ $("show-instructions").onclick = guard(async () => {
   save.onclick = guard(async () => { await api("POST", "/api/instructions", { text: box.value }); $("panel").close(); });
   open("Instructions", el("p", "Laxmana follows these in every chat. It can't change them itself. Don't put passwords here."), box, save);
 });
-$("show-devices").onclick = devices;
 $("show-memory").onclick = memory;
 $("show-audit").onclick = guard(async () => {
   const list = await api("GET", "/api/audit");

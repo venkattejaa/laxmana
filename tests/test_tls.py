@@ -10,7 +10,7 @@ import time
 import pytest
 import uvicorn
 
-from laxmana.__main__ import certificate, lan_address
+from laxmana.phones import certificate, lan_address
 
 
 def test_served_certificate_matches_the_pairing_fingerprint(tmp_path):

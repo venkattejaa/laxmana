@@ -55,6 +55,7 @@ class Settings:
     max_tokens: int = 32768  # the longest answer. Services other than NVIDIA get at most 8192
     context_tokens: int = 128_000  # how much a cloud model can take in and write together
     local_context_tokens: int = 8192  # used only if the server on this computer doesn't say
+    phone_access: bool = False  # turned on and off with Pair phone on the laptop page
     port: int = 47800
     lan_port: int = 47801
 

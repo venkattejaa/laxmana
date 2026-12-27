@@ -39,6 +39,7 @@ Nothing that changes the computer runs until you approve that exact action.
 | `laxmana/store.py` | Chats, memory, reminders, devices, audit log. |
 | `evals/` | An exam for models. Answers approvals by itself, so it uses recorders instead of real tools. |
 | `laxmana/server.py` | Login checks, chat, live events, pairing. |
+| `laxmana/phones.py` | Opens and closes phone access on the network, and follows a changed address. |
 | `laxmana/web/` | Laptop page. |
 | `android/` | Phone app (Kotlin, Compose). |
 

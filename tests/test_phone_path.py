@@ -10,7 +10,7 @@ import httpx
 import pytest
 import uvicorn
 
-from laxmana.__main__ import certificate
+from laxmana.phones import certificate
 from laxmana.config import Settings
 from laxmana.providers import FakeProvider
 from laxmana.server import State, create_app

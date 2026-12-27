@@ -190,15 +190,15 @@ for words, so read the saved answers in `evals/results` before trusting a close 
 
 ## Phone access
 
-Off by default. This detects the network address:
+Off by default. On the laptop page, press **Phone**, then **Turn on phone access**, and scan the code with the phone's camera.
+Allow port 47801 on **private** networks if the firewall asks. Both devices must be on the same network.
 
-```
-uv run python -m laxmana serve --lan
-```
+- Only phones you paired get in. The connection is encrypted, and the phone accepts only this laptop's certificate.
+- The choice is remembered for the next start, until you press **Turn off phone access**. While it is on and the laptop joins
+  another network, Laxmana moves to its new address there, so turn it off if you don't want that on a network you don't trust.
+- If your computer is on several networks (for example a VPN), choose the right one in the list next to the button.
 
-If it picks the wrong network (for example a VPN), give the address: `--lan 192.168.1.20`.
-Allow port 47801 on **private** networks if the firewall asks, then choose **Pair phone** on the laptop page.
-Both devices must be on the same network. If the laptop's address changes, pair again.
+Without a screen, `uv run python -m laxmana serve --lan` does the same, and `--lan 192.168.1.20` picks the address.
 
 ## Build the Android app
 

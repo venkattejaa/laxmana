@@ -432,5 +432,30 @@ def test_the_side_windows_do_what_they_say(page, laxmana):
     page.get_by_role("button", name="Save").click()
     expect(page.locator("#panel")).to_be_hidden()
     assert laxmana.api("GET", "/api/instructions") == {"text": "Answer in Telugu"}
-    page.get_by_role("button", name="Pair phone").click()  # phone access is off here
-    expect(page.locator("#panel")).to_contain_text("Not available")
+
+
+def test_a_phone_is_paired_and_removed(page, laxmana):
+    """The door itself is tested in test_phones.py. Here it only pretends to open."""
+    class Door:
+        async def open(self, address):
+            laxmana.state.lan = {"url": f"https://{address}:47801", "fingerprint": "f" * 64}
+
+        async def close(self):
+            laxmana.state.lan = None
+    page.get_by_role("button", name="Phone", exact=True).click()
+    panel = page.locator("#panel")
+    expect(panel).to_contain_text("None yet.")
+    page.get_by_role("button", name="Turn on phone access").click()
+    expect(panel.locator(".problem")).to_have_text("phone access is not possible here")
+    laxmana.state.phones = Door()
+    page.get_by_role("button", name="Turn on phone access").click()
+    expect(panel.get_by_alt_text("Pairing QR code")).to_be_visible()  # at once, because no phone is paired yet
+    expect(page.locator("#status")).to_have_text("Connected, phone access on")
+    laxmana.api("POST", "/api/pair", code=laxmana.state.pair_code, name=EVIL)
+    expect(panel.locator(".row span")).to_have_text(EVIL)
+    expect(panel.get_by_alt_text("Pairing QR code")).to_have_count(0)
+    panel.get_by_role("button", name="Remove").click()
+    expect(panel).to_contain_text("None yet.")
+    panel.get_by_role("button", name="Turn off phone access").click()
+    expect(panel.get_by_role("button", name="Turn on phone access")).to_be_visible()
+    expect(page.locator("#status")).to_have_text("Connected")
