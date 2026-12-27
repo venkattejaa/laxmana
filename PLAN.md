@@ -91,7 +91,7 @@ inside Documents need no approval, so their contents can go too.
 | Clipboard | Automatic | Automatic with `xclip` and, on Wayland, `wl-copy` | Automatic |
 | Notifications | Tested | Automatic | Accepted in the tests, but nobody has seen one |
 | Admin prompt, locking the screen | Written | Written | Written |
-| Typing and keys in another window | Only in a test window | Automatic, needs `xdotool` and X11, not Wayland | Not built |
+| Typing and keys in another window | Automatic, in Notepad | Automatic, needs `xdotool` and X11, not Wayland | Not built |
 | Media keys | Written | Automatic, needs `playerctl` | Not built |
 | Buttons and fields in other apps, Esc to stop | Tested in a test window and Calculator; holding Esc not tried | Not built | Not built |
 

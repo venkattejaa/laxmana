@@ -220,8 +220,8 @@ volume afterwards, the letters in a saved file. It stays off on yours, because i
 
 On Windows, the tests open a small window of their own in the top left corner and really read and use it.
 Of everyday apps, only Calculator has been tried (1 + 2). Holding Esc to stop has not been tried.
-Volume, notifications, screenshots and web reading were also tried for real. Not tried for real:
-typing into another program, media keys and opening a video.
+Volume, notifications, screenshots and web reading were also tried for real. On GitHub's Windows computers, the tests also
+use the clipboard and type into Notepad. Not tried for real: media keys and opening a video.
 
 On 27 December 2026, NVIDIA's `nemotron-3.5-super-vl-120b-a12b` had ten everyday chats with Laxmana on Windows, with made-up
 files, twice: finding and summarising notes, creating and changing files, a command, a web page, a reminder, memory, and a question in

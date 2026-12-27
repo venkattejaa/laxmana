@@ -1,15 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (27 December 2026)
 
-- **Long chats keep your wishes.** The model gets only the newest 30 messages of a chat. Older ones were dropped without a word, so "always call my trip Blue Heron" was forgotten after 15 questions. Now your own older words stay as a short note. With NVIDIA's model the wish was kept in 0 of 8 tries before and in 8 of 8 now, and nothing you had asked for earlier was done twice.
-- The exam for models has two new tasks for this, 17 in all.
-- **The desktop tools now run on a real Linux desktop and a real Mac after every change**, not only against pretend ones: clipboard, volume, notifications, screenshot, opening and closing apps and web pages, and on Linux typing, media keys and Wayland. Each test checks what really happened, for example the letters in the saved file. Fixed on the way: typing on Linux silently left out line breaks.
+More reliable with models on your own computer, and safer when it types into other programs.
+
 - **Works with a real model in Ollama.** Until now only stand-ins for Ollama were tested. A small real model now runs through finding, choosing, answering, a no and a yes after each change to that part. Three things came out of it:
   - Tables and logs count as the tokens they really take, up to three times more than Laxmana thought. Before, a chat full of numbers could be longer than the model's room, and then Ollama leaves out the oldest messages without a word.
   - Models that think first could use up a small room before they answered, so you got an error. Now Laxmana asks again with thinking turned off.
   - A message that is too long for the model gets a plain explanation.
+- **Long chats keep your wishes.** The model gets only the newest 30 messages of a chat. Older ones were dropped without a word, so "always call my trip Blue Heron" was forgotten after 15 questions. Now your own older words stay as a short note. With NVIDIA's model the wish was kept in 0 of 8 tries before and in 8 of 8 now, and nothing you had asked for earlier was done twice.
 - **Typing says which keys it presses.** A line break in a text presses Enter, and in a chat that can send the message. The card now says so. After every Enter, Laxmana checks again that the same window is in front, so the rest can't land in another one. Text with invisible control characters is refused.
+- **The desktop tools now run on a real Linux desktop and a real Mac after every change**, not only against pretend ones: clipboard, volume, notifications, screenshot, opening and closing apps and web pages, and on Linux media keys and Wayland. Typing runs on Linux and in Notepad on Windows. Each test checks what really happened, for example the letters in the saved file. Fixed on the way: typing on Linux silently left out line breaks.
+- The exam for models has two new tasks about long chats, 17 in all.
 
 ## 0.1.0 (27 December 2026)
 
