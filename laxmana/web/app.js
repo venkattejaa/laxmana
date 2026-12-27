@@ -52,13 +52,17 @@ let atEnd = true, tall = 0;
 const toEnd = () => { $("chat").scrollTop = $("chat").scrollHeight; atEnd = true; };
 $("chat").onscroll = () => { const c = $("chat"); if (c.clientHeight === tall) atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
 new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); }).observe($("chat")); // an approval card takes room from the chat
-function bubble(role, text) {
+function bubble(role, text, media) {
   const node = role === "assistant" ? rich(text) : el("div", text);
   node.className = "msg " + role;
-  return node;
+  if (!media?.length) return node;
+  const both = el("div");
+  both.className = "with-media " + role;
+  both.append(gallery(media), ...(text ? [node] : []));
+  return both;
 }
-function say(role, text, fresh = true) {
-  const node = bubble(role, text);
+function say(role, text, fresh = true, media) {
+  const node = bubble(role, text, media);
   if (role === "assistant" && draft?.isConnected) { swap(node); draft = null; } else add(node, fresh);
 }
 
@@ -75,11 +79,36 @@ function older(first) {
     if (!b.isConnected) return; // another chat was opened meanwhile
     const c = $("chat"), below = c.scrollHeight - c.scrollTop;
     if (list.length === AT_ONCE) b.before(older(list[0].id));
-    b.replaceWith(...list.map((m) => bubble(m.role, m.content)));
+    b.replaceWith(...list.map((m) => bubble(m.role, m.content, m.media)));
     c.scrollTop = c.scrollHeight - below;
     $("older")?.focus({ preventScroll: true });
   };
   return b;
+}
+
+// Pictures that were sent. They need the token too, so they are fetched here and not by the img element.
+async function load(img, id) {
+  try {
+    const r = await fetch("/api/media/" + id, { headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) throw new Error();
+    img.src = URL.createObjectURL(await r.blob());
+    await img.decode().catch(() => {});
+    URL.revokeObjectURL(img.src);
+    if (atEnd) toEnd();
+  } catch { img.alt = "Could not load " + img.alt; }
+}
+function gallery(media) {
+  const box = el("div", undefined, "media" + (media.length > 4 ? " many" : ""));
+  for (const m of media) {
+    const b = el("button"), img = el("img");
+    img.alt = m.label;
+    b.title = m.label;
+    b.append(img);
+    b.onclick = () => { const big = el("img"); big.alt = m.label; load(big, m.id); open(m.label, big); };
+    box.append(b);
+    load(img, m.id);
+  }
+  return box;
 }
 
 // The answer while it is being written. Each event has the whole text so far.
@@ -240,7 +269,7 @@ function handle(e) {
   if (e.session_id !== session) return;
   if (e.type === "draft") return showDraft(e.content);
   if (e.type === "message") {
-    say(e.role, e.content);
+    say(e.role, e.content, true, e.media);
     speechSynthesis.cancel();
     if (e.role === "assistant" && !e.stopped) speak(e.content);
   }
@@ -482,7 +511,7 @@ async function reload() {
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
   if (messages.length === AT_ONCE) $("chat").append(older(messages[0].id));
-  messages.forEach((m) => say(m.role, m.content, false));
+  messages.forEach((m) => say(m.role, m.content, false, m.media));
   if (!messages.length) hello();
   approvals.forEach(showApproval);
   busy.clear();
@@ -533,12 +562,119 @@ async function listen() {
   }
 }
 
+// Pictures and videos to send. They are made small in this page: a photo from a camera would fill the model's room.
+// Of a video, the model gets pictures with their times. Most models can't take a whole video.
+const MOST = 16, FROM_VIDEO = 12;
+let tray = []; // {name, pictures: [{blob, label}]}
+function jpeg(source, width, height, side) {
+  const scale = Math.min(1, side / Math.max(width, height), Math.sqrt(2e6 / (width * height)));
+  const c = el("canvas"), g = c.getContext("2d");
+  c.width = Math.max(1, Math.round(width * scale));
+  c.height = Math.max(1, Math.round(height * scale));
+  g.fillStyle = "#fff"; // behind see-through pictures
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(source, 0, 0, c.width, c.height);
+  return new Promise((done, fail) => c.toBlob((b) => (b ? done(b) : fail(new Error("This picture could not be read."))), "image/jpeg", 0.85));
+}
+async function fromPicture(file) {
+  let map;
+  try { map = await createImageBitmap(file); }
+  catch { throw new Error(`This browser can't open ${file.name}. Save it as a JPEG or PNG first.`); }
+  try { return [{ blob: await jpeg(map, map.width, map.height, 1536), label: file.name.slice(0, 100) }]; }
+  finally { map.close(); }
+}
+async function fromVideo(file) {
+  const v = el("video"), url = URL.createObjectURL(file), pictures = [];
+  const until = (name, start) => new Promise((done, fail) => {
+    const slow = setTimeout(() => fail(new Error(`${file.name} takes too long to open.`)), 20000);
+    v.addEventListener(name, () => { clearTimeout(slow); done(); }, { once: true });
+    v.addEventListener("error", () => { clearTimeout(slow); fail(new Error(`This browser can't play ${file.name}. Try an MP4 video.`)); }, { once: true });
+    start();
+  });
+  v.muted = true;
+  v.preload = "auto";
+  try {
+    await until("loadeddata", () => { v.src = url; });
+    if (!isFinite(v.duration)) await until("seeked", () => { v.currentTime = 1e7; }); // recordings often don't say how long they are
+    const long = isFinite(v.duration) ? v.duration : v.currentTime;
+    if (!v.videoWidth) throw new Error(`${file.name} has no picture.`);
+    const count = Math.min(FROM_VIDEO, Math.max(2, Math.round(long)));
+    for (let i = 0; i < count; i++) {
+      const at = ((i + 0.5) * long) / count;
+      await until("seeked", () => { v.currentTime = at; });
+      const time = long < 10 ? at.toFixed(1) + " seconds" : `${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, "0")}`;
+      pictures.push({ blob: await jpeg(v, v.videoWidth, v.videoHeight, 768), label: `Video ${file.name.slice(0, 80)} at ${time}` });
+    }
+    return pictures;
+  } finally {
+    v.removeAttribute("src");
+    v.load();
+    URL.revokeObjectURL(url);
+  }
+}
+const inTray = () => tray.reduce((n, item) => n + item.pictures.length, 0);
+function showTray() {
+  $("tray").replaceChildren(...tray.map((item) => {
+    const box = el("div", undefined, "thumb"), img = el("img"), off = el("button", "×"), url = URL.createObjectURL(item.pictures[0].blob);
+    img.src = url;
+    img.alt = item.name;
+    img.onload = () => URL.revokeObjectURL(url);
+    off.setAttribute("aria-label", "Remove " + item.name);
+    off.onclick = () => { tray = tray.filter((x) => x !== item); showTray(); $("text").focus(); };
+    box.append(img, off);
+    if (item.pictures.length > 1) box.append(el("small", item.pictures.length + " pictures"));
+    return box;
+  }));
+}
+async function addFiles(files) {
+  $("attach").disabled = true;
+  for (const file of files) {
+    const video = file.type.startsWith("video/");
+    try {
+      if (!video && !file.type.startsWith("image/")) throw new Error(`${file.name} is not a picture or a video. For other files, put them in your Documents folder and say their name.`);
+      if (inTray() + (video ? 2 : 1) > MOST) throw new Error(`One message can have ${MOST} pictures. A video counts as up to ${FROM_VIDEO}.`);
+      const pictures = await (video ? fromVideo : fromPicture)(file);
+      tray.push({ name: file.name, pictures: pictures.slice(0, MOST - inTray()) });
+      showTray();
+    } catch (e) { say("note", e.message); }
+  }
+  $("attach").disabled = false;
+  $("text").focus();
+}
+$("attach").onclick = () => $("files").click();
+$("files").onchange = () => { const files = [...$("files").files]; $("files").value = ""; addFiles(files); };
+$("text").onpaste = (ev) => {
+  const files = [...ev.clipboardData.files];
+  if (files.length && !ev.clipboardData.getData("text/plain")) { ev.preventDefault(); addFiles(files); }
+};
+const page = document.querySelector("main"), brings = (ev) => ev.dataTransfer?.types.includes("Files");
+page.ondragover = (ev) => { if (brings(ev)) { ev.preventDefault(); page.classList.add("drop"); } };
+page.ondragleave = (ev) => { if (!page.contains(ev.relatedTarget)) page.classList.remove("drop"); };
+page.ondrop = (ev) => { if (brings(ev)) { ev.preventDefault(); page.classList.remove("drop"); addFiles([...ev.dataTransfer.files]); } };
+
+async function upload(chat, picture) {
+  const r = await fetch(`/api/media?session_id=${chat}&label=${encodeURIComponent(picture.label)}`,
+    { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": picture.blob.type }, body: picture.blob });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Error " + r.status);
+  return data.id;
+}
+
+let sending = false;
 $("form").onsubmit = async (ev) => {
   ev.preventDefault();
-  const text = $("text").value.trim();
-  if (!text) return;
-  try { await api("POST", "/api/chat", { session_id: session, text }); $("text").value = ""; }
-  catch (e) { say("note", e.message); }
+  const text = $("text").value.trim(), items = tray, chat = session;
+  if (sending || !(text || items.length)) return;
+  sending = true;
+  try {
+    const body = { session_id: chat, text };
+    if (items.length) body.media = await Promise.all(items.flatMap((item) => item.pictures).map((p) => upload(chat, p)));
+    await api("POST", "/api/chat", body);
+    if ($("text").value.trim() === text) $("text").value = "";
+    tray = tray.filter((item) => !items.includes(item));
+    showTray();
+  } catch (e) { say("note", e.message); }
+  sending = false;
 };
 $("text").onkeydown = (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("form").requestSubmit(); }

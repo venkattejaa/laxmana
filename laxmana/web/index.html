@@ -45,7 +45,12 @@
 <main>
   <div id="chat" aria-live="polite"></div>
   <section id="approvals" aria-label="Waiting for your approval"></section>
+  <div id="tray" aria-label="Pictures to send"></div>
   <form id="form">
+    <input type="file" id="files" accept="image/*,video/*" multiple hidden>
+    <button type="button" id="attach" class="icon" aria-label="Add pictures or a video" title="Add pictures or a video. You can also paste or drop them">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.2-8.2a3.3 3.3 0 0 1 4.7 4.7l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/></svg>
+    </button>
     <textarea id="text" rows="2" placeholder="Message Laxmana" aria-label="Message"></textarea>
     <button type="submit" class="main">Send</button>
     <button type="button" id="stop" title="Or press Esc twice on this page">Stop</button>

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from . import connect, context, services
+from . import connect, context, pictures, services
 from .paths import redact
 from .router import PATIENCE, Route, Router, Unavailable
 
@@ -50,7 +50,8 @@ class FakeProvider:
         for prefix, name, arg in (("run:", "run_command", "command"), ("read:", "read_file", "path")):
             if said.lower().startswith(prefix):
                 return Reply("", [Call("fake-1", name, {arg: said[len(prefix):].strip()})])
-        return Reply(f"(test mode, no AI connected) You said: {said}")
+        sent = len(last.get("pictures", ()))
+        return Reply(f"(test mode, no AI connected) You said: {said}" + (f"\n\nPictures: {sent}" if sent else ""))
 
 
 def _in_words(content: str) -> str:
@@ -92,16 +93,30 @@ class OpenAIProvider:
         self.key, self.headers = key, {"Authorization": f"Bearer {key}"} if key else {}
         self.limits = {"temperature": 0.3, "max_tokens": max_tokens}
         self.extra = {}  # more settings for every request
+        self.most = pictures.MOST  # pictures it takes at once. 0: it can't look at any
 
     def _hide(self, text: str) -> str:
         return redact(text.replace(self.key, "[REDACTED]") if self.key else text)
 
     async def complete(self, messages, tools, show=None) -> Reply:
         """show(text) gets the answer so far, again and again while it is written. An empty text means it starts again."""
-        body = {"model": self.model, "messages": context.tidy(messages), "tools": tools, "tool_choice": "auto",
-                **self.limits, **self.extra}
-        if show and self.streams:
-            body["stream"] = True
+        messages, most = context.tidy(messages), self.most
+        while True:
+            if not most and any(p.new for m in messages for p in m.get("pictures", ())):
+                raise Unavailable(f"{self.model} can't look at pictures. Press the Model button to choose or add a model that can.", "blind")
+            fitting = pictures.fewer(messages, most)
+            body = {"model": self.model, "messages": [pictures.parts(m) for m in fitting], "tools": tools, "tool_choice": "auto",
+                    **self.limits, **self.extra}
+            if show and self.streams:
+                body["stream"] = True
+            try:
+                return await self._send(body, show)
+            except _Refused as e:  # so try with fewer pictures, or with none
+                most = e.most(sum(len(m.get("pictures", ())) for m in fitting))
+                if not e.big:
+                    self.most = most
+
+    async def _send(self, body, show) -> Reply:
         timeout = httpx.Timeout(self.seconds, connect=15)
         try:
             async with asyncio.timeout(self.seconds), httpx.AsyncClient(timeout=timeout, transport=self.transport, trust_env=self.proxy) as client:
@@ -148,6 +163,9 @@ class OpenAIProvider:
             raise Unavailable(f"{self.name} did not accept the key ({r.status_code}). Press the Model button to replace it.", "key")
         if r.status_code == 402:
             raise Unavailable(f"{self.name} says there is no credit left. Press the Model button to choose another model.", "key")
+        if r.status_code in REFUSALS and any(isinstance(m["content"], list) for m in body["messages"]):
+            if e := _refused(r.status_code, r.text):
+                raise e
         if r.status_code in (400, 413) and TOO_LONG.search(r.text):
             raise RuntimeError(f"your message is too long for the room that {self.model} has. Send a shorter one, or a file "
                                "name instead of its text.")
@@ -215,9 +233,13 @@ class LocalProvider(OpenAIProvider):
     def __init__(self, base_url: str, model: str, **options):
         super().__init__(base_url, model, text_calls=True, max_tokens=1024, **options)
         self.name = "The model server on this computer"
-        self.base_url, self.asked = base_url, float("-inf")
+        self.base_url, self.asked, self.looked = base_url, float("-inf"), False
 
     async def complete(self, messages, tools, show=None) -> Reply:
+        if not self.looked and any(m.get("pictures") for m in messages):
+            self.looked = True
+            if await connect.sees_pictures(self.base_url, self.model) is False:  # some would just ignore them
+                self.most = 0
         try:
             return await super().complete(messages, tools, show)
         except _ThoughtTooLong:
@@ -261,6 +283,36 @@ class LocalProvider(OpenAIProvider):
 
 class _ThoughtTooLong(Exception):
     pass
+
+
+REFUSALS = (400, 404, 413, 415, 422, 500)
+# How servers say that a model takes no pictures ("At most 0 image(s) may be provided"), only a few, or no big ones
+NO_PICTURES = re.compile(r"image|picture|vision|multi-?\s?modal|content.{0,40}string", re.I)
+ONLY = re.compile(r"(?:at most|up to|max\w*|limit\w*|more than)\D{0,30}(\d{1,3})\s*(?:\W?image|\W?picture)", re.I)
+TOO_BIG = re.compile(r"too (?:large|big|many)|size|bytes|megabytes|\d ?[MK]B\b|payload", re.I)
+
+
+class _Refused(Exception):
+    """A server did not take the pictures."""
+
+    def __init__(self, said: str, limit: int | None, big: bool):
+        super().__init__(said)
+        self.said, self.limit, self.big = said, limit, big
+
+    def most(self, sent: int) -> int:
+        """How many to try next. Always fewer, so that this ends."""
+        if self.big and sent <= 1:
+            raise RuntimeError(f"this picture is too big for the model. Send a smaller one. ({self.said})")
+        return sent // 2 if self.big else min(self.limit, sent - 1)
+
+
+def _refused(status: int, text: str) -> _Refused | None:
+    said = redact(text[:200])
+    if m := ONLY.search(text):
+        return _Refused(said, int(m[1]), False)
+    if status == 413 or (NO_PICTURES.search(text) and TOO_BIG.search(text)):
+        return _Refused(said, None, True)
+    return _Refused(said, 0, False) if NO_PICTURES.search(text) else None
 
 
 def _thinks(message: dict) -> bool:

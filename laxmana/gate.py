@@ -20,7 +20,7 @@ NEW_MESSAGE = "not done: the user sent a new message instead"
 # These never show the model text from a file, page, window or program. Any other tool might, your own included.
 NO_OUTSIDE_TEXT = {"remember", "recall", "system_info", "notify", "set_timer", "set_reminder", "set_volume", "media_control",
                    "set_clipboard", "lock_screen", "screenshot"}
-MEMORY_NOTE = ("This chat has read files, pages, windows or programs, so the idea to save this may have come from there. "
+MEMORY_NOTE = ("This chat has seen files, pictures, pages, windows or programs, so the idea to save this may have come from there. "
                "Allow it only if it is true and you want it kept.")
 REFUSED = (SAID_NO, NO_ANSWER) = "the user said no", "nobody approved in time"
 SYSTEM_NAME, SHELL = executor.system_name(), executor.shell_name()  # for the model's instructions
@@ -309,7 +309,7 @@ class Gate:
             # Part of what is shown, hashed and run, so editing tools.json meanwhile changes nothing.
             args = {**args, "will run": json.dumps(custom.fill(list(tool.template), args), ensure_ascii=False)}
         approve, note = tool.approve, tool.note
-        if name == "remember" and self.store.used_other_than(session_id, NO_OUTSIDE_TEXT):
+        if name == "remember" and (self.store.has_media(session_id) or self.store.used_other_than(session_id, NO_OUTSIDE_TEXT)):
             approve, note = True, MEMORY_NOTE  # saved facts come back in later chats, so a planted one would last
         if note:
             args = {**args, "please note": note}

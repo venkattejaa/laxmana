@@ -121,6 +121,29 @@ async def context_length(url: str, model: str, seconds: float) -> int | None:
     return None
 
 
+async def sees_pictures(url: str, model: str) -> bool | None:
+    """Whether this model on this computer can look at pictures, or None if its server doesn't say."""
+    root = url.removesuffix("/v1")
+
+    async def ollama(client):
+        r = await client.post(root + "/api/show", json={"model": model})
+        return "vision" in r.json()["capabilities"]
+
+    async def lm_studio(client):
+        return _named((await _json(client, root + "/api/v1/models"))["models"], "key", model)["capabilities"]["vision"]
+
+    async def llama_cpp(client):
+        return (await _json(client, root + "/props"))["modalities"]["vision"]
+
+    async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+        for ask in (ollama, lm_studio, llama_cpp):
+            try:
+                return bool(await ask(client))
+            except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError):
+                continue
+    return None
+
+
 async def cloud_models(name: str, url: str, key: str = "") -> list[str]:
     try:
         async with httpx.AsyncClient(timeout=10) as client:

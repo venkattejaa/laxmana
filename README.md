@@ -15,6 +15,7 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Undo.** File changes show a before and after first, and can be restored.
 - **Your choice of model, with backups.** Use the ones on your computer, such as in Ollama or LM Studio, or a cloud service: NVIDIA,
   Groq, Google Gemini, OpenRouter, Mistral and more. When one reaches its limit, the next key or model takes over.
+- **Pictures and videos.** Paste a screenshot or drop in a photo or video, and ask about it.
 - **An exam for models.** Seventeen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
@@ -146,6 +147,17 @@ more than a second key. Please keep to each service's own rules about accounts.
 Answers appear while the model writes them, and **Stop** ends one early. The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
 To copy keys from an existing `.env` file, run `uv run python -m laxmana import-keys path/to/.env`. It takes the keys of the services above,
 also numbered ones such as `NVIDIA_NIM_KEY_2` and `GROQ_API_KEY_3`, and nothing else.
+
+## Pictures and videos
+
+Press the paperclip, paste a screenshot, or drop files on the page. This needs a model that can see: NVIDIA's
+`nemotron-3.5-super-vl-120b-a12b`, which is suggested for a new NVIDIA key, or on your own computer one that Ollama marks
+with "vision". If the model in use can't see and a backup can, the backup answers that message.
+
+The page makes pictures smaller before it sends them. Of a video it takes up to 12 pictures, spread over its length, with
+their times and without the sound. One message can have 16 pictures. The model keeps seeing them for the next question, and
+after that only knows their names, because pictures take a lot of its room. They stay in the database in the `data` folder
+until you delete the chat, and with a cloud model they are sent to that service.
 
 ## Test how good a model is
 

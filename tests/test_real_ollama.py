@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from laxmana import context, providers
 from laxmana.config import Settings
 from laxmana.server import Bus, State, create_app
+from test_pictures import png
 
 MODEL, ROOT = os.environ.get("LAXMANA_OLLAMA", ""), "http://127.0.0.1:11434"
 pytestmark = pytest.mark.skipif(not MODEL, reason="needs Ollama and a model: set LAXMANA_OLLAMA")
@@ -54,10 +55,11 @@ class Desk:
         r = self.client.post("/api/model", json={"provider": "local", "model": MODEL, "url": found["Ollama"]["url"]})
         assert r.json()["name"] == f"This computer: {MODEL}"
 
-    def say(self, text, approve=False) -> str:
+    def say(self, text, approve=False, picture=None, chat="s") -> str:
         """The answer, or what went wrong"""
         self.events.clear()
-        self.client.post("/api/chat", json={"session_id": "s", "text": text})
+        media = [self.client.post("/api/media", params={"session_id": chat}, content=picture).json()["id"]] if picture else []
+        self.client.post("/api/chat", json={"session_id": chat, "text": text, "media": media}).raise_for_status()
         end = time.monotonic() + 600
         while not any(e["type"] == "idle" for e in list(self.events)):
             for a in self.client.get("/api/approvals").json():
@@ -105,6 +107,15 @@ def test_answers_appear_while_they_are_written_and_a_no_counts(ollama, desk):
     assert desk.cards()[0]["tool"] == "write_file" and not file.exists()
     desk.say(task + ". This time I will allow it.", approve=True)
     assert file.read_text().strip() == "hi"
+
+
+def test_the_model_sees_a_picture(ollama, desk):
+    ollama(8192)
+    desk.choose()
+    colours = {"red": (220, 20, 20), "green": (20, 160, 40), "blue": (20, 40, 220)}
+    right = [name for name, colour in colours.items() if name in desk.say(
+        "What colour is this picture? Answer with one word.", picture=png(320, 240, colour), chat=name).lower()]
+    assert len(right) >= 2, right  # without the picture it could only guess, and a guess is the same each time
 
 
 def test_nothing_is_lost_when_a_long_chat_is_full_of_numbers(ollama, desk, monkeypatch):

@@ -9,12 +9,13 @@ from dataclasses import dataclass
 
 # How long to leave a route alone when its service doesn't say
 REST = {"limit": 60, "key": 3600, "model": 3600, "down": 30}
-WHY = {"limit": "reached its limit", "key": "did not accept the key", "model": "does not offer this model", "down": "is not answering"}
+WHY = {"limit": "reached its limit", "key": "did not accept the key", "model": "does not offer this model", "down": "is not answering",
+       "blind": "can't look at pictures"}
 PATIENCE = 20  # seconds the user waits for a limit to end, when nobody else can answer
 
 
 class Unavailable(RuntimeError):
-    """This route can't answer now, but another one may. kind is a word from REST, wait the seconds the service asked for."""
+    """This route can't answer now, but another one may. kind is a word from WHY, wait the seconds the service asked for."""
 
     def __init__(self, text: str, kind: str, wait: float | None = None):
         super().__init__(text)
@@ -90,9 +91,9 @@ class Router:
 
     async def answer(self, fit, tools, show=None):
         """fit(room) gives the conversation at a size that fits, because each model has its own room."""
-        ready, problem, at_first, down = await self._ready(), None, None, set()
+        ready, problem, at_first, down, blind = await self._ready(), None, None, set(), set()
         for i, r in enumerate(ready):
-            if r.service in down:  # so another key would not help
+            if r.service in down or (r.service, r.model) in blind:  # so another key would not help
                 continue
             later = any(x.service != r.service or x.key != r.key for x in ready[i + 1:])
             r.provider.tries = 1 if later else 3  # no waiting here when someone else can answer at once
@@ -104,7 +105,9 @@ class Router:
                 problem, at_first = e, at_first or (r.name, e.kind)
                 if e.kind == "down" and r.service != "local":  # on this computer, another app may still be running
                     down.add(r.service)
-                if len(self.routes) > 1 or e.wait is not None:
+                if e.kind == "blind":  # it can still answer the next message
+                    blind.add((r.service, r.model))
+                elif len(self.routes) > 1 or e.wait is not None:
                     self.rests.add(r, e)
                 if show:
                     show("")

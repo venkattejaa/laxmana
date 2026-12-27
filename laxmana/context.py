@@ -3,6 +3,8 @@
 import json
 import re
 
+from . import pictures
+
 OLD_RESULT, NOTE = 300, "\n...[shortened to save space]...\n"
 FACTS = "saved-facts"  # the id of the lookup that Laxmana adds itself
 EARLIER = "(My older messages in this chat, shortened. They were dealt with at the time, so don't do or answer them again. " \
@@ -13,8 +15,9 @@ def size(messages) -> int:
     """A careful guess at the number of tokens: a third of the bytes, so that Telugu and other scripts are not
     underestimated, but a whole one for every digit and the mark after it. Measured with Qwen and Nemotron on
     27 December 2026: a table of numbers takes three times as many tokens as its bytes suggest."""
-    text = json.dumps(messages, ensure_ascii=False)
-    return (len(text.encode()) + 2 * sum(map(len, re.findall(r"[0-9]+[.,:/-]?", text)))) // 3
+    text = json.dumps(messages, ensure_ascii=False, default=lambda p: p.label)
+    seen = sum(p.tokens for m in messages if isinstance(m, dict) for p in m.get("pictures", ()))
+    return (len(text.encode()) + 2 * sum(map(len, re.findall(r"[0-9]+[.,:/-]?", text)))) // 3 + seen
 
 
 def _cut(text: str, limit: int) -> str:
@@ -52,7 +55,7 @@ def fit(messages: list[dict], budget: int, turn_start: int, said: list[str] = ()
     """A copy of at most about `budget` tokens. messages[0] is the system message and turn_start is where this
     turn begins. Results stay next to the calls they answer. said is what the user wrote before these messages."""
     said, room = list(said), min(budget // 8, 2000)
-    out = [dict(m) for m in messages]
+    out = [dict(m) for m in pictures.fewer(messages, room=budget * 2 // 3)]
     out[1:1] = note = _earlier(said, room)
     turn_start += len(note)
     newest = max((i for i, m in enumerate(out) if m.get("tool_calls")), default=len(out))
@@ -101,6 +104,8 @@ def tidy(messages: list[dict]) -> list[dict]:
         last = out[-1] if out else {}
         if m["role"] == last.get("role") and m["role"] in ("user", "assistant") and "tool_calls" not in last:
             m["content"] = "\n\n".join(t for t in (last["content"], m["content"]) if t)
+            if both := last.get("pictures", []) + m.get("pictures", []):
+                m["pictures"] = both
             out.pop()
         out.append(m)
     return out

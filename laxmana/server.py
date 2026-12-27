@@ -12,11 +12,11 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import segno
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, connect, providers, services, textfiles, vault
+from . import config, connect, pictures, providers, services, textfiles, vault
 from .agent import Agent
 from .gate import Gate
 from .router import Rests
@@ -82,7 +82,7 @@ class AuthMiddleware:
                     (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"),
                     (b"content-security-policy", b"default-src 'none'; script-src 'self'; style-src 'self'; "
-                     b"connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")]
+                     b"connect-src 'self'; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")]
             await send(message)
 
         await self.app(scope, receive, send_safe)
@@ -119,7 +119,8 @@ class State:
 
 class ChatIn(BaseModel):
     session_id: str = Field(pattern=SESSION)
-    text: str = Field(min_length=1, max_length=20_000)
+    text: str = Field(max_length=20_000)
+    media: list[str] = Field(default=[], max_length=pictures.MOST)
 
 
 class AnswerIn(BaseModel):
@@ -362,14 +363,19 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
 
     @app.post("/api/chat", status_code=202)
     async def chat(body: ChatIn):
+        if not (body.text or body.media):
+            raise HTTPException(422, "write something first")
+        media = state.store.waiting_media(body.session_id, body.media) if body.media else []
+        if media is None:
+            raise HTTPException(409, "the pictures are gone. Add them again")
         if body.session_id in state.turns:
-            state.agent.steer(body.session_id, body.text)
+            state.agent.steer(body.session_id, body.text, media)
             return {"started": False, "added": True}
 
         async def work():
             sid = body.session_id
             try:
-                await state.agent.turn(sid, body.text)
+                await state.agent.turn(sid, body.text, media)
             except asyncio.CancelledError:
                 state.bus.publish({"type": "error", "session_id": sid, "detail": "Stopped. An admin command that already started may still be running."})
             except Exception as e:
@@ -380,6 +386,26 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
 
         state.turns[body.session_id] = asyncio.create_task(work())
         return {"started": True}
+
+    @app.post("/api/media")
+    async def add_media(request: Request, session_id: str = Query(pattern=SESSION), label: str = Query("Picture", min_length=1, max_length=120)):
+        """One picture for the next message in this chat, as the body of the request."""
+        data = bytearray()
+        async for part in request.stream():
+            data += part
+            if len(data) > pictures.LARGEST:
+                raise HTTPException(413, "this picture is too big")
+        try:
+            mime, tokens = pictures.check(bytes(data))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return {"id": state.store.add_media(session_id, " ".join(label.split()), mime, tokens, bytes(data))}
+
+    @app.get("/api/media/{media_id}")
+    async def media(media_id: str):
+        if found := state.store.media(media_id):
+            return Response(found["data"], media_type=found["mime"])
+        raise HTTPException(404, "no such picture")
 
     @app.post("/api/sessions/{session_id}/stop")
     async def stop(session_id: str):

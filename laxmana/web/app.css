@@ -88,6 +88,22 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin
 .added { color: var(--accent); }
 .removed { color: var(--warn); }
 
+/* Pictures */
+.media, #tray { display: flex; flex-wrap: wrap; gap: 8px; }
+#tray:empty { display: none; }
+.with-media { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.with-media.user { background: none; padding: 0; border-radius: 0; max-width: 100%; align-self: stretch; }
+.media { justify-content: flex-end; max-width: 85%; }
+.media button, .thumb { padding: 0; min-height: 0; border-radius: 10px; overflow: hidden; background: var(--soft); height: 112px; min-width: 60px; }
+.media.many button { height: 64px; min-width: 40px; }
+.media img, .thumb img { display: block; height: 100%; width: auto; max-width: 100%; object-fit: cover; }
+.thumb { position: relative; height: 72px; border: 1px solid var(--line); }
+.thumb button { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; min-height: 0; padding: 0; line-height: 1; border-radius: 50%; }
+.thumb small { position: absolute; left: 4px; bottom: 4px; padding: 0 6px; border-radius: 6px; background: var(--bg); font-size: 13px; }
+main.drop #form { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 8px; }
+.icon { padding: 8px 10px; flex: none; }
+.icon svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
 form { display: flex; gap: 8px; align-items: stretch; }
 textarea { flex: 1; min-width: 0; resize: vertical; }
 textarea.wide { display: block; width: 100%; margin-bottom: 8px; }
