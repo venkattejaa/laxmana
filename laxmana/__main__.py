@@ -36,6 +36,15 @@ def when_input_ends(stop):
     threading.Thread(target=wait, daemon=True).start()
 
 
+class _Server(uvicorn.Server):
+    bus = None
+
+    async def shutdown(self, sockets=None):
+        """Ends the live connections first, or stopping would wait for every open page."""
+        self.bus.close()
+        await super().shutdown(sockets)
+
+
 async def serve(args):
     settings = config.load(args.data)
     if args.provider:
@@ -52,7 +61,8 @@ async def serve(args):
         print(f"Starting in test mode: {e}")
         settings.provider = "fake"
     app = create_app(state, hosts)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, **COMMON))
+    server = _Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, **COMMON))
+    server.bus = state.bus
     state.phones, phone_access = Phones(app, hosts, state), "off"
     if args.lan or settings.phone_access:
         try:

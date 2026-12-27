@@ -98,11 +98,13 @@ def test_the_installed_app_starts_it_and_stops_it(tmp_path, free_port):
         assert second.wait(10) == 1
         second.communicate()
 
-        first.stdin.close()  # what the app does, and what happens if it crashes
-        assert first.wait(15) == 0
+        with httpx.stream("GET", page + "api/events", headers={"Authorization": f"Bearer {token}"}, trust_env=False) as open_page:
+            assert next(open_page.iter_lines()) == "event: ready"
+            first.stdin.close()  # what the app does, and what happens if it crashes
+            assert first.wait(15) == 0
     finally:
         first.kill()
         first.stdout.close()
     with socket.create_server(("127.0.0.1", free_port)):
         pass
-    assert token not in (tmp_path / "one" / "laxmana.log").read_text(encoding="utf-8")
+    assert (tmp_path / "one" / "laxmana.log").read_text(encoding="utf-8") == "", "an open page makes no trouble"

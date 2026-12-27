@@ -45,9 +45,17 @@ class Bus:
             try:
                 q.put_nowait(event)
             except asyncio.QueueFull:  # stuck client: drop it, it reloads state when it reconnects
-                self.queues.pop(q)
-                q.get_nowait()
-                q.put_nowait(None)
+                self.end(q)
+
+    def end(self, q: asyncio.Queue):
+        self.queues.pop(q, None)
+        if q.full():
+            q.get_nowait()
+        q.put_nowait(None)
+
+    def close(self):
+        for q in list(self.queues):
+            self.end(q)
 
 
 class AuthMiddleware:

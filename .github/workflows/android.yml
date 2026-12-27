@@ -1,15 +1,17 @@
 # Builds the phone app and uses it on an Android emulator: pairing, chat, a yes with the PIN, a no, and more.
-# The app file is a test build: download it from the run's page, next to the pictures and logs of the emulator.
+# It tries the release version, signed with a throwaway key. The same file without a signature is kept too: for a release it
+# is signed with the real key, which is not on GitHub (packaging/sign_android.py).
 name: android
 on:
   push:
     branches: ["**"]  # not for version tags: that commit was tested already
     paths: ["android/**", ".github/workflows/android.yml", "laxmana/__main__.py", "laxmana/executor.py", "laxmana/gate.py", "laxmana/phones.py", "laxmana/server.py"]
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:  # a newer push makes an unfinished run pointless
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: android-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -26,11 +28,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.6.0"
-      - run: gradle -p android assembleDebug --console=plain
+      - run: gradle -p android assembleRelease --console=plain
+      - name: Sign it with a throwaway key
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk dist/laxmana-unsigned.apk
+          keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias t -keyalg RSA -validity 30 -dname "CN=Test build"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -n 1)/apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway \
+            --out dist/laxmana-test-build.apk dist/laxmana-unsigned.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: laxmana-android-test-build
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: laxmana-android
+          path: dist/*.apk
+          if-no-files-found: error
 
       - uses: actions/setup-python@v7
         with:
@@ -52,7 +62,7 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
       - name: Use the app
-        run: uv run --frozen python android/try_on_emulator.py android/app/build/outputs/apk/debug/app-debug.apk
+        run: uv run --frozen python android/try_on_emulator.py dist/laxmana-test-build.apk
       - name: Show what the emulator said
         if: failure()
         run: tail -n 60 emulator.log

@@ -22,7 +22,7 @@ static class Program {
 
   [STAThread]
   static int Main(string[] args) {
-    bool quit = Array.IndexOf(args, "--quit") >= 0, first;
+    bool quit = Array.IndexOf(args, "--quit") >= 0, background = Array.IndexOf(args, "--background") >= 0, first;
     using (var only = new Mutex(false, Name))
     using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, Name + ".Show"))
     using (var stop = new EventWaitHandle(false, EventResetMode.AutoReset, Name + ".Stop")) {
@@ -32,11 +32,11 @@ static class Program {
         stop.Set();
         try { return only.WaitOne(20000) ? 0 : 1; } catch (AbandonedMutexException) { return 0; }
       }
-      if (!first) { show.Set(); return 0; }
+      if (!first) { if (!background) show.Set(); return 0; }
       show.Reset(); stop.Reset();
       Application.EnableVisualStyles();
       Application.SetCompatibleTextRenderingDefault(false);
-      using (var app = new Launcher(show, stop, Array.IndexOf(args, "--background") >= 0)) Application.Run(app);
+      using (var app = new Launcher(show, stop, background)) Application.Run(app);
       only.ReleaseMutex();
       return app_failed ? 1 : 0;
     }
