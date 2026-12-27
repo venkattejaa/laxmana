@@ -1,6 +1,7 @@
 # Laxmana
 
 [![tests](https://github.com/venkattejaa/laxmana/actions/workflows/tests.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/tests.yml)
+[![mac](https://github.com/venkattejaa/laxmana/actions/workflows/mac.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/mac.yml)
 [![android](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml)
 
 A personal assistant for your computer and phone that **asks before every action that changes anything**.
@@ -203,7 +204,9 @@ box and use your system's own dictation: Win+H on Windows, or Edit > Start Dicta
 uv run pytest -q
 ```
 
-Run by hand on Windows only so far. GitHub also runs them on Linux and macOS after every change. For Linux and macOS, `tests/test_simulated.py` runs every tool against a pretend desktop.
+Run by hand on Windows only so far. GitHub also runs them on Windows, Linux and macOS after every change. It often has
+no Mac free, so the mac badge can be red for hours without a mistake in Laxmana: the run then says "not acquired by Runner".
+For Linux and macOS, `tests/test_simulated.py` runs every tool against a pretend desktop.
 That finds wrong commands, but it is not proof that they work on a real one.
 
 On Windows, the tests open a small window of their own in the top left corner and really read and use it.

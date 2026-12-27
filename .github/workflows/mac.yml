@@ -1,0 +1,20 @@
+# Runs the tests on a real Mac. Separate from tests.yml, because GitHub often has no Mac free. The run then ends after
+# 15 minutes with "The job was not acquired by Runner", which says nothing about Laxmana.
+name: mac
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:  # a newer push makes an unfinished run pointless
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv run --frozen --group page pytest -q -rs

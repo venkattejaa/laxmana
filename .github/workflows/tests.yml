@@ -1,4 +1,4 @@
-# Runs the tests on real Windows, Linux and Mac machines. Needs no keys and never calls an AI model.
+# Runs the tests on real Windows and Linux machines. Needs no keys and never calls an AI model. mac.yml does the Mac.
 name: tests
 on: [push, workflow_dispatch]
 permissions:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

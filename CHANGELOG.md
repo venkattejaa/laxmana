@@ -18,7 +18,7 @@ The first release: a personal assistant for your computer that asks before every
 - The exam for models has two new tasks, 15 in all.
 - **An easier first try.** Test mode says how an action went in plain words instead of showing raw data, a missing file is named, and the README has every step for Windows and Linux too.
 - **`--open` opens the page in your browser,** so nobody has to copy the long link. Starting Laxmana a second time now says that it is already running. Before, it said "Laxmana is running" and printed a link that could not work. A wrong `--lan` address is explained too, instead of ending in a crash report.
-- **The page is now tested in a real browser** on Windows, Linux and macOS: live answers, Stop, approvals, double clicks, small windows, and that nothing from a model or a file can become part of the page. This found one mistake: a question from a chat that had just been started elsewhere did not say which chat it came from.
+- **The page is now tested in a real browser**, also on GitHub's computers: live answers, Stop, approvals, double clicks, small windows, and that nothing from a model or a file can become part of the page. This found one mistake: a question from a chat that had just been started elsewhere did not say which chat it came from.
 - **Show older messages.** A chat opened with its newest 100 messages and did not say that there were more. A button now brings the older ones, without moving what you are reading.
 - On a low laptop screen, such as 1366 x 768, the **Model** button no longer falls off the bottom of the side bar.
 - After a restart, an old tab now says that you need the new link. Before, it said "Connecting…" forever.
