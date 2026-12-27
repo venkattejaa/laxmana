@@ -201,7 +201,7 @@ everyday use with a real local model, and the administrator prompt.
 
 ## Security
 
-Found a way past the approval step? Please open an issue that says only that you found a security problem, without the details, and we will arrange a private way to talk.
+Found a way past the approval step? [SECURITY.md](SECURITY.md) says how to report it and what counts.
 
 ## License
 
