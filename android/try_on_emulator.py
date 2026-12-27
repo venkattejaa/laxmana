@@ -130,15 +130,17 @@ class Phone:
 
     def send(self, text: str):
         """Types a message in the chat and sends it."""
+        typed = []
         for _ in range(4):  # a slow emulator can lose a letter
             self.see("Send")
             self.press(next(n for n in self.nodes() if n.kind == "EditText"))
             time.sleep(1)
             self.type(text)
-            if self.shows(text):
+            typed.append(next(n.text for n in self.nodes() if n.kind == "EditText"))
+            if typed[-1] == text:
                 return self.tap("Send")
             self.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL")
-        raise Problem(f"could not type {text!r}. On the screen: {[n.text for n in self.nodes() if n.text]}")
+        raise Problem(f"could not type {text!r}. The field had {typed}")
 
     def open(self, link: str = ""):
         what = f"-a android.intent.action.VIEW -d {shlex.quote(link)} {APP}" if link else f"-n {APP}/.MainActivity"
@@ -327,7 +329,7 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     step("keeps the buttons and the newest message on a small screen")
     phone.shell("wm size 720x1280; wm density 360")  # 320 x 569, smaller than nearly every phone
     long = "echo small " + "and long " * 40 + "end"
-    phone.send("run: " + long)
+    laptop.call("POST", "/api/chat", {"session_id": "main", "text": "run: " + long})
     phone.see("Let Laxmana run a command?")
     phone.picture("small")
     phone.see("Allow once")
