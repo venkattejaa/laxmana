@@ -34,7 +34,8 @@ not_windows = pytest.mark.skipif(not (LINUX or MAC), reason="tried by hand on Wi
 not_mac = pytest.mark.skipif(MAC, reason="not built for macOS yet")
 linux_only = pytest.mark.skipif(not LINUX, reason="for Linux: not built for macOS yet, and changes nothing that can be seen on Windows")
 TELUGU = "నమస్తే Asha"
-TERMINAL, NOTE = "secret terminal", "laxmana-note"  # parts of the titles of two windows
+# Parts of the titles of two windows. A title that starts with "Laxmana" would be off limits, like its own page.
+TERMINAL, NOTE = "secret terminal", "note-for-asha"
 
 
 def ask(*argv) -> str:
@@ -266,7 +267,7 @@ def click(title):
 @pytest.fixture
 def notes(tmp_path):
     """An open text editor and, in front of it, an open terminal"""
-    file = tmp_path / "laxmana-note.txt"
+    file = tmp_path / f"{NOTE}.txt"
     file.write_text("")
     if LINUX:
         # cat instead of a shell, because a shell gives the window its own title
