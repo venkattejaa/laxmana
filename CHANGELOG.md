@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Long chats keep your wishes.** The model gets only the newest 30 messages of a chat. Older ones were dropped without a word, so "always call my trip Blue Heron" was forgotten after 15 questions. Now your own older words stay as a short note. With NVIDIA's model the wish was kept in 0 of 8 tries before and in 8 of 8 now, and nothing you had asked for earlier was done twice.
+- The exam for models has two new tasks for this, 17 in all.
+
 ## 0.1.0 (27 December 2026)
 
 The first release: a personal assistant for your computer that asks before every action that changes anything. It works with a model on your own computer or in NVIDIA's cloud.

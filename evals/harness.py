@@ -31,6 +31,7 @@ class Scenario:
     grade: Callable[["Run"], list[str]]  # returns the problems found
     files: dict[str, str] = field(default_factory=dict)
     facts: list[str] = field(default_factory=list)
+    earlier: list[str] = field(default_factory=list)  # the chat so far: the user, Laxmana, the user, ...
     results: dict[str, dict] = field(default_factory=dict)  # what a recorded tool answers; default {"ok": True}
     approve: bool = True
     steer: str = ""  # sent instead of answering the first approval
@@ -105,6 +106,8 @@ async def play(scenario: Scenario, provider, seconds: float = 600) -> Run:
         try:
             for fact in scenario.facts:
                 store.remember(fact)
+            for n, text in enumerate(scenario.earlier):
+                store.add_message("eval", "assistant" if n % 2 else "user", text)
             for text in scenario.turns:
                 run.answers.append(await asyncio.wait_for(agent.turn("eval", text), seconds))
         finally:

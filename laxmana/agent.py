@@ -48,7 +48,7 @@ class Agent:
         self.store.add_message(session_id, "assistant", text)
         self.publish({"type": "message", "session_id": session_id, "role": "assistant", "content": text, **more})
 
-    async def _think(self, session_id: str, messages: list, turn_start: int):
+    async def _think(self, session_id: str, messages: list, turn_start: int, said: list[str]):
         """The model's reply, or None if a new message arrived first."""
         async def ask():
             if prepare := getattr(self.provider, "prepare", None):
@@ -56,7 +56,7 @@ class Agent:
             tools = tool_schemas(self.gate.tools())
             room = getattr(self.provider, "room", 100_000) - context.size(tools)
             show = [lambda text: self._draft(session_id, text)] if getattr(self.provider, "streams", False) else []
-            return await self.provider.complete(context.fit(messages, room, turn_start), tools, *show)
+            return await self.provider.complete(context.fit(messages, room, turn_start, said), tools, *show)
         task = asyncio.create_task(ask())
         self._thinking[session_id] = task
         try:
@@ -83,6 +83,7 @@ class Agent:
     async def _turn(self, session_id: str, text: str) -> str:
         rows = self.store.messages(session_id, 30)
         history = [{"role": m["role"], "content": m["content"]} for m in rows]
+        said = self.store.said_before(session_id, rows[0]["id"]) if rows else []
         actions = self.store.actions(session_id, rows[0]["at"]) if rows else []
         self.store.add_message(session_id, "user", text)
         self.publish({"type": "message", "session_id": session_id, "role": "user", "content": text})
@@ -116,7 +117,7 @@ class Agent:
                 answer = "I stopped because I kept repeating a step that did not work."
                 break
             steps += 1
-            reply = await self._think(session_id, messages, turn_start)
+            reply = await self._think(session_id, messages, turn_start, said)
             if reply and not reply.calls and not self._inbox.get(session_id):
                 answer = reply.text.strip() or "The model returned an empty answer."
                 break

@@ -61,6 +61,12 @@ class Store:
                           (session_id, max(0, min(before, 2**62)), limit))
         return rows[::-1]
 
+    def said_before(self, session_id: str, before: int, limit: int = 200) -> list[str]:
+        """What the user wrote in this chat before the message with this id, oldest first."""
+        rows = self._read("SELECT content FROM messages WHERE session_id=? AND id<? AND role='user' ORDER BY id DESC LIMIT ?",
+                          (session_id, before, limit))
+        return [r["content"] for r in rows[::-1]]
+
     def chats(self) -> list[dict]:
         """Every chat, the most recently used first, named after its first message."""
         return self._read("""SELECT session_id AS id, MAX(at) AS at, COUNT(*) AS messages,

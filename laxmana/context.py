@@ -5,6 +5,8 @@ import re
 
 OLD_RESULT, NOTE = 300, "\n...[shortened to save space]...\n"
 FACTS = "saved-facts"  # the id of the lookup that Laxmana adds itself
+EARLIER = "(My older messages in this chat, shortened. They were dealt with at the time, so don't do or answer them again. " \
+          "Wishes and rules in them still count.)"
 
 
 def size(messages) -> int:
@@ -31,18 +33,38 @@ def _shorten(message: dict, limit: int):
         message["tool_calls"] = [short(c) for c in calls]
 
 
-def fit(messages: list[dict], budget: int, turn_start: int) -> list[dict]:
+def _earlier(said: list[str], limit: int) -> list[dict]:
+    """What the user wrote in messages that the model no longer gets, as one short message. The newest matter most."""
+    lines, room = [], limit * 3
+    for text in reversed(said):
+        line = "- " + _cut(" ".join(text.split()), 300)
+        room -= len(line.encode()) + 1
+        if room < 0:
+            break
+        lines.append(line)
+    return [{"role": "user", "content": "\n".join([EARLIER, *reversed(lines), "(End of my older messages.)"])}] if lines else []
+
+
+def fit(messages: list[dict], budget: int, turn_start: int, said: list[str] = ()) -> list[dict]:
     """A copy of at most about `budget` tokens. messages[0] is the system message and turn_start is where this
-    turn begins. Results stay next to the calls they answer."""
+    turn begins. Results stay next to the calls they answer. said is what the user wrote before these messages."""
+    said, room = list(said), min(budget // 8, 2000)
     out = [dict(m) for m in messages]
+    out[1:1] = note = _earlier(said, room)
+    turn_start += len(note)
     newest = max((i for i, m in enumerate(out) if m.get("tool_calls")), default=len(out))
     for m in out[turn_start:newest]:  # old results first
         if size(out) <= budget:
             return out
         _shorten(m, OLD_RESULT)
-    while turn_start > 1 and size(out) > budget:  # then the oldest chat messages
-        del out[1]
+    while turn_start > 1 + len(note) and size(out) > budget:  # then the oldest chat messages
+        gone = out.pop(1 + len(note))
         turn_start -= 1
+        if gone["role"] == "user":
+            said.append(gone["content"])
+            out[1:1 + len(note)] = new = _earlier(said, room)
+            turn_start += len(new) - len(note)
+            note = new
     for limit in (6000, 2000, OLD_RESULT, 80):  # then the newest results
         for m in out[turn_start:]:
             if size(out) <= budget:

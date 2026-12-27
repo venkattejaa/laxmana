@@ -177,6 +177,34 @@ def test_fit_shortens_old_results_before_anything_else_and_keeps_pairs():
             assert context.size(out) <= budget
 
 
+@pytest.mark.parametrize("room", [100_000, 7000])
+def test_a_long_chat_keeps_what_the_user_said(env, room):
+    talk, g, *_ = env
+    g.store.add_message("s", "user", "Call my trip\nBlue Heron. " + "Because I like birds. " * 40)
+    g.store.add_message("s", "assistant", "I will, my secret answer.")
+    for n in range(20):
+        g.store.add_message("s", "user", f"question {n}")
+        g.store.add_message("s", "assistant", f"answer {n} " + "w" * 900)
+    p = Script("ok", room=room)
+    talk(p, "now")
+    system, note, *rest = p.seen[0]
+    assert system["role"] == "system" and note["role"] == "user" and rest[-1]["content"] == "now"
+    lines = note["content"].splitlines()
+    assert "don't do or answer them again" in lines[0] and lines[1].startswith("- Call my trip Blue Heron.") and len(lines[1]) < 400
+    assert "End of my older messages" in lines[-1] and "secret" not in str(p.seen[0])
+    said = [n for n in range(20) if f"- question {n}" in lines]
+    shown = [n for n in range(20) if any(m["content"] == f"question {n}" for m in rest)]
+    assert said + shown == list(range(20)) and said and shown  # each question once, in one of the two places
+    assert context.size(p.seen[0]) + context.size(gate.tool_schemas(gate.TOOLS)) <= room
+
+
+def test_the_newest_of_very_many_old_messages_stay():
+    chat = [{"role": "system", "content": "sys"}, {"role": "user", "content": "now"}]
+    note = context.fit(chat, 4000, 1, [f"దోస message {n}" for n in range(5000)])[1]
+    assert "message 4999" in note["content"] and "message 1\n" not in note["content"] and context.size(note) < 700
+    assert context.fit(chat, 4000, 1) == chat
+
+
 def test_telugu_counts_as_more_than_its_letters():
     assert context.size("దోస" * 100) >= 300 - 5 > context.size("abc" * 100)
 
