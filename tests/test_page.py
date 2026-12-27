@@ -437,6 +437,8 @@ def test_the_side_windows_do_what_they_say(page, laxmana):
 def test_a_phone_is_paired_and_removed(page, laxmana):
     """The door itself is tested in test_phones.py. Here it only pretends to open."""
     class Door:
+        fixed = ""
+
         async def open(self, address):
             laxmana.state.lan = {"url": f"https://{address}:47801", "fingerprint": "f" * 64}
 

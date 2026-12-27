@@ -109,6 +109,51 @@ def test_it_follows_this_computer_to_another_network(tmp_path, capsys, home):
     run(tmp_path, capsys, use, lan="127.0.0.1")
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac has only one loopback address")
+def test_an_address_that_was_picked_is_never_swapped_for_another_network(tmp_path, capsys, home, monkeypatch):
+    """Somebody who picks the address of a VPN does not want to be found on the Wi-Fi of a hotel."""
+    async def use(laptop, connect, said):
+        r = await laptop.post("/api/phone", json={"on": True, "address": "127.0.0.2"})
+        assert r.json()["url"].startswith("https://127.0.0.2")
+    run(tmp_path, capsys, use)
+
+    async def again(laptop, connect, said):
+        assert "Phone access: https://127.0.0.2" in said
+        home["address"] = "127.0.0.3"
+        await asyncio.sleep(0.4)
+        assert (await laptop.get("/api/phone")).json()["url"].startswith("https://127.0.0.2")
+    run(tmp_path, capsys, again)
+
+    away, listen, is_here = [True], phones.listen, phones.is_here
+
+    def gone(host, *rest):
+        if away[0] and host == "127.0.0.2":
+            raise RuntimeError("127.0.0.2 is not an address of this computer")
+        return listen(host, *rest)
+    monkeypatch.setattr(phones, "listen", gone)
+    monkeypatch.setattr(phones, "is_here", lambda a: not (away[0] and a == "127.0.0.2") and is_here(a))
+
+    async def without_the_vpn(laptop, connect, said):
+        assert "not possible now" in said
+        await asyncio.sleep(0.4)
+        assert (await laptop.get("/api/phone")).json()["on"] is False, "it opened on another network"
+        away[0] = False
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if (await laptop.get("/api/phone")).json()["url"].startswith("https://127.0.0.2"):
+                break
+        else:
+            pytest.fail("it did not come back with the VPN")
+        away[0] = True  # the VPN stops while it is open
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if not (await laptop.get("/api/phone")).json()["on"]:
+                return
+        pytest.fail("it stayed open at an address that is gone")
+    run(tmp_path, capsys, without_the_vpn)
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["phone_address"] == "127.0.0.2"
+
+
 def test_it_waits_for_a_network(tmp_path, capsys, home):
     settings = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
     (tmp_path / "config.json").write_text(json.dumps({**settings, "phone_access": True}), encoding="utf-8")

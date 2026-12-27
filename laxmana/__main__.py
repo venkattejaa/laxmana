@@ -31,7 +31,7 @@ async def serve(args):
     state.phones, phone_access = Phones(app, hosts, state), "off"
     if args.lan or settings.phone_access:
         try:
-            await state.phones.open(args.lan or "")
+            await state.phones.open(args.lan or settings.phone_address)
             phone_access = state.lan["url"]
         except (RuntimeError, BadAddress) as e:
             if args.lan:

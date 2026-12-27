@@ -172,7 +172,8 @@ class Phone:
             typed.append(next(n.text for n in self.nodes() if n.kind == "EditText"))
             if typed[-1] == text:
                 return self.tap("Send")
-            self.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL")
+            self.keyboard(False)  # after a restart of an app, Android can turn it on again, and it changes words
+            self.shell("input keyevent KEYCODE_MOVE_END" + " KEYCODE_DEL" * (len(typed[-1]) + 5))
         raise Problem(f"could not type {text!r}. The field had {typed}")
 
     def pick_a_picture(self):
@@ -188,8 +189,12 @@ class Phone:
 
     def open(self, link: str = ""):
         what = f"-a android.intent.action.VIEW -d {shlex.quote(link)} {APP}" if link else f"-n {APP}/.MainActivity"
-        said = self.shell(f"am start -W {what} 2>&1")
-        need("Error" not in said, said)
+        for _ in range(3):
+            said = self.shell(f"am start -W {what} 2>&1")
+            need("Error" not in said, said)
+            if "NotificationShade" not in self.shell("dumpsys window | grep mCurrentFocus; true"):
+                return
+            self.unlock(PIN)  # the lock screen can come back while a slow emulator is still starting
 
     def picture(self, name: str):
         self.pictures += 1

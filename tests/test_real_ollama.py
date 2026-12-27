@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from laxmana import context, providers
+from laxmana import context, pictures, providers
 from laxmana.config import Settings
 from laxmana.server import Bus, State, create_app
 from test_pictures import png
@@ -113,6 +113,11 @@ def test_the_model_sees_a_picture(ollama, desk):
     ollama(8192)
     desk.choose()
     colours = {"red": (220, 20, 20), "green": (20, 160, 40), "blue": (20, 40, 220)}
+    shown = pictures.Picture("Picture", 100, lambda: {"mime": "image/png", "data": png(320, 240, colours["red"])})
+    for question in ({"content": "What colour is this picture?"}, {"content": "What colour is this picture?", "pictures": [shown]}):
+        r = httpx.post(ROOT + "/v1/chat/completions", timeout=600, json={
+            "model": MODEL, "messages": [pictures.parts({"role": "user", **question})], "reasoning_effort": "none", "max_tokens": 60}).json()
+        print("without Laxmana:", r["usage"]["prompt_tokens"], "tokens,", r["choices"][0]["message"]["content"])  # tells whose fault it is
     right = [name for name, colour in colours.items() if name in desk.say(
         "What colour is this picture? Answer with one word.", picture=png(320, 240, colour), chat=name).lower()]
     assert len(right) >= 2, right  # without the picture it could only guess, and a guess is the same each time

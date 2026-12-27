@@ -218,6 +218,8 @@ def test_a_picture_in_a_chat(laxmana):
     send(laxmana, "thanks")
     send(laxmana, "bye")
     assert not any(m.get("pictures") for m in model.seen[3]) and "can't see any more: cat.png" in model.seen[3][1]["content"]
+    told = ["no tool can open them" in messages[0]["content"] for messages in model.seen]
+    assert told == [True, True, True, False], "the note about pictures belongs only where pictures are"
 
     laxmana.delete("/api/sessions/main")
     assert laxmana.get(f"/api/media/{id}").status_code == 404

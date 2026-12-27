@@ -110,19 +110,46 @@ class _Door(uvicorn.Server):
         yield
 
 
+def is_here(address: str) -> bool:
+    """Whether this computer has this address now."""
+    try:
+        socket.create_server((address, 0)).close()
+    except OSError:
+        return False
+    return True
+
+
 class Phones:
     def __init__(self, app, hosts: set[str], state):
         self.app, self.hosts, self.state = app, hosts, state
         self.address, self.door, self.serving, self.following = "", None, None, None
+        self.fixed = ""  # an address the user picked instead of the likely one. Never swapped for another network
+        self.lock = asyncio.Lock()
 
     async def open(self, address: str = ""):
         """Opens the door at this address, or at the likely one. Raises RuntimeError or BadAddress."""
-        address = lan_address(address or "auto")
-        if address != self.address or not self.door:
+        before = self.fixed
+        self.fixed = address if address and address != self._now() else ""
+        try:
+            await self._open(lan_address(address or "auto"))
+        except (RuntimeError, BadAddress):
+            if self.door:
+                self.fixed = before  # the old door is still open
+            raise
+        self.follow()
+
+    async def _open(self, address: str):
+        async with self.lock:
+            if address == self.address and self.door:
+                return
             settings = self.state.settings
             taken = listen(address, settings.lan_port, "set lan_port in data/config.json")
-            await self._shut()
-            crt, key, fingerprint = await asyncio.to_thread(certificate, settings.data_dir)
+            try:
+                await self._shut()
+                crt, key, fingerprint = await asyncio.to_thread(certificate, settings.data_dir)
+            except BaseException:
+                taken.close()
+                raise
             self.door = _Door(uvicorn.Config(self.app, host=address, port=settings.lan_port, ssl_certfile=str(crt), ssl_keyfile=str(key),
                                              **COMMON))
             self.serving = asyncio.create_task(self.door.serve(sockets=[taken]))
@@ -134,26 +161,32 @@ class Phones:
             self.address, name = address, local_name()
             self.hosts |= {address, name} - {""}
             self.state.lan = {"url": f"https://{address}:{settings.lan_port}", "fingerprint": fingerprint, "name": name}
-        self.follow()
 
     def follow(self):
-        """From now on, moves the door when this computer gets another address, for example on another Wi-Fi."""
+        """From now on, moves the door when this computer gets another address, for example on another Wi-Fi. A door at an
+        address the user picked, such as the one of a VPN, only waits until that address is there again."""
         if not self.following:
             self.following = asyncio.create_task(self._follow())
 
     async def _follow(self):
-        chosen = self.address and self.address != self._now()  # an address the user picked stays
         while True:
             await asyncio.sleep(LOOK_EVERY)
-            now = self._now()
-            if not now or now == self.address or chosen:
+            now = self.fixed or self._now()
+            if not now or not is_here(now):
+                if self.address and not is_here(self.address):
+                    async with self.lock:
+                        await self._shut()  # or it would stay deaf when the address comes back
                 continue
+            if now == self.address:
+                continue
+            moved = bool(self.address)
             try:
-                await self.open(now)
+                await self._open(now)
             except (RuntimeError, BadAddress):
                 continue
-            self.state.bus.publish({"type": "notice", "detail": f"This laptop now has the address {now} on its network. A phone that can't "
-                                                                "find it has to be paired again."})
+            if moved:
+                self.state.bus.publish({"type": "notice", "detail": f"This laptop now has the address {now} on its network. A phone that "
+                                                                    "can't find it has to be paired again."})
 
     @staticmethod
     def _now() -> str:
@@ -174,4 +207,5 @@ class Phones:
             self.following.cancel()
             await asyncio.gather(self.following, return_exceptions=True)
             self.following = None
-        await self._shut()
+        async with self.lock:
+            await self._shut()

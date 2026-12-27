@@ -580,8 +580,8 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
             await (state.phones.open(body.address) if body.on else state.phones.close())
         except (RuntimeError, phones.BadAddress) as e:
             raise HTTPException(409, str(e))
-        state.settings.phone_access = body.on
-        config.save(state.settings, phone_access=body.on)
+        state.settings.phone_access, state.settings.phone_address = body.on, state.phones.fixed if body.on else ""
+        config.save(state.settings, phone_access=body.on, phone_address=state.settings.phone_address)
         return await asyncio.to_thread(phone_access)
 
     @app.post("/api/pair/start")

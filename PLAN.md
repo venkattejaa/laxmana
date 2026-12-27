@@ -56,8 +56,9 @@ Nothing that changes the computer runs until you approve that exact action.
 5. File tools cannot write to Laxmana's own folder or to LEO-LFM.
    Saved facts and the log of past actions are given to the model as information, not as instructions.
 6. Every API route except pairing needs a token. Phone tokens are stored hashed and can be revoked.
-7. The server listens on 127.0.0.1. Phone access is opt-in, on one named address, over TLS with the
-   certificate fingerprint carried in the pairing QR code.
+7. The server listens on 127.0.0.1. Phone access is opt-in, over TLS with the certificate fingerprint carried in the
+   pairing QR code. It uses one address at a time: the one on the main network, which it follows when it changes, or one the
+   user picked, such as that of a VPN, which it never swaps for another.
 
 **Known limits.** Once you approve a command it runs with your full user rights, so read it first.
 A model can still follow an order hidden in a file or a saved fact. The approval card is what stops it.
