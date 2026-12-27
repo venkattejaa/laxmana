@@ -15,10 +15,11 @@ import httpx
 import pytest
 import uvicorn
 
-from laxmana import gate
+from laxmana import connect, gate, vault
 from laxmana.config import Settings
 from laxmana.providers import Call, Reply
-from laxmana.server import State, create_app
+from laxmana.server import NVIDIA_KEY, State, create_app
+from test_connect import KEY, model_server  # noqa: F401
 
 pytest.importorskip("playwright", reason="needs: uv run --group page pytest")
 from playwright.sync_api import Error, expect, sync_playwright  # noqa: E402
@@ -312,3 +313,75 @@ def test_a_small_window_shows_everything(page, laxmana, ran, width):
         page.locator("#menu").click()
     page.get_by_role("button", name="Memory").click()
     expect(page.locator("#panel")).to_contain_text(re.compile("Nothing saved yet"))
+
+
+@pytest.fixture
+def passwords(monkeypatch):
+    """Stands in for the system's password store. The real one is never touched."""
+    saved = {}
+    monkeypatch.delenv(NVIDIA_KEY, raising=False)
+    monkeypatch.setattr(vault.keyring, "get_password", lambda service, name: saved.get(name))
+    monkeypatch.setattr(vault.keyring, "set_password", lambda service, name, value: saved.update({name: value}))
+    monkeypatch.setattr(vault.keyring, "delete_password", lambda service, name: saved.pop(name))
+    return saved
+
+
+def test_a_model_on_this_computer_is_found_and_used(page, laxmana, passwords, model_server, monkeypatch):  # noqa: F811
+    ollama = model_server(["llama4:8b", "qwen3:8b"])
+    monkeypatch.setattr(connect, "LOCAL", {"Ollama": ollama.server_port})
+    laxmana.settings.nvidia_url = "http://127.0.0.1:9/v1"  # nothing answers there, which must not get in the way
+    page.locator("#connect").click()
+    here = page.locator("#panel section", has_text="On this computer")
+    here.get_by_label("Model", exact=True).select_option("qwen3:8b")
+    here.get_by_role("button", name="Use this model").click()
+    expect(page.locator("#panel")).to_be_hidden()
+    expect(page.locator("#model")).to_have_text("This computer: qwen3:8b")
+    send(page, "hi")
+    expect(answers(page)).to_have_text("hello from qwen3:8b")
+
+
+def test_a_key_is_checked_saved_and_never_shown(page, laxmana, passwords, model_server, monkeypatch):  # noqa: F811
+    nvidia = model_server([Settings.model, "other/model"], key=KEY)
+    monkeypatch.setattr(connect, "LOCAL", {})
+    laxmana.settings.nvidia_url = f"http://127.0.0.1:{nvidia.server_port}/v1"
+    addresses = []
+    page.on("request", lambda r: addresses.append(r.url))
+    page.locator("#connect").click()
+    cloud = page.locator("#panel section", has_text="NVIDIA (cloud)")
+    field = cloud.get_by_label("NVIDIA key")
+    assert field.get_attribute("type") == "password"
+    for wrong in ("hello", KEY + "x"):
+        field.fill(wrong)
+        cloud.get_by_role("button", name="Check and save key").click()
+        expect(cloud.get_by_role("alert")).to_be_visible()
+        expect(cloud.get_by_role("button", name="Check and save key")).to_be_enabled()
+        assert passwords == {}
+    field.fill(KEY)
+    field.press("Enter")
+    expect(cloud).to_contain_text("A key is saved.")
+    assert passwords == {NVIDIA_KEY: KEY}
+    cloud.get_by_role("button", name="Use this model").click()
+    expect(page.locator("#model")).to_have_text("NVIDIA: " + Settings.model.split("/")[-1])
+    stored = page.evaluate("""JSON.stringify([sessionStorage, localStorage, document.cookie,
+                              [...document.querySelectorAll('input')].map(i => i.value)])""")
+    assert not [place for place in (page.content(), stored, *addresses) if KEY in place]
+    page.locator("#connect").click()
+    cloud.get_by_role("button", name="Remove key").click()
+    expect(cloud.get_by_label("NVIDIA key")).to_be_visible()
+    expect(page.locator("#model")).to_contain_text("est mode")
+    assert passwords == {}
+
+
+def test_the_side_windows_do_what_they_say(page, laxmana):
+    laxmana.state.store.remember("likes dosa")
+    page.get_by_role("button", name="Memory").click()
+    page.get_by_role("button", name="Forget").click()
+    expect(page.locator("#panel")).to_contain_text("Nothing saved yet.")
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Instructions").click()
+    page.locator("#panel textarea").fill("Answer in Telugu")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator("#panel")).to_be_hidden()
+    assert laxmana.api("GET", "/api/instructions") == {"text": "Answer in Telugu"}
+    page.get_by_role("button", name="Pair phone").click()  # phone access is off here
+    expect(page.locator("#panel")).to_contain_text("Not available")
