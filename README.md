@@ -14,7 +14,7 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
 - **Undo.** File changes show a before and after first, and can be restored.
 - **Your choice of model.** It finds the ones already on your computer, such as in Ollama or LM Studio. Or use NVIDIA's cloud.
-- **An exam for models.** Fifteen tasks check whether a model picks the right tool, accepts a no and ignores orders
+- **An exam for models.** Seventeen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
 
