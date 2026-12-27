@@ -86,12 +86,12 @@ inside Documents need no approval, so their contents can go too.
 | Everyday chats with an NVIDIA model | Tested, ten chats | Not tried | Not tried |
 | Everyday chats with a local model | Not tried | Not tried | Not tried |
 | Open and close apps, open web pages | Tested | Automatic | Automatic |
-| Volume, screenshot | Tested | Automatic with `wpctl` and `scrot`; other screenshot tools: written | Automatic. Your Mac will ask for Screen Recording |
-| Clipboard | Automatic | Automatic with `xclip`; `wl-copy` on Wayland: written | Automatic |
+| Volume, screenshot | Tested | Automatic with `wpctl`, `scrot` and, on Wayland, `grim`; other screenshot tools: written | Automatic. Your Mac will ask for Screen Recording |
+| Clipboard | Automatic | Automatic with `xclip` and, on Wayland, `wl-copy` | Automatic |
 | Notifications | Tested | Automatic | Accepted in the tests, but nobody has seen one |
 | Admin prompt, locking the screen | Written | Written | Written |
 | Typing and keys in another window | Only in a test window | Automatic, needs `xdotool` and X11, not Wayland | Not built |
-| Media keys | Written | Written, needs `playerctl` | Not built |
+| Media keys | Written | Automatic, needs `playerctl` | Not built |
 | Buttons and fields in other apps, Esc to stop | Tested in a test window and Calculator; holding Esc not tried | Not built | Not built |
 
 To check on a real Mac: the admin dialog, Keychain, Screen Recording and notification permissions, and links that point
