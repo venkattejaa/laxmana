@@ -354,14 +354,25 @@ async function reload() {
   $("status").textContent = "Connected" + (status.phone_access ? ", phone access on" : "");
 }
 
+// The link is new on every start, so an old tab or a bookmark ends up here.
+function signedOut() {
+  online = false;
+  show();
+  $("status").textContent = "Not signed in";
+  $("text").disabled = $("form").querySelector("[type=submit]").disabled = $("stop").disabled = true;
+  const box = el("div");
+  box.id = "hello";
+  box.append(el("h2", "Open the new link"), el("p", "Laxmana makes a new private link every time it starts. Go to the terminal window where it is running, and open the whole link it shows, including the part after #."));
+  $("hello")?.remove();
+  $("chat").append(box);
+  toEnd();
+}
+
 async function listen() {
   for (;;) {
     try {
       const r = await fetch("/api/events", { headers: { Authorization: "Bearer " + token } });
-      if (r.status === 401) {
-        $("status").textContent = "Not signed in. Open the link printed when Laxmana started.";
-        return;
-      }
+      if (r.status === 401) return signedOut();
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       for (;;) {
