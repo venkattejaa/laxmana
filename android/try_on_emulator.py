@@ -326,19 +326,23 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
         time.sleep(0.5)
     need(laptop.outcomes("echo third") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo third')}")
 
-    step("keeps the buttons and the newest message on a small screen")
+    step("keeps the newest message in view on a small screen")
     phone.shell("wm size 720x1280; wm density 360")  # 320 x 569, smaller than nearly every phone
-    long = "echo small " + "and long " * 40 + "end"
-    laptop.call("POST", "/api/chat", {"session_id": "main", "text": "run: " + long})
+    phone.send("run: echo small")
     phone.see("Let Laxmana run a command?")
+    phone.see("run: echo small", seconds=10)  # the request takes room from the chat, which must stay at its end
     phone.picture("small")
-    phone.see("Allow once")
-    phone.see("run: " + long, seconds=10)  # the request takes room from the chat, which must stay at its end
     phone.tap("Deny")
-    end = time.time() + 20
-    while not laptop.outcomes("echo small") and time.time() < end:
-        time.sleep(0.5)
-    need(laptop.outcomes("echo small") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo small')}")
+    phone.see("Ready")
+
+    step("keeps the buttons in reach when a request is long")
+    laptop.call("POST", "/api/chat", {"session_id": "main", "text": "run: echo long " + "and longer " * 40})
+    phone.see("Allow once")
+    phone.picture("long")
+    phone.tap("Deny")
+    phone.see("Ready")
+    for words in ("echo small", "echo long"):
+        need(laptop.outcomes(words) == [("refused: the user said no", name)], f"the record says {laptop.outcomes(words)}")
     phone.shell("wm size reset; wm density reset")
 
     step("is still paired after a restart")
