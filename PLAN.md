@@ -73,7 +73,7 @@ inside Documents need no approval, so their contents can go too.
   the exact command line is shown.
 - The Documents folder and network address are detected. Your name, folders, limits and models are settings.
 
-### What works where (27 December 2026)
+### What works where (28 December 2026)
 
 - **Tested**: used by hand on a real computer.
 - **Automatic**: the tests really run this on GitHub's Windows, Linux and Mac machines after every change to the code
@@ -88,6 +88,8 @@ inside Documents need no approval, so their contents can go too.
 | Everyday chats with an NVIDIA model | Tested, ten chats | Not tried | Not tried |
 | Find and use a model in Ollama | Not tried | Automatic, with a small model | Not tried |
 | Everyday chats with a local model | Not tried | Not tried | Not tried |
+| Pictures and videos in a chat | Automatic, with a stand-in model | Automatic, with a small model in Ollama | Automatic, with a stand-in model |
+| Speech to text, reading aloud | Automatic, with stand-ins for the services | Automatic, the same | Automatic, the same |
 | Open and close apps, open web pages | Tested | Automatic | Automatic |
 | Volume, screenshot | Tested | Automatic with `wpctl`, `scrot` and, on Wayland, `grim`; other screenshot tools: written | Automatic. Your Mac will ask for Screen Recording |
 | Clipboard | Automatic | Automatic with `xclip` and, on Wayland, `wl-copy` | Automatic |
@@ -149,8 +151,8 @@ action, keeps an audit log, and lets you choose the model.
 1. **Core**: gate, executor, agent, server, web page, tests.
 2. **Android app**: pairing, chat, approve/deny with fingerprint or PIN, notifications.
    First build made on 23 December 2026. Runs on an emulator in the automatic tests, not yet on a real phone.
-3. **Voice**: port `stt_engine.py` (Whisper) and `tts_engine.py` (Fish Audio) as front ends that
-   send text to the same chat API. Needs the GPU or CPU to be free.
+3. **Voice**: on the laptop page since 28 December 2026. `voice.py` asks any app or service that has OpenAI's two speech
+   requests, so no speech model is part of Laxmana itself. Next: a wake word, and models that hear and speak directly.
 4. **Local 8B model**: run a GGUF server and set the provider to `local`.
 5. **Memory v2**: embeddings beside FTS5. The old `memory_manager.py` was chat history, not vectors.
 6. **Watch**: port the `jarvis_bridge` BLE protocol into the Android app.

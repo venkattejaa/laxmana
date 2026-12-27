@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, connect, pictures, providers, services, textfiles, vault
+from . import config, connect, pictures, providers, services, textfiles, vault, voice
 from .agent import Agent
 from .gate import Gate
 from .router import Rests
@@ -138,6 +138,18 @@ class BackupsIn(BaseModel):
     backups: list[ModelIn] = Field(max_length=MAX_BACKUPS)
 
 
+class ListenIn(ModelIn):
+    language: str = Field(default="", max_length=8, pattern=r"^[A-Za-z\-]*$")
+
+
+class SpeakIn(ModelIn):
+    voice: str = Field(default="", max_length=100, pattern=r"^[\w\-./:@+ ]*$")
+
+
+class TextIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
 class ServiceIn(BaseModel):
     url: str = Field(max_length=300)
 
@@ -183,7 +195,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     @app.get("/api/status")
     async def status(request: Request):
         return {"you": request.scope["identity"], "model": providers.describe(state.settings), "tools": sorted(state.gate.tools()),
-                "phone_access": state.lan is not None, "busy": sorted(state.turns)}
+                "phone_access": state.lan is not None, "busy": sorted(state.turns), "voice": voice.describe(state.settings)}
 
     def use(**changes) -> dict:
         """Switch to other settings for the model, and remember them."""
@@ -349,6 +361,90 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         again()
         return {"key_saved": bool(await asyncio.to_thread(services.keys, state.settings, service)), "model": providers.describe(state.settings)}
 
+    @app.get("/api/voice")
+    async def voices(request: Request):
+        owner(request)
+        found = await asyncio.to_thread(lambda: {id: bool(services.keys(state.settings, id)) for id in services.everything(state.settings)})
+        return {"listen": voice.chosen(state.settings, "listen"), "speak": voice.chosen(state.settings, "speak"),
+                "services": [{"id": id, "name": s.name, "key_saved": found[id], **(vars(voice.KNOWN[id]) if id in voice.KNOWN else {})}
+                             for id, s in services.everything(state.settings).items() if id in voice.KNOWN or id in state.settings.services]}
+
+    @app.get("/api/voice/models")
+    async def voice_models(request: Request, address: str = ""):
+        owner(request)
+        return await voice.models(address[:100])
+
+    def spoken(body: ModelIn, *more: str) -> dict:
+        """A choice for speech in the form that the settings keep."""
+        if body.provider not in ("local", *services.everything(state.settings)) or not body.model.strip():
+            raise HTTPException(422, "choose who does it, and a model")
+        choice = {"provider": body.provider, "model": body.model.strip(), **{k: getattr(body, k).strip() for k in more}}
+        if body.provider == "local":
+            try:
+                choice["url"] = connect.local_url(body.url)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+        return choice
+
+    def keep(kind: str, choice: dict) -> dict:
+        setattr(state.settings, kind, choice)
+        config.save(state.settings, **{kind: choice})
+        return voice.describe(state.settings)
+
+    @app.post("/api/voice/listen")
+    async def set_listen(body: ListenIn, request: Request):
+        """Used only if it answers now. It gets one second of silence."""
+        owner(request)
+        if not body.provider:
+            return keep("listen", {})
+        choice = spoken(body, "language")
+        try:
+            await voice.transcribe(state.settings, voice.silence(), choice)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        return keep("listen", choice)
+
+    @app.post("/api/voice/speak")
+    async def set_speak(body: SpeakIn, request: Request):
+        """Used only if it answers now. It has to say one word."""
+        owner(request)
+        if not body.provider:
+            return keep("speak", {})
+        choice = spoken(body, "voice")
+        try:
+            await voice.say(state.settings, "Hello.", choice)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        return keep("speak", choice)
+
+    async def received(request: Request, most: int, too_big: str) -> bytes:
+        """The body of a request, but never more than this."""
+        data = bytearray()
+        async for part in request.stream():
+            data += part
+            if len(data) > most:
+                raise HTTPException(413, too_big)
+        return bytes(data)
+
+    @app.post("/api/listen")
+    async def listen(request: Request):
+        """A WAV recording becomes text for the message box. It is not kept, and it is not sent as a message."""
+        sound = await received(request, voice.LONGEST, "this recording is too long")
+        if not sound.startswith(b"RIFF"):
+            raise HTTPException(422, "send a WAV recording")
+        try:
+            return {"text": await voice.transcribe(state.settings, sound)}
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/speak")
+    async def speak(body: TextIn):
+        try:
+            kind, sound = await voice.say(state.settings, body.text)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        return Response(sound, media_type=kind)
+
     @app.get("/api/instructions")
     async def instructions(request: Request):
         owner(request)
@@ -390,16 +486,12 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     @app.post("/api/media")
     async def add_media(request: Request, session_id: str = Query(pattern=SESSION), label: str = Query("Picture", min_length=1, max_length=120)):
         """One picture for the next message in this chat, as the body of the request."""
-        data = bytearray()
-        async for part in request.stream():
-            data += part
-            if len(data) > pictures.LARGEST:
-                raise HTTPException(413, "this picture is too big")
+        data = await received(request, pictures.LARGEST, "this picture is too big")
         try:
-            mime, tokens = pictures.check(bytes(data))
+            mime, tokens = pictures.check(data)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        return {"id": state.store.add_media(session_id, " ".join(label.split()), mime, tokens, bytes(data))}
+        return {"id": state.store.add_media(session_id, " ".join(label.split()), mime, tokens, data)}
 
     @app.get("/api/media/{media_id}")
     async def media(media_id: str):

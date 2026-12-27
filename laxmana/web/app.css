@@ -54,6 +54,7 @@ body[data-state=offline] { --ring: #a9bdb9; }
 [data-state=thinking] #ring .line { stroke-dasharray: 30 70; }
 [data-state=working] #ring .line { stroke-dasharray: 14 11; }
 [data-state=waiting] #ring .line { stroke-dasharray: 100 0; }
+[data-state=listening] #ring .line { stroke-dasharray: 2 3; }
 [data-state=offline] #ring .line { stroke-dasharray: 4 21; }
 
 /* Conversation */
@@ -102,6 +103,11 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin
 .thumb small { position: absolute; left: 4px; bottom: 4px; padding: 0 6px; border-radius: 6px; background: var(--bg); font-size: 13px; }
 main.drop #form { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 8px; }
 .icon { padding: 8px 10px; flex: none; }
+#mic { position: relative; display: flex; align-items: center; gap: 6px; }
+#mic-time:empty { display: none; }
+#mic-time { font-variant-numeric: tabular-nums; }
+#mic.on { border-color: var(--bad); color: var(--bad); }
+#mic.on::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 calc(var(--loud, 0) * 14px) color-mix(in srgb, var(--bad) 25%, transparent); }
 .icon svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 form { display: flex; gap: 8px; align-items: stretch; }
@@ -120,6 +126,7 @@ dialog a { color: var(--accent); }
 .line { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .line > :is(input, select) { flex: 1 1 220px; min-width: 0; }
 .found { font-weight: 600; }
+.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 8px 0; }
 .quiet { font-size: 14px; color: var(--quiet); }
 .problem { color: var(--bad); }
 .row { display: flex; gap: 10px; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
@@ -160,6 +167,7 @@ dialog a { color: var(--accent); }
   [data-state=waiting] #ring .line { animation: none; }
   [data-state=waiting] #ring .glow { animation: call 1.4s ease-out infinite; }
   [data-state=speaking] #ring .core { animation-duration: .7s; }
+  [data-state=listening] #ring .core { animation-duration: 1.2s; }
   [data-state=offline] #ring :is(.core, .line) { animation: none; }
   .new { animation: arrive .22s ease-out; }
   .step.running i { animation: turn .8s linear infinite; }

@@ -16,6 +16,7 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Your choice of model, with backups.** Use the ones on your computer, such as in Ollama or LM Studio, or a cloud service: NVIDIA,
   Groq, Google Gemini, OpenRouter, Mistral and more. When one reaches its limit, the next key or model takes over.
 - **Pictures and videos.** Paste a screenshot or drop in a photo or video, and ask about it.
+- **Voice, your way.** Speak a message or have answers read aloud, with an app on your computer or a cloud service you choose.
 - **An exam for models.** Seventeen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
@@ -159,6 +160,24 @@ their times and without the sound. One message can have 16 pictures. The model k
 after that only knows their names, because pictures take a lot of its room. They stay in the database in the `data` folder
 until you delete the chat, and with a cloud model they are sent to that service.
 
+## Voice
+
+Press **Voice** in the menu to choose who turns your speech into text and who reads answers aloud. They can be different.
+
+| | Speech to text | Reading aloud |
+|---|---|---|
+| On your computer | [Speaches](https://speaches.ai) or LocalAI, for example the model `Systran/faster-whisper-small` | A voice your system already has (the default), or [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), Speaches or LocalAI |
+| Cloud | Groq (`whisper-large-v3-turbo`), OpenAI, or a service you added | Groq (`canopylabs/orpheus-v1-english`), OpenAI, or a service you added |
+
+Any app or service with OpenAI's `/audio/transcriptions` or `/audio/speech` should work. Cloud services use the keys you saved
+with the **Model** button, and take the next key when one reaches its limit. Laxmana tries your choice before it keeps it.
+
+Then press the microphone next to the message box, speak, and press it again. The words appear in the box and you send them.
+Esc throws the recording away. **Speak replies** turns reading aloud on and off. Recordings are not kept. A spoken yes never
+answers a question on a card: that takes a click, or your fingerprint or PIN on the phone.
+
+So far this was tested with stand-ins for these apps and services, and with the browser's own test microphone.
+
 ## Test how good a model is
 
 ```powershell
@@ -216,8 +235,8 @@ Stop to end it early. Terminals, code editors, password managers and Laxmana's o
 
 You can send another message while it works: the open request is cancelled and it changes course.
 **Instructions** holds standing wishes such as "answer in short sentences"; only you can edit them.
-**Speak replies** reads answers aloud with a voice installed on this computer. To dictate, click the message
-box and use your system's own dictation: Win+H on Windows, or Edit > Start Dictation on a Mac. It may process audio online.
+Your system's own dictation also works in the message box: Win+H on Windows, or Edit > Start Dictation on a Mac. It may process
+audio online.
 
 ## Optional settings
 

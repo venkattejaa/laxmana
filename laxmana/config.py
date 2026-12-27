@@ -44,6 +44,10 @@ class Settings:
     backups: list[dict] = field(default_factory=list)
     keys: dict[str, list[str]] = field(default_factory=dict)  # service -> names of more keys in the password store
     services: dict[str, str] = field(default_factory=dict)  # services the user added: id -> address
+    # Who turns speech into text, and who reads answers aloud: {"provider", "model", "url" for this computer, and "language"
+    # or "voice"}. Empty means that nobody listens, and that a voice installed on this computer reads.
+    listen: dict = field(default_factory=dict)
+    speak: dict = field(default_factory=dict)
     approval_seconds: int = 120
     command_seconds: int = 120
     # The big Nemotron model can think for minutes; the old Jarvis used these same limits.

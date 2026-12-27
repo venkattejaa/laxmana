@@ -105,7 +105,7 @@ def test_answers_appear_while_they_are_written_and_a_no_counts(ollama, desk):
     task = "Use write_file to create hello.txt with the text: hi"
     desk.say(task)
     assert desk.cards()[0]["tool"] == "write_file" and not file.exists()
-    desk.say(task + ". This time I will allow it.", approve=True)
+    desk.say(task, approve=True, chat="another")  # after a no in the same chat, a small model may think it still counts
     assert file.read_text().strip() == "hi"
 
 

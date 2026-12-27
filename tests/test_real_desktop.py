@@ -176,7 +176,10 @@ def test_open_and_close_an_app_and_take_a_picture(do):
     until(lambda: running(app))
     time.sleep(3)  # until its window is drawn
 
-    result = do("screenshot")
+    for _ in range(5):  # GitHub's Mac sometimes has no display to photograph for a moment
+        if (result := do("screenshot"))["ok"]:
+            break
+        time.sleep(2)
     assert result["ok"], result
     width, height, colours = picture(result["saved_to"])
     print("picture:", width, height, colours)

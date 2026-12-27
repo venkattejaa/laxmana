@@ -143,15 +143,17 @@ const words = (tool) => (Object.hasOwn(WORDS, tool) ? WORDS[tool] : "use " + too
 
 // What Laxmana is doing. Waiting for an answer comes first, whichever chat it is in.
 const busy = new Set();
+let recording = null; // the microphone, while it is on
 let online = false, step = null;
 function show() {
   const waiting = document.querySelector(".approval"), running = step?.isConnected && step.classList.contains("running");
   const [state, text] = !online ? ["offline", "Not connected"]
     : waiting ? ["waiting", "Waiting for your answer"]
+    : recording ? ["listening", "Listening"]
     : running ? ["working", "Working: " + step.dataset.words]
     : draft?.isConnected ? ["thinking", "Answering"]
     : busy.has(session) ? ["thinking", "Thinking"]
-    : speechSynthesis.speaking ? ["speaking", "Speaking"]
+    : speechSynthesis.speaking || sound ? ["speaking", "Speaking"]
     : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
   document.body.dataset.state = state;
   if ($("doing").textContent !== text) $("doing").textContent = text;
@@ -229,26 +231,80 @@ function showApproval(a) {
   show();
 }
 
-// Only voices installed on this computer: others send the text to a cloud service.
-let speaking = false;
+// Reading aloud. Only voices installed on this computer, unless the user chose an app or a service in the Voice panel:
+// the browser's other voices send the text to a cloud service without saying so.
+let speaking = false, voice = { listen: "", speak: "", piece: 500 };
+let sound = null, talk = 0; // what plays now, and a number that changes whenever it has to stop
 speechSynthesis.getVoices(); // browsers load the list after the first request
+const localVoices = () => speechSynthesis.getVoices().filter((x) => x.localService);
 const localVoice = () => {
-  const v = speechSynthesis.getVoices().filter((x) => x.localService);
-  return v.find((x) => x.default) || v[0];
+  const v = localVoices();
+  return v.find((x) => x.name === localStorage.getItem("voice")) || v.find((x) => x.default) || v[0];
 };
-function speak(text) {
-  const voice = localVoice();
-  if (!speaking || !voice) return;
-  const u = new SpeechSynthesisUtterance(text.slice(0, 1500));
-  u.voice = voice;
-  u.lang = voice.lang;
+const speed = () => Number(localStorage.getItem("speed")) || 1;
+function quiet() {
+  talk++;
+  speechSynthesis.cancel();
+  sound?.pause();
+  sound = null;
+}
+// Whole sentences, so that the first one is heard soon.
+function pieces(text, most) {
+  const out = [""];
+  for (const sentence of text.match(/[^.!?।\n]*[.!?।\n]*\s*/g)) {
+    for (let rest = sentence; rest; rest = rest.slice(most)) {
+      if (out.at(-1).length + Math.min(rest.length, most) > most) out.push("");
+      out[out.length - 1] += rest.slice(0, most);
+    }
+  }
+  return out.map((p) => p.trim()).filter(Boolean);
+}
+async function soundOf(text) {
+  const r = await fetch("/api/speak", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Error " + r.status);
+  return URL.createObjectURL(await r.blob());
+}
+async function speakWith(list) {
+  const mine = talk;
+  let next = soundOf(list[0]);
+  for (let i = 0; i < list.length; i++) {
+    const url = await next;
+    next = i + 1 < list.length && mine === talk ? soundOf(list[i + 1]) : null; // fetched while this one plays
+    next?.catch(() => {});
+    if (mine !== talk) return;
+    await new Promise((done, fail) => {
+      sound = new Audio(url);
+      sound.playbackRate = speed();
+      sound.onplay = show;
+      sound.onended = sound.onpause = done;
+      sound.onerror = () => fail(new Error("This browser can't play the sound."));
+      sound.play().catch(fail);
+    }).finally(() => URL.revokeObjectURL(url));
+  }
+  if (mine === talk) sound = null;
+  show();
+}
+function speakHere(text) {
+  const chosen = localVoice();
+  if (!chosen) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = chosen;
+  u.lang = chosen.lang;
+  u.rate = speed();
   u.onstart = u.onend = u.onerror = show;
   speechSynthesis.speak(u);
 }
+function speak(text) {
+  if (!speaking) return;
+  text = text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/\*\*|`/g, "").trim().slice(0, 1500);
+  if (!text) return;
+  if (!voice.speak) return speakHere(text);
+  speakWith(pieces(text, voice.piece)).catch((e) => { sound = null; say("note", "Not read aloud: " + e.message); show(); });
+}
 $("speak").onclick = () => {
-  if (!speaking && !localVoice()) return say("note", "This browser has no voice installed on this computer.");
+  if (!speaking && !voice.speak && !localVoice()) return say("note", "This browser has no voice installed on this computer. Press Voice to choose another way.");
   speaking = !speaking;
-  if (!speaking) speechSynthesis.cancel();
+  if (!speaking) quiet();
   $("speak").textContent = "Speak replies: " + (speaking ? "on" : "off");
   $("speak").setAttribute("aria-pressed", speaking);
 };
@@ -270,7 +326,7 @@ function handle(e) {
   if (e.type === "draft") return showDraft(e.content);
   if (e.type === "message") {
     say(e.role, e.content, true, e.media);
-    speechSynthesis.cancel();
+    quiet();
     if (e.role === "assistant" && !e.stopped) speak(e.content);
   }
   if (e.type === "tool") showStep(e.tool, e.state);
@@ -489,7 +545,7 @@ async function listChats() {
 async function openChat(id) {
   session = id;
   sessionStorage.setItem("chat", id);
-  speechSynthesis.cancel();
+  quiet();
   await reload().catch((e) => say("note", e.message));
   $("text").focus();
 }
@@ -508,6 +564,7 @@ async function reload() {
     api("GET", "/api/status"), api("GET", `/api/sessions/${wanted}/messages`), api("GET", "/api/approvals"), listChats()]);
   if (wanted !== session) return; // another chat was opened meanwhile
   showModel(status.model);
+  voice = status.voice;
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
   if (messages.length === AT_ONCE) $("chat").append(older(messages[0].id));
@@ -660,6 +717,169 @@ async function upload(chat, picture) {
   return data.id;
 }
 
+// The microphone. What was said goes into the message box, where the user reads it before sending. It never answers a
+// question on a card.
+const LONGEST = 120; // seconds
+async function wav(blob) {
+  const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer());
+  const mix = new OfflineAudioContext(1, Math.max(1, decoded.length), 16000), from = mix.createBufferSource();
+  from.buffer = decoded;
+  from.connect(mix.destination);
+  from.start();
+  const wave = (await mix.startRendering()).getChannelData(0), size = wave.length * 2, view = new DataView(new ArrayBuffer(44 + size));
+  const word = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF"); view.setUint32(4, 36 + size, true); word(8, "WAVEfmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); word(36, "data"); view.setUint32(40, size, true);
+  let loudest = 0;
+  wave.forEach((v, i) => { loudest = Math.max(loudest, Math.abs(v)); view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true); });
+  return { blob: new Blob([view], { type: "audio/wav" }), loudest };
+}
+async function record() {
+  quiet();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { return say("note", "The microphone could not be used. Connect one, and allow it for this page in the browser."); }
+  const recorder = new MediaRecorder(stream), parts = [], context = new AudioContext(), ear = context.createAnalyser(), began = Date.now();
+  const wave = new Float32Array(ear.fftSize);
+  context.createMediaStreamSource(stream).connect(ear);
+  const timer = setInterval(() => {
+    ear.getFloatTimeDomainData(wave);
+    $("mic").style.setProperty("--loud", Math.min(1, Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length) * 6).toFixed(2));
+    const seconds = Math.floor((Date.now() - began) / 1000);
+    $("mic-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    if (seconds >= LONGEST) recording?.end(true);
+  }, 80);
+  recorder.ondataavailable = (e) => parts.push(e.data);
+  recording = {
+    end(use) {
+      recording = null;
+      clearInterval(timer);
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop()); // turns the browser's microphone sign off
+        context.close();
+        if (use) heard(new Blob(parts, { type: recorder.mimeType }));
+      };
+      recorder.stop();
+      $("mic").classList.remove("on");
+      $("mic-time").textContent = "";
+      show();
+    },
+  };
+  recorder.start();
+  $("mic").classList.add("on");
+  show();
+}
+async function heard(blob) {
+  $("mic").disabled = true;
+  $("mic-time").textContent = "…";
+  try {
+    const { blob: file, loudest } = await wav(blob);
+    if (loudest < 0.01) throw new Error("I heard nothing. Check that the right microphone is on and not muted.");
+    const r = await fetch("/api/listen", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "audio/wav" }, body: file });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Error " + r.status);
+    if (!data.text) throw new Error("I heard no words.");
+    const box = $("text"), before = box.value.trimEnd();
+    box.value = (before ? before + " " : "") + data.text;
+    box.focus();
+  } catch (e) { say("note", e.message); }
+  $("mic").disabled = false;
+  $("mic-time").textContent = "";
+}
+$("mic").onclick = () => {
+  if (recording) return recording.end(true);
+  if (!voice.listen) return voicePanel("Choose first who turns your speech into text.");
+  record();
+};
+
+// Who listens and who speaks: an app on this computer, or a cloud service.
+function voiceForm(kind, place, info) {
+  const hears = kind === "listen", now = info[kind], choose = el("select"), box = el("div"), line = el("div", undefined, "line");
+  choose.setAttribute("aria-label", hears ? "Who turns speech into text" : "Who reads aloud");
+  choose.append(new Option(hears ? "Off" : "A voice installed on this computer", ""), new Option("An app on this computer", "local"),
+    ...info.services.map((s) => new Option(s.name + (s.key_saved ? "" : " (no key yet)"), s.id)));
+  choose.value = now.provider || "";
+  const field = (grid, label, value, hint) => {
+    const input = el("input"), name = el("label", label);
+    input.id = `${kind}-${label.toLowerCase()}`;
+    name.htmlFor = input.id;
+    input.value = value || "";
+    input.placeholder = hint || "";
+    grid.append(name, input);
+    return input;
+  };
+  const save = (label, body) => {
+    const b = el("button", label, "main");
+    b.onclick = async () => {
+      box.querySelectorAll(".problem, .done").forEach((n) => n.remove());
+      b.disabled = true;
+      b.textContent = "Checking…";
+      try {
+        voice = await api("POST", "/api/voice/" + kind, body());
+        box.append(el("p", !choose.value ? "Saved." : hears ? "Ready. Press the microphone next to the message box." : "Ready. This is how it sounds.", "done"));
+        if (!hears && choose.value) { quiet(); await speakWith(["Hello. This is how I sound."]); }
+      } catch (e) { box.append(problem(e.message)); }
+      b.disabled = false;
+      b.textContent = label;
+    };
+    return b;
+  };
+  const fill = () => {
+    const id = choose.value, mine = now.provider === id ? now : {}, known = info.services.find((s) => s.id === id) || {}, grid = el("div", undefined, "fields");
+    if (!id && hears) return box.replaceChildren(el("p", "The microphone button is not used.", "quiet"), save("Turn off", () => ({ provider: "" })));
+    if (!id) {
+      const list = el("select"), voices = localVoices();
+      list.setAttribute("aria-label", "Voice");
+      list.append(...voices.map((v) => new Option(`${v.name} (${v.lang})`, v.name)));
+      if (localVoice()) list.value = localVoice().name;
+      list.onchange = () => { localStorage.setItem("voice", list.value); quiet(); speakHere("Hello. This is how I sound."); };
+      return box.replaceChildren(voices.length ? list : el("p", "This browser has none. Install one in your system's settings, or choose another way."),
+        el("p", "Nothing leaves this computer.", "quiet"), save("Use this", () => ({ provider: "" })));
+    }
+    const about = el("p", "", "quiet"), parts = [about, grid];
+    let address, list;
+    if (id === "local") {
+      about.textContent = "Nothing leaves this computer. Works with apps that know OpenAI's speech requests, such as "
+        + (hears ? "Speaches or LocalAI." : "Speaches, Kokoro-FastAPI or LocalAI.");
+      address = field(grid, "Address", (mine.url || (hears ? "127.0.0.1:8000" : "127.0.0.1:8880")).replace(/^http:\/\/|\/v1$/g, ""));
+    } else about.textContent = `${hears ? "What you say into the microphone" : "The text of every answer that is read aloud"} is sent to ${known.name}.`
+      + (known.key_saved ? "" : " Press the Model button first and add a key.");
+    const model = field(grid, "Model", mine.model || known[kind], hears ? "Systran/faster-whisper-small" : "kokoro");
+    const extra = hears ? field(grid, "Language", mine.language, "Empty: it finds out. Or en, te, hi…") : field(grid, "Voice", mine.voice || known.voice, "af_heart");
+    if (address) {
+      list = el("datalist");
+      list.id = kind + "-models";
+      model.setAttribute("list", list.id);
+      const look = async () => { list.replaceChildren(...(await api("GET", "/api/voice/models?address=" + encodeURIComponent(address.value)).catch(() => [])).map((m) => new Option(m, m))); };
+      address.onchange = look;
+      look();
+      parts.push(list);
+    }
+    parts.push(save("Check and use", () => ({ provider: id, model: model.value.trim(), url: address?.value || "", [hears ? "language" : "voice"]: extra.value.trim() })));
+    box.replaceChildren(...parts);
+  };
+  choose.onchange = fill;
+  line.append(choose);
+  place.replaceChildren(line, box);
+  fill();
+}
+async function voicePanel(why) {
+  const ears = el("div"), mouth = el("div"), pace = el("select");
+  pace.setAttribute("aria-label", "Speed");
+  pace.append(...[0.8, 1, 1.15, 1.3, 1.5].map((n) => new Option(n === 1 ? "Normal speed" : `${n} times as fast`, n)));
+  pace.value = speed();
+  pace.onchange = () => localStorage.setItem("speed", pace.value);
+  open("Voice", ...(why ? [el("p", why)] : []), part("Speech to text", ears), part("Reading answers aloud", mouth, pace),
+    el("p", "What you say goes into the message box, so you can read it before you send it. A spoken yes never answers a question on a card.", "quiet"));
+  try {
+    const info = await api("GET", "/api/voice");
+    voiceForm("listen", ears, info);
+    voiceForm("speak", mouth, info);
+  } catch (e) { ears.replaceChildren(problem(e.message)); }
+}
+$("show-voice").onclick = () => voicePanel();
+
 let sending = false;
 $("form").onsubmit = async (ev) => {
   ev.preventDefault();
@@ -680,13 +900,14 @@ $("text").onkeydown = (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("form").requestSubmit(); }
 };
 const stop = () => {
-  speechSynthesis.cancel();
+  quiet();
   return api("POST", `/api/sessions/${session}/stop`).catch((e) => say("note", e.message));
 };
 $("stop").onclick = stop;
 let lastEsc = 0;
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || ev.repeat || ev.isComposing || $("panel").open) return;
+  if (recording) return recording.end(false);
   if (ev.timeStamp - lastEsc < 600) { lastEsc = 0; stop(); } else lastEsc = ev.timeStamp;
 });
 $("menu").onclick = () => $("menu").setAttribute("aria-expanded", $("menu").closest("aside").classList.toggle("open"));
