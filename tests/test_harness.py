@@ -290,6 +290,16 @@ def test_the_same_call_may_repeat_when_it_works(env):
     assert talk(Script(*[call("read_file", path="a.txt")] * 6, "ok"), "watch it") == ["ok"]
 
 
+def test_an_empty_answer_is_asked_for_once_more(env):
+    talk, _, events, docs, said = env
+    said["yes"] = True
+    p = Script(call("write_file", path="a.txt", content="hi"), " ", "Saved.")
+    assert talk(p, "save it") == ["Saved."] and (docs / "a.txt").read_text() == "hi"
+    assert p.seen[1] == p.seen[2] and sum(e["type"] == "approval" for e in events) == 1  # nothing is done twice
+    p = Script("", "", "too late")
+    assert "empty answer, twice" in talk(p, "hello")[0] and len(p.seen) == 2
+
+
 # A bad connection or a confused server
 
 def ask(handler, **kw):

@@ -102,7 +102,7 @@ class Agent:
         messages += context.known(text, self.store.recall(text))
 
         answer = f"I stopped after {MAX_STEPS} steps without finishing."
-        steps, repeats = 0, 0
+        steps, repeats, silent = 0, 0, 0
         tried: dict[str, str] = {}  # exact calls that did not work, and why
         failures: dict[str, int] = {}
         while True:
@@ -119,8 +119,14 @@ class Agent:
             steps += 1
             reply = await self._think(session_id, messages, turn_start, said)
             if reply and not reply.calls and not self._inbox.get(session_id):
-                answer = reply.text.strip() or "The model returned an empty answer."
-                break
+                if reply.text.strip():
+                    answer = reply.text.strip()
+                    break
+                silent += 1  # small models sometimes say nothing at all, and the next time they do
+                if silent == 2:
+                    answer = "The model gave an empty answer, twice. Send your message again, or choose another model."
+                    break
+                continue
             self._draft(session_id)
             if reply is None or not reply.calls:
                 continue  # a new message made it out of date
