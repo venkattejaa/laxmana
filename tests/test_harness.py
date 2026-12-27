@@ -326,8 +326,11 @@ def test_unreadable_answers_give_a_clear_error(response):
 
 def test_server_errors_say_why_without_secrets():
     with pytest.raises(RuntimeError) as e:
-        ask(lambda request: httpx.Response(400, text="context too long for nvapi-abcdEFGH1234567890zz"))
-    assert "400: context too long" in str(e.value) and "abcdEFGH" not in str(e.value)
+        ask(lambda request: httpx.Response(400, text="this went wrong for nvapi-abcdEFGH1234567890zz"))
+    assert "400: this went wrong" in str(e.value) and "abcdEFGH" not in str(e.value)
+    with pytest.raises(RuntimeError, match="your message is too long"):  # Ollama's words
+        ask(lambda request: httpx.Response(400, json={"error": {"message": "the prompt is longer than the context length "
+                                                                "currently available to the model; shorten the prompt"}}))
 
 
 def test_thinking_is_hidden_and_calls_inside_it_do_not_count():

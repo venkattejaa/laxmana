@@ -83,11 +83,12 @@ class OpenAIProvider:
         # A chat with a model on this computer must not leave through a proxy.
         self.proxy = httpx.URL(base_url).host not in ("127.0.0.1", "localhost")
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
+        self.extra = {}  # more settings for every request
 
     async def complete(self, messages, tools, show=None) -> Reply:
         """show(text) gets the answer so far, again and again while it is written. An empty text means it starts again."""
         body = {"model": self.model, "messages": context.tidy(messages), "tools": tools, "tool_choice": "auto",
-                "temperature": 0.3, "max_tokens": self.max_tokens}
+                "temperature": 0.3, "max_tokens": self.max_tokens, **self.extra}
         if show and self.streams:
             body["stream"] = True
         timeout = httpx.Timeout(self.seconds, connect=15)
@@ -127,6 +128,9 @@ class OpenAIProvider:
             return self._reply(choice, "")
         if r.status_code == 400 and "does not support tools" in r.text:  # what Ollama says
             raise RuntimeError(f"{self.model} can't use tools, so it can't run Laxmana. Choose another model.")
+        if r.status_code in (400, 413) and TOO_LONG.search(r.text):
+            raise RuntimeError(f"your message is too long for the room that {self.model} has. Send a shorter one, or a file "
+                               "name instead of its text.")
         if r.status_code in (404, 410):
             raise RuntimeError(f"the model server does not have {self.model}. Choose another model.")
         if r.status_code != 200:
@@ -139,7 +143,7 @@ class OpenAIProvider:
 
     async def _read(self, r, show) -> dict:
         """Puts a streamed answer back together, so the rest works as if it had come in one piece."""
-        text, calls, reason, done, last = "", [], None, False, float("-inf")
+        text, calls, reason, done, last, thought = "", [], None, False, float("-inf"), False
         async with aclosing(_lines(r)) as lines:
             async for line in lines:
                 kind, _, data = line.partition(":")
@@ -155,6 +159,7 @@ class OpenAIProvider:
                     for choice in (chunk.get("choices") or [])[:1]:
                         delta = choice.get("delta") or {}
                         text += delta.get("content") or ""
+                        thought = thought or _thinks(delta)
                         for part in delta.get("tool_calls") or []:
                             _join(calls, part)
                         reason = choice.get("finish_reason") or reason
@@ -166,7 +171,7 @@ class OpenAIProvider:
                         last = time.monotonic()
         if not (done or reason):  # it broke off, so a call in it may be only half there
             raise httpx.RemoteProtocolError("the answer has no end")
-        return {"message": {"content": text, "tool_calls": calls}, "finish_reason": reason}
+        return {"message": {"content": text, "tool_calls": calls, "reasoning": thought}, "finish_reason": reason}
 
     def _reply(self, choice: dict, raw: str) -> Reply:
         try:
@@ -189,6 +194,29 @@ class LocalProvider(OpenAIProvider):
         super().__init__(base_url, model, text_calls=True, max_tokens=1024, **options)
         self.base_url, self.asked = base_url, float("-inf")
 
+    async def complete(self, messages, tools, show=None) -> Reply:
+        try:
+            return await super().complete(messages, tools, show)
+        except _ThoughtTooLong:
+            pass
+        # Some models think first, and with little room even a simple question leaves none for the answer.
+        if show:
+            show("")
+        self.extra = {"reasoning_effort": "none"}  # Ollama knows this. Most other servers ignore it
+        try:
+            return await super().complete(messages, tools, show)
+        except _ThoughtTooLong:
+            pass
+        except RuntimeError:
+            self.extra = {}  # this server may refuse the setting
+        raise RuntimeError(f"{self.model} used up its room ({self.max_tokens} tokens) by thinking, before it could answer. Raise "
+                           "the context length in the app that runs it, or choose a model that does not think first.")
+
+    def _reply(self, choice: dict, raw: str) -> Reply:
+        if choice.get("finish_reason") == "length" and _thinks(choice.get("message") or {}):
+            raise _ThoughtTooLong
+        return super()._reply(choice, raw)
+
     async def prepare(self):
         """Called before every request, because the user can change the size at any time."""
         if time.monotonic() - self.asked < 30:
@@ -206,6 +234,17 @@ class LocalProvider(OpenAIProvider):
         self.asked = time.monotonic()
 
 
+class _ThoughtTooLong(Exception):
+    pass
+
+
+def _thinks(message: dict) -> bool:
+    """Servers put a model's private thinking in a field of its own, or leave it in the answer."""
+    return bool(message.get("reasoning") or message.get("reasoning_content") or "<think>" in (message.get("content") or ""))
+
+
+# What Ollama, llama.cpp, vLLM and LM Studio say when a request does not fit
+TOO_LONG = re.compile(r"context[ _](length|size|window)|too long|too many tokens", re.I)
 UNREADABLE = (ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 

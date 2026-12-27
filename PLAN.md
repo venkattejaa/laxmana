@@ -84,6 +84,7 @@ inside Documents need no approval, so their contents can go too.
 | Server, chat, files, approvals | Tested | Automatic | Automatic |
 | Running and stopping commands | Tested | Automatic | Automatic |
 | Everyday chats with an NVIDIA model | Tested, ten chats | Not tried | Not tried |
+| Find and use a model in Ollama | Not tried | Automatic, with a small model | Not tried |
 | Everyday chats with a local model | Not tried | Not tried | Not tried |
 | Open and close apps, open web pages | Tested | Automatic | Automatic |
 | Volume, screenshot | Tested | Automatic with `wpctl`, `scrot` and, on Wayland, `grim`; other screenshot tools: written | Automatic. Your Mac will ask for Screen Recording |

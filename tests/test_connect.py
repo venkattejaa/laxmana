@@ -149,6 +149,31 @@ def test_too_little_room_is_explained_and_can_be_fixed_without_a_restart(page, m
     assert state.agent.provider.room == 16384 - 4096 and server.asked[-1]["max_tokens"] == 4096
 
 
+class Thinker(Ollama):
+    """A model that thinks until its room is used up, unless it is told not to think."""
+
+    def __init__(self, tokens, knows_the_setting=True):
+        super().__init__(tokens)
+        self.knows, self.server = knows_the_setting, None
+        self.paths["/v1/chat/completions"] = self.answer
+
+    def answer(self):
+        if self.server.asked[-1].get("reasoning_effort") == "none" and self.knows:
+            return {"choices": [{"message": {"content": "It is Paris."}, "finish_reason": "stop"}]}
+        return {"choices": [{"message": {"content": "", "reasoning": "Let me think"}, "finish_reason": "length"}]}
+
+
+def test_a_model_that_thinks_too_long_is_told_not_to(page, model_server):
+    c, state, _ = page
+    model = Thinker(8192)
+    model.server = server = model_server(["qwen3:latest"], paths=model.paths)
+    c.post("/api/model", json={"provider": "local", "model": "qwen3", "url": f"127.0.0.1:{server.server_port}"})
+    assert talk(c, state) == "It is Paris." and sum("messages" in b for b in server.asked) == 2
+    assert talk(c, state) == "It is Paris." and sum("messages" in b for b in server.asked) == 3  # remembered
+    model.knows = False
+    assert "by thinking" in talk(c, state)
+
+
 def test_the_room_is_checked_right_after_the_server_is_started(page, model_server):
     c, state, _ = page
     with socket.socket() as s:  # a port that is free now

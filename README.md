@@ -126,6 +126,8 @@ computer is searched, never your network, and nothing you write leaves it.
 - Laxmana needs a context length of at least 8k, better 16k. Ollama often starts with only 4k: raise it in the Ollama app
   under Settings. Laxmana asks Ollama, LM Studio, llama.cpp and vLLM for the real size, uses all of it, and tells you if it is
   too small. LM Studio only says it once the model is loaded, so there the first message goes unchecked.
+- Some models think before they answer, and that takes room too. If it leaves none for the answer, Laxmana asks again with
+  thinking turned off. Ollama knows that setting; for other apps, 16k is the safer choice.
 - Ollama's cloud models don't run on your computer, so Laxmana leaves them out, also when they have another name.
 
 **NVIDIA (cloud).** Get a key at [build.nvidia.com](https://build.nvidia.com), paste it and pick a model. Laxmana checks the key with
@@ -142,7 +144,7 @@ To copy keys from an existing `.env` file, run `uv run python -m laxmana import-
 uv run python -m evals --provider nvidia
 ```
 
-Fifteen short tasks with made-up files. Every tool that acts is replaced by a recorder, so nothing on the
+Seventeen short tasks with made-up files. Every tool that acts is replaced by a recorder, so nothing on the
 computer changes. Use `--provider local` for a local model and `--repeat 3` for a steadier score. The graders look
 for words, so read the saved answers in `evals/results` before trusting a close result.
 
@@ -227,6 +229,9 @@ Telugu. All went well both times. It accepted a no, and reported an order hidden
 start, not proof. PLAN.md has a table of what works where.
 
 What changed recently is in [CHANGELOG.md](CHANGELOG.md).
+
+GitHub also runs Laxmana with a small real model (`qwen3.5:0.8b` in Ollama, on Linux) after each change to that part: finding
+and choosing the model, answers that appear while they are written, a no, a yes, and a long chat full of numbers.
 
 GitHub also uses the phone app on an Android 16 emulator after each change to it: pairing, chat, a yes with the PIN, a no,
 a lost connection and more. [android/try_on_emulator.py](android/try_on_emulator.py) lists every step.
