@@ -225,7 +225,9 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
             raise HTTPException(409, "wait for the current answer first")
         choice = await checked(body)
         if choice["provider"] == "local":
-            return use(provider="local", local_model=choice["model"], local_url=choice["url"])
+            s = state.settings  # coming from a cloud, its backups go, so that nothing leaves this computer by surprise
+            backups = [b for b in s.backups if s.provider == "local" or b["provider"] == "local"]
+            return use(provider="local", local_model=choice["model"], local_url=choice["url"], backups=backups)
         return use(provider=choice["provider"], model=choice["model"])
 
     @app.post("/api/backups")

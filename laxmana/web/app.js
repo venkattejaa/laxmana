@@ -259,10 +259,12 @@ function showModel(m) {
 const part = (title, ...nodes) => { const s = el("section"); s.append(el("h3", title), ...nodes); return s; };
 const problem = (text) => { const p = el("p", text, "problem"); p.setAttribute("role", "alert"); return p; };
 async function useModel(choice, place) {
+  const before = (model.backups || []).length;
   try { showModel(await api("POST", "/api/model", choice)); }
   catch (e) { return place.append(problem(e.message)); }
   $("panel").close();
-  say("note", "Now using " + model.name + ".");
+  say("note", "Now using " + model.name + "." + ((model.backups || []).length < before
+    ? " Your cloud backups are off, so that everything stays on this computer." : ""));
 }
 const plain = ({ provider, model, url }) => (provider === "local" ? { provider, model, url } : { provider, model });
 async function setBackups(list, place) {

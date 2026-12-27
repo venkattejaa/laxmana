@@ -158,6 +158,14 @@ def test_a_local_chat_never_goes_to_a_cloud_that_is_not_in_the_list(cloud, monke
     assert talk(c, state) == "from d"  # now the user has asked for it
 
 
+def test_going_from_a_cloud_to_a_local_model_turns_its_cloud_backups_off(cloud):
+    c, state, _, says, asked, add = cloud
+    add("nvidia", "a")
+    use(c, backups=[{"provider": "nvidia", "model": "small"}, {"provider": "local", "model": "tiny", "url": "127.0.0.1:9"}])
+    r = c.post("/api/model", json={"provider": "local", "model": "other", "url": "127.0.0.1:9"}).json()
+    assert [b["model"] for b in r["backups"]] == ["tiny"]
+
+
 def test_keys_can_be_added_and_removed_one_by_one(cloud):
     c, state, saved, says, asked, add = cloud
     add("groq", *"abcdef")
