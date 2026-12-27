@@ -29,7 +29,7 @@ from laxmana.store import Store
 LINUX, MAC = executor.OS == "Linux", executor.OS == "Darwin"
 pytestmark = pytest.mark.skipif(not os.environ.get("LAXMANA_DESKTOP"), reason="uses the real desktop: set LAXMANA_DESKTOP=1")
 not_windows = pytest.mark.skipif(not (LINUX or MAC), reason="tried by hand on Windows")
-linux_only = pytest.mark.skipif(not LINUX, reason="not built for macOS yet")
+linux_only = pytest.mark.skipif(not LINUX, reason="for Linux: not built for macOS yet, and tests/test_desktop.py types on Windows")
 TELUGU = "నమస్తే Asha"
 
 
