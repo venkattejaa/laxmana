@@ -318,6 +318,13 @@ dialog a { color: var(--accent); }
   #hello .hero { width: 84px; height: 74px; }
   .approval { padding: 14px 16px; }
 }
+@media (max-width: 420px) { /* room for all buttons, also with a wide font */
+  .bar { gap: 2px; }
+  .bar .icon { padding: 7px; }
+  .bar .main { padding-inline: 12px; }
+  .bar .main .i { display: none; }
+  #stop { padding-inline: 10px; margin-right: 2px; }
+}
 /* On a low screen, such as 1366 x 768, everything on the side must still be there. */
 @media (min-width: 861px) and (max-height: 800px) {
   aside { padding: 12px 14px 8px; gap: 8px; }

@@ -132,7 +132,7 @@ def test_jumping_to_a_chat_a_window_and_a_theme(page, laxmana):
     page.reload()
     expect(page.locator("#chat-list .open")).to_have_count(2)
     for text, what in (("water", ".msg.user"), ("mem", "#panel h2"), ("the", "#panel h2"), ("oce", "html[data-theme=ocean]")):
-        page.keyboard.press("Control+k")
+        page.keyboard.press("ControlOrMeta+k")
         page.keyboard.type(text)
         expect(page.locator("#found [aria-selected=true]")).to_have_count(1)
         page.keyboard.press("Enter")
@@ -141,7 +141,7 @@ def test_jumping_to_a_chat_a_window_and_a_theme(page, laxmana):
         if what == "#panel h2":
             expect(page.locator(what)).to_have_text({"mem": "Memory", "the": "Themes"}[text])
             page.get_by_role("button", name="Close").click()
-    page.keyboard.press("Control+k")
+    page.keyboard.press("ControlOrMeta+k")
     page.keyboard.type("nothing like this")
     page.keyboard.press("Enter")
     expect(page.locator("#found")).to_have_text("Nothing has that name.")
@@ -151,7 +151,7 @@ def test_jumping_never_answers_a_question(page, laxmana, ran):
     laxmana.model.steps = [command("echo one"), "ok"]
     send(page, "do it")
     expect(page.get_by_role("button", name="Allow once")).to_be_enabled()
-    page.keyboard.press("Control+k")
+    page.keyboard.press("ControlOrMeta+k")
     for text in ("allow", "yes", "deny"):
         page.locator("#find").fill(text)
         page.keyboard.press("Enter")

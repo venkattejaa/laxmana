@@ -375,6 +375,7 @@ def test_an_old_tab_asks_for_the_new_link(page, laxmana):
 @pytest.mark.parametrize("width", [320, 390, 768])
 def test_a_small_window_shows_everything(page, laxmana, ran, width):
     page.set_viewport_size({"width": width, "height": 640})
+    page.evaluate("document.body.style.fontFamily = 'Verdana, DejaVu Sans, sans-serif'")  # wide letters, as other systems may have
     laxmana.model.steps = [command("echo " + "x" * 300)]
     send(page, "do it")
     for name in ("Deny", "Allow once"):
