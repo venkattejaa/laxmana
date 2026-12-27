@@ -5,6 +5,7 @@
 Start the emulator first. The test sets a PIN on it, and refuses to run on a real phone. Pictures and logs go to
 android/app/build/emulator."""
 
+import json
 import os
 import re
 import shlex
@@ -16,6 +17,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -110,6 +112,16 @@ class Phone:
     def key(self, name: str):
         self.shell(f"input keyevent KEYCODE_{name}")
 
+    def shows(self, text: str) -> bool:
+        return any(n.text == text for n in self.nodes())
+
+    def scroll_up_to(self, text: str):
+        for _ in range(15):
+            if self.shows(text):
+                return
+            self.shell("input swipe 500 600 500 1100 250")
+        raise Problem(f"scrolled up, but never saw {text!r}")
+
     def send(self, text: str):
         """Types a message in the chat and sends it."""
         self.see("Send")
@@ -137,15 +149,44 @@ class Phone:
         self.adb("uninstall", APP)
 
 
+class SlowModel(BaseHTTPRequestHandler):
+    """A stand-in for a model server on this computer. It writes half an answer, and the rest when the test says so."""
+    go_on = threading.Event()
+    STORY = "Once upon a time" + "\nand then" * 60
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        found = self.path == "/v1/models"
+        self.send_response(200 if found else 404)
+        self.end_headers()
+        self.wfile.write(b'{"data": [{"id": "stand-in"}]}' if found else b"{}")
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            for text in (self.STORY, "\nthe end."):
+                self.wfile.write(f"data: {json.dumps({'choices': [{'delta': {'content': text}}]})}\n\n".encode())
+                self.wfile.flush()
+                self.go_on.wait(200)
+            self.wfile.write(b'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\ndata: [DONE]\n\n')
+        except OSError:
+            pass  # Stop was pressed
+
+
 class Laptop:
     """A real Laxmana in test mode, with phone access on."""
 
     def __init__(self, data: Path):
         self.data, self.process, self.url, self.token = data, None, "", ""
 
-    def start(self):
+    def start(self, provider: str = "fake"):
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "laxmana", "serve", "--lan", "--provider", "fake", "--data", str(self.data)],
+            [sys.executable, "-m", "laxmana", "serve", "--lan", "--provider", provider, "--data", str(self.data)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         said = []
         for line in self.process.stdout:
@@ -174,6 +215,12 @@ class Laptop:
         r = httpx.request(method, self.url + path, json=body, headers={"Authorization": f"Bearer {self.token}"}, timeout=20)
         need(r.is_success, f"{method} {path}: {r.status_code} {r.text[:300]}")
         return r.json()
+
+    def settings(self, **new):
+        """Changes data/config.json. It counts from the next start."""
+        path = self.data / "config.json"
+        old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        path.write_text(json.dumps({**old, **new}), encoding="utf-8")
 
     def outcomes(self, words: str) -> list[tuple[str, str]]:
         """What the record says about commands with these words, the oldest first: how it went, and who answered."""
@@ -248,13 +295,26 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
         time.sleep(1)
         if not any("PIN" in n.text for n in phone.nodes()):
             break
-    phone.see("Not allowed:", part=True)
+    phone.see("Not allowed:", part=True)  # the newest message, although the request and the keyboard take room
     phone.tap("Deny")
     phone.see("echo third", part=True)
     end = time.time() + 20
     while not laptop.outcomes("echo third") and time.time() < end:
         time.sleep(0.5)
     need(laptop.outcomes("echo third") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo third')}")
+
+    step("keeps the buttons on a small screen")
+    phone.shell("wm size 720x1280; wm density 360")  # 320 x 569, smaller than nearly every phone
+    phone.send("run: echo small " + "and long " * 40 + "end")
+    phone.see("Let Laxmana run a command?")
+    phone.picture("small")
+    phone.see("Allow once")
+    phone.tap("Deny")
+    end = time.time() + 20
+    while not laptop.outcomes("echo small") and time.time() < end:
+        time.sleep(0.5)
+    need(laptop.outcomes("echo small") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo small')}")
+    phone.shell("wm size reset; wm density reset")
 
     step("is still paired after a restart")
     phone.shell(f"am force-stop {APP}")
@@ -279,8 +339,33 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     step("finds the laptop again after it was off")
     laptop.stop()
     phone.see("retrying", part=True, seconds=60)
-    laptop.start()
+    model = ThreadingHTTPServer(("127.0.0.1", 0), SlowModel)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    laptop.settings(local_url=f"http://127.0.0.1:{model.server_port}/v1", local_model="stand-in")
+    laptop.start("local")
     phone.see("Ready", seconds=60)
+
+    step("shows an answer while it is written")
+    phone.send("tell me a story")
+    phone.see(SlowModel.STORY)
+    phone.see("Answering")
+    phone.picture("answering")
+    need(not phone.shows("tell me a story"), "it does not follow a long answer")
+
+    step("does not pull you away from what you read")
+    phone.scroll_up_to("tell me a story")
+    SlowModel.go_on.set()
+    phone.see("Ready")
+    need(phone.shows("tell me a story"), "the end of the answer pulled the chat down")
+
+    step("keeps what was written when you press Stop")
+    SlowModel.go_on.clear()
+    phone.send("another one")
+    phone.see(SlowModel.STORY)
+    phone.tap("Stop")
+    phone.see(SlowModel.STORY + "\n\n[stopped]")
+    phone.see("Ready")
+    need(sum("Once upon" in n.text for n in phone.nodes()) == 1, "the answer is on the screen twice")
 
     step("is shut out when the laptop removes it")
     laptop.call("DELETE", f"/api/devices/{laptop.call('GET', '/api/devices')[0]['id']}")

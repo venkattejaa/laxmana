@@ -15,8 +15,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +26,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -121,12 +124,14 @@ class MainActivity : ComponentActivity() {
         val busy by Hub.busy.collectAsState()
         val messages by Hub.messages.collectAsState()
         val approvals by Hub.approvals.collectAsState()
+        val draft by Hub.draft.collectAsState()
         val step = messages.lastOrNull { it.role == "step" && it.state == "running" }
         val (doing, says) = when {
             !chatting -> Doing.OFFLINE to "Not paired yet"
             !online -> Doing.OFFLINE to status
             approvals.isNotEmpty() -> Doing.WAITING to "Waiting for your answer"
             step != null -> Doing.WORKING to "Working: ${step.text}"
+            draft.isNotEmpty() -> Doing.THINKING to "Answering"
             busy -> Doing.THINKING to "Thinking"
             else -> Doing.READY to "Ready"
         }
@@ -254,20 +259,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun toEnd(list: LazyListState) {
+        val last = list.layoutInfo.totalItemsCount - 1
+        if (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index != last) list.scrollToItem(last)
+        list.scrollBy(1_000_000f) // the last message can be taller than the screen
+    }
+
     @Composable
     private fun Chat() {
         val messages by Hub.messages.collectAsState()
         val approvals by Hub.approvals.collectAsState()
+        val draft by Hub.draft.collectAsState()
         val list = rememberLazyListState()
-        var text by remember { mutableStateOf("") }
-        LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.lastIndex) }
+        var text by rememberSaveable { mutableStateOf("") }
+        // Stays at the end when something new comes, or when the keyboard or a request takes room from the chat.
+        // Never pulls someone away from what they are reading.
+        var follow by remember { mutableStateOf(true) }
+        LaunchedEffect(messages.size) { if (messages.lastOrNull()?.role == "user") follow = true }
+        LaunchedEffect(list) {
+            var moved = false
+            snapshotFlow { Triple(list.isScrollInProgress, list.layoutInfo, follow) }.collect { (moving, _, _) ->
+                if (moving) moved = true
+                else if (moved) { moved = false; follow = !list.canScrollForward }
+                else if (follow && list.canScrollForward) toEnd(list)
+            }
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (messages.isEmpty()) item { Hello() }
-                items(messages) { Bubble(it) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (messages.isEmpty()) item { Hello() }
+                    items(messages) { Bubble(it) }
+                    if (draft.isNotEmpty()) item {
+                        // A code block is shown as code before it is closed.
+                        Bubble(Message("assistant", if (draft.split("```").size % 2 == 0) "$draft\n```" else draft))
+                    }
+                }
+                approvals.firstOrNull()?.let { ApprovalCard(it, approvals.size) }
             }
-            approvals.firstOrNull()?.let { ApprovalCard(it, approvals.size) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Message Laxmana") }, maxLines = 5)
                 Button(enabled = text.isNotBlank(), onClick = {
@@ -321,7 +350,8 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Let Laxmana ${words(a.tool)}?" + if (waiting > 1) " (1 of $waiting)" else "",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.tertiary)
-                Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                // The buttons get their room first, so a long command can't push them off a small screen.
+                Column(Modifier.weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                     a.args.forEach { (name, value) ->
                         Text(name, style = MaterialTheme.typography.labelMedium)
                         val shown = if (name == "changes") changes(value, colors.primary, colors.tertiary) else buildAnnotatedString { append(value) }

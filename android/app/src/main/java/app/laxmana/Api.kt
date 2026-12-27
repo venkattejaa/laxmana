@@ -70,7 +70,7 @@ class Api(private val url: String, fingerprint: String, private val token: Strin
 
     /** Reads live events until the link drops. The laptop sends a ping every 15 seconds. */
     fun events(onOpen: (HttpsURLConnection) -> Unit, onReady: () -> Unit, onEvent: (JSONObject) -> Unit) {
-        val c = open("GET", "/api/events", 40_000)
+        val c = open("GET", "/api/events?drafts=1", 40_000)
         onOpen(c)
         try {
             check(c)

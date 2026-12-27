@@ -12,8 +12,8 @@ android {
         minSdk = 30
         // From 37, Android asks for a separate local-network permission. Add that before raising this.
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -28,6 +28,7 @@ object Hub {
     val busy = MutableStateFlow(false)
     val messages = MutableStateFlow<List<Message>>(emptyList())
     val approvals = MutableStateFlow<List<Approval>>(emptyList())
+    val draft = MutableStateFlow("") // the answer while it is being written, always the whole text so far
 
     fun api(): Api? = account.value?.let { Api(it.url, it.fingerprint, it.token) }
 
@@ -47,6 +48,7 @@ object Hub {
             chat.getJSONObject(i).let { Message(it.getString("role"), it.getString("content")) }
         }
         approvals.value = List(waiting.length()) { Approval.from(waiting.getJSONObject(it)) }
+        draft.value = ""
         busy.value = (0 until working.length()).any { working.getString(it) == SESSION }
     }
 
@@ -60,13 +62,16 @@ object Hub {
             "notice" -> note(e.getString("detail"))
             else -> if (e.optString("session_id") == SESSION) when (e.getString("type")) {
                 "message" -> {
-                    if (e.getString("role") == "user") busy.value = true
+                    val mine = e.getString("role") == "user"
+                    if (mine) busy.value = true
                     messages.update { it + Message(e.getString("role"), e.getString("content")) }
+                    if (!mine) draft.value = "" // after adding it: a list that gets shorter for a moment would jump
                 }
                 "tool" -> if (e.getString("state") == "running") {
                     messages.update { it + Message("step", words(e.getString("tool")), "running") }
                 } else endStep(e.getString("state"))
-                "idle" -> { busy.value = false; endStep("stopped") }
+                "draft" -> draft.value = e.getString("content")
+                "idle" -> { busy.value = false; draft.value = ""; endStep("stopped") }
                 "error" -> note(e.getString("detail"))
                 "chat_deleted" -> messages.value = emptyList()
             }
@@ -79,6 +84,7 @@ object Hub {
         approvals.value = emptyList()
         online.value = false
         busy.value = false
+        draft.value = ""
         status.value = "Not connected"
     }
 }
