@@ -1,0 +1,215 @@
+"""Laxmana's desktop tools on a real Linux desktop and a real Mac.
+
+They change the volume and the clipboard, open windows and type, so they run only on GitHub's computers, or with
+LAXMANA_DESKTOP=1. Each test looks at what really happened, not only at whether a program said it was fine.
+"""
+
+import asyncio
+import json
+import os
+import re
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import zlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import psutil
+import pytest
+
+from laxmana import executor, gate
+from laxmana.config import Settings
+from laxmana.store import Store
+
+LINUX, MAC = executor.OS == "Linux", executor.OS == "Darwin"
+pytestmark = pytest.mark.skipif(not os.environ.get("LAXMANA_DESKTOP") or not (LINUX or MAC),
+                                reason="uses the real desktop: set LAXMANA_DESKTOP=1 on Linux or macOS")
+linux_only = pytest.mark.skipif(not LINUX, reason="not built for macOS yet")
+TELUGU = "నమస్తే Asha"
+
+
+def ask(*argv) -> str:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=20).stdout.strip()
+
+
+def until(what, seconds=30):
+    """Waits until what() gives something, and returns it."""
+    end = time.monotonic() + seconds
+    while not (found := what()):
+        assert time.monotonic() < end, "it did not happen in time"
+        time.sleep(0.2)
+    return found
+
+
+@pytest.fixture(scope="module", autouse=True)
+def desktop_session():
+    """On Linux: a window manager, notifications and sound, on the screen and bus that the workflow started."""
+    if MAC:
+        yield
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        os.environ["XDG_RUNTIME_DIR"] = folder
+        started = [subprocess.Popen([p]) for p in ("openbox", "dunst", "pipewire")]
+        until(lambda: "id: 0" in ask("pw-cli", "info", "0"))
+        started.append(subprocess.Popen(["wireplumber"]))
+        # GitHub's computers have no loudspeaker, so sound goes to one that only pretends.
+        subprocess.run(["pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink node.name=pretend "
+                        "media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }"], check=True)
+        until(lambda: "Volume" in ask("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"))
+        yield
+        for p in started:
+            p.kill()
+            p.wait()
+
+
+@pytest.fixture
+def do(tmp_path):
+    """Calls a tool through the real gate, and says yes to its question."""
+    def publish(e):
+        if e["type"] == "approval":
+            a = e["approval"]
+            assert g.answer(a["id"], a["digest"], True, "test") == "ok"
+    store = Store(tmp_path / "test.db")
+    g = gate.Gate(Settings(data_dir=tmp_path, roots=[tmp_path], protected=[], approval_seconds=5), store, publish)
+    yield lambda tool, **args: asyncio.run(g.dispatch("s", tool, args))
+    store.close()
+
+
+def test_clipboard(do):
+    for text in (TELUGU, "-e $(whoami) 'two'\n\"lines\" 100 %"):
+        assert do("set_clipboard", text=text)["ok"]
+        assert do("get_clipboard") == {"ok": True, "text": text}
+
+
+def volume() -> tuple[int, bool]:
+    if LINUX:
+        text = ask("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")  # Volume: 0.40 [MUTED]
+        return round(float(text.split()[1]) * 100), "MUTED" in text
+    text = ask("osascript", "-e", "get volume settings")
+    return int(re.search(r"output volume:(\d+)", text)[1]), "output muted:true" in text
+
+
+def test_volume(do):
+    if MAC and "output volume:missing value" in ask("osascript", "-e", "get volume settings"):
+        pytest.skip("this Mac has no loudspeaker whose volume can be changed")
+    for change, expected in (("40", 40), ("up", 50), ("down", 40), ("100", 100), ("up", 100), ("0", 0), ("30", 30)):
+        result = do("set_volume", change=change)
+        assert result["ok"], result
+        assert abs(volume()[0] - expected) <= 2, change
+    for change in ("mute", "unmute"):
+        assert do("set_volume", change=change)["ok"]
+        assert volume()[1] == (change == "mute")
+
+
+def test_notification(do):
+    title, message = f"-e {TELUGU}", "--help\n<b>Tea</b> is ready"
+    result = do("notify", title=title, message=message)
+    assert result["ok"], result
+    if LINUX:  # a Mac doesn't say what it showed
+        ask("dunstctl", "close-all")  # moves it to the history, which can be read
+        shown = json.loads(until(lambda: ask("dunstctl", "history")))["data"][0][0]
+        assert shown["summary"]["data"] == title
+        assert "Tea" in shown["body"]["data"] and "--help" in shown["body"]["data"]
+
+
+def picture(path) -> tuple[int, int, int]:
+    """Width, height and number of different byte values of a PNG"""
+    raw, at, data = Path(path).read_bytes(), 8, b""
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+    while at < len(raw):
+        length, kind = struct.unpack(">I4s", raw[at:at + 8])
+        if kind == b"IDAT":
+            data += raw[at + 8:at + 8 + length]
+        at += length + 12
+    return (*struct.unpack(">II", raw[16:24]), len(set(zlib.decompress(data))))
+
+
+def running(name) -> list[psutil.Process]:
+    return [p for p in psutil.process_iter(["name", "status"])
+            if (p.info["name"] or "").lower() == name.lower() and p.info["status"] != psutil.STATUS_ZOMBIE]
+
+
+def test_open_and_close_an_app_and_take_a_picture(do):
+    app = "Mousepad" if LINUX else "TextEdit"
+    assert not running(app)
+    result = do("open_app", name=app)
+    assert result == {"ok": True, "app": app}
+    until(lambda: running(app))
+    time.sleep(3)  # until its window is drawn
+
+    result = do("screenshot")
+    assert result["ok"], result
+    width, height, colours = picture(result["saved_to"])
+    print("picture:", width, height, colours)
+    assert width >= 640 and height >= 480 and colours > 20
+
+    assert do("close_app", process=app) == {"ok": True, "closed": 1}
+    until(lambda: not running(app))
+    assert not do("close_app", process=app)["ok"]
+
+
+def test_open_a_web_page(do):
+    asked = []
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"hello")
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    result = do("open_url", url=f"http://127.0.0.1:{server.server_port}/laxmana?a=1&b=$(whoami)")
+    assert result["ok"], result
+    page = until(lambda: [p for p in asked if p.startswith("/laxmana")], 60)[0]
+    assert page in ("/laxmana?a=1&b=$(whoami)", "/laxmana?a=1&b=%24%28whoami%29", "/laxmana?a=1&b=$%28whoami%29")
+    server.shutdown()
+
+
+@pytest.fixture
+def notes(tmp_path):
+    """An open text editor and an open terminal"""
+    file = tmp_path / "laxmana-note.txt"
+    file.write_text("")
+    started = [subprocess.Popen(["mousepad", str(file)]), subprocess.Popen(["xterm", "-T", "secret terminal"])]
+    for title in ("laxmana-note", "secret terminal"):
+        until(lambda: ask("xdotool", "search", "--onlyvisible", "--name", title))
+    time.sleep(1)
+    yield file
+    for p in started:
+        p.kill()
+        p.wait()
+
+
+@linux_only
+def test_typing_goes_only_to_the_chosen_window(do, notes):
+    windows = do("list_windows")["windows"]
+    assert [w for w in windows if "laxmana-note" in w and w.endswith("(mousepad)")], windows
+    assert not [w for w in windows if "secret" in w]
+    assert "off limits" in do("type_text", window="secret terminal", text="whoami")["error"]
+
+    ask("xdotool", "search", "--name", "secret terminal", "windowactivate", "--sync")
+    text = "Hello, Asha! 100% sure: $(whoami) <b>\"yes\"</b>\n-- two --\n" + TELUGU
+    result = do("type_text", window="laxmana-note", text=text)
+    assert result == {"ok": True, "typed": len(text)}
+    result = do("press_key", window="laxmana-note", keys="ctrl+s")
+    assert result["ok"], result
+    until(notes.read_text)
+    assert notes.read_text(encoding="utf-8").rstrip("\n") == text
+
+
+@linux_only
+def test_typing_stops_when_another_window_comes_to_the_front(do, notes):
+    def switch():
+        time.sleep(3)
+        ask("xdotool", "search", "--name", "secret terminal", "windowactivate", "--sync")
+    threading.Thread(target=switch).start()
+    result = do("type_text", window="laxmana-note", text="0123456789" * 250)
+    assert not result["ok"] and "because the window changed" in result["error"], result
