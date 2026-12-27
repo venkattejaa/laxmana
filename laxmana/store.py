@@ -143,5 +143,10 @@ class Store:
         return self._read("SELECT tool, args, outcome FROM audit WHERE session_id=? AND at>=? AND outcome!='started' "
                           "ORDER BY id DESC LIMIT ?", (session_id, since, limit))[::-1]
 
+    def used_other_than(self, session_id: str, tools: set[str]) -> bool:
+        """True if any other tool ever ran in this chat. Survives restarts, and deleting the chat's messages."""
+        rows = self._read("SELECT DISTINCT tool FROM audit WHERE session_id=? AND outcome='started'", (session_id,))
+        return any(r["tool"] not in tools for r in rows)
+
     def audit_rows(self, limit: int = 100) -> list[dict]:
         return self._read("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))

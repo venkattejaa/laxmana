@@ -17,6 +17,11 @@ from .paths import Blocked, redact, resolve
 MAX_RESULT = 12_000  # one piece of text
 MAX_TOTAL = 24_000  # one whole result
 NEW_MESSAGE = "not done: the user sent a new message instead"
+# These never show the model text from a file, page, window or program. Any other tool might, your own included.
+NO_OUTSIDE_TEXT = {"remember", "recall", "system_info", "notify", "set_timer", "set_reminder", "set_volume", "media_control",
+                   "set_clipboard", "lock_screen", "screenshot"}
+MEMORY_NOTE = ("This chat has read files, pages, windows or programs, so the idea to save this may have come from there. "
+               "Allow it only if it is true and you want it kept.")
 REFUSED = (SAID_NO, NO_ANSWER) = "the user said no", "nobody approved in time"
 SYSTEM_NAME, SHELL = executor.system_name(), executor.shell_name()  # for the model's instructions
 
@@ -99,7 +104,7 @@ TOOLS: dict[str, Tool] = {
     "search_files": Tool("Find files by name.", {"query": 200, "path": 500}, readers.search_files,
                          approve=False, optional=("path",)),
     "system_info": Tool("CPU, memory, disk and battery.", {}, readers.system_info, approve=False),
-    "remember": Tool("Save one fact about the user.", {"fact": 500}, readers.remember, approve=False),
+    "remember": Tool("Save one fact about the user, in their words. May need the user's approval.", {"fact": 500}, readers.remember, approve=False),
     "recall": Tool("Search saved facts.", {"query": 200}, readers.recall, approve=False),
 }
 
@@ -302,15 +307,18 @@ class Gate:
         if tool.template:
             # Part of what is shown, hashed and run, so editing tools.json meanwhile changes nothing.
             args = {**args, "will run": json.dumps(custom.fill(list(tool.template), args), ensure_ascii=False)}
-        if tool.note:
-            args = {**args, "please note": tool.note}
+        approve, note = tool.approve, tool.note
+        if name == "remember" and self.store.used_other_than(session_id, NO_OUTSIDE_TEXT):
+            approve, note = True, MEMORY_NOTE  # saved facts come back in later chats, so a planted one would last
+        if note:
+            args = {**args, "please note": note}
         args_json = json.dumps(args, sort_keys=True, ensure_ascii=True)  # frozen here
         log_args = self._for_log(args)
         who = "auto"
         try:
             if name in ("write_file", "edit_file", "restore_file", "delete_file"):
                 resolve(args["path"], self.settings, write=True)  # refuse before bothering the user
-            if tool.approve:
+            if approve:
                 refused = NEW_MESSAGE
                 if self._interrupts.get(session_id, 0) == before:
                     refused, who = await self._ask(session_id, name, args_json)
@@ -347,7 +355,7 @@ class Gate:
             due = time.time() + int(args["seconds"]) if name == "set_timer" else desktop.reminder_time(args["at"])
             self.store.add_reminder(due, args["message"])
             self._new_reminder.set()
-        if name == "remember" and result.get("new"):  # saved without asking, so always say so
+        if name == "remember" and result.get("new"):  # often saved without asking, so always say so
             self.publish({"type": "notice", "detail": f"Saved to memory: {self._hide(args['fact'])}"})
         self.store.audit(session_id, name, log_args, "ok" if result.get("ok") else "failed", who)
         self.publish({"type": "tool", "session_id": session_id, "tool": name,

@@ -2,6 +2,9 @@
 
 ## 27 December 2026
 
+- **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat
+  has read anything from outside, saving a fact asks you first and shows the exact words.
+- GitHub now builds the phone app after each change to it.
 - **Phone app 0.2:** the laptop page's new look and live ring, plain-word approval cards with coloured changes and a countdown,
   a reminders list, and a question before unpairing. The file is 12 MB instead of 32. Not yet run on a phone.
 
