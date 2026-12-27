@@ -16,6 +16,7 @@ import time
 import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 import psutil
 import pytest
@@ -182,10 +183,20 @@ def test_open_a_web_page(do):
 
     server = HTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    result = do("open_url", url=f"http://127.0.0.1:{server.server_port}/laxmana?a=1&b=$(whoami)")
+    url = f"http://127.0.0.1:{server.server_port}/laxmana?a=1&b=$(whoami)"
+    result = do("open_url", url=url)
     assert result["ok"], result
-    page = until(lambda: [p for p in asked if p.startswith("/laxmana")], 60)[0]
-    assert page in ("/laxmana?a=1&b=$(whoami)", "/laxmana?a=1&b=%24%28whoami%29", "/laxmana?a=1&b=$%28whoami%29")
+
+    def browsers():
+        """Those started with this address. A new Chrome on Linux shows its terms before it loads the page."""
+        return [p for p in psutil.process_iter(["name", "cmdline"]) if LINUX and url in (p.info["cmdline"] or [])
+                and p.info["name"] != "xdg-open"]
+    until(lambda: browsers() or [p for p in asked if p.startswith("/laxmana")], 60)
+    for page in asked:
+        if page.startswith("/laxmana"):
+            assert unquote(page) == "/laxmana?a=1&b=$(whoami)"
+    for p in browsers():
+        p.kill()
     server.shutdown()
 
 
@@ -194,7 +205,8 @@ def notes(tmp_path):
     """An open text editor and an open terminal"""
     file = tmp_path / "laxmana-note.txt"
     file.write_text("")
-    started = [subprocess.Popen(["mousepad", str(file)]), subprocess.Popen(["xterm", "-T", "secret terminal"])]
+    # cat instead of a shell, because a shell gives the window its own title
+    started = [subprocess.Popen(["mousepad", str(file)]), subprocess.Popen(["xterm", "-T", "secret terminal", "-e", "cat"])]
     for title in ("laxmana-note", "secret terminal"):
         until(lambda: ask("xdotool", "search", "--onlyvisible", "--name", title))
     time.sleep(1)
