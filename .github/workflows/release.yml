@@ -1,12 +1,13 @@
-# Pushing a tag such as v0.1.0 makes a GitHub release with that version's notes from CHANGELOG.md.
+# Pushing a tag such as v0.1.0 builds everything and prepares a GitHub release with that version's notes from CHANGELOG.md.
+# It stays a draft until a person has added the signed phone app (packaging/sign_android.py) and looked at it.
 name: release
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -14,16 +15,37 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: The tag matches the version
-        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+      - name: The tag matches the version, and there are notes for it
+        run: |
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+          grep -q "^## ${GITHUB_REF_NAME#v} (" CHANGELOG.md
       - run: pip install uv
       - run: uv run --frozen pytest -q
-      - name: Publish the release
+  package:
+    uses: ./.github/workflows/package.yml
+  android:
+    uses: ./.github/workflows/android.yml
+  draft:
+    needs: [check, package, android]
+    # GitHub often has no Mac free. Then the draft comes without that file, and "Re-run failed jobs" makes it later.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: laxmana-*
+          path: files
+      - name: Prepare the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          ls files/laxmana-windows/*.exe
           awk -v title="## $version " 'index($0, title) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
-          test -s notes.md
-          printf '\n**New here?** Follow the [README](https://github.com/%s#readme). **Updating?** Stop Laxmana, run `git pull` and start it again.\n' "$GITHUB_REPOSITORY" >> notes.md
-          gh release create "$GITHUB_REF_NAME" --title "Laxmana $version" --notes-file notes.md
+          printf '\n**New here?** The [README](https://github.com/%s#get-laxmana) says which file you need and what to expect the first time. **Updating?** Quit Laxmana and install the new version over the old one. From the source: stop it, run `git pull` and start it again.\n' "$GITHUB_REPOSITORY" >> notes.md
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Laxmana $version" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" --clobber $(find files/laxmana-windows files/laxmana-mac -type f 2> /dev/null)

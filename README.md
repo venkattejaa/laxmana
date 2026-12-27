@@ -37,47 +37,46 @@ You ask for something, for example "put my trip notes into one file".
    or windows, a card shows exactly what will happen. You press **Allow once** or **Deny**.
 4. **It does that one thing**, writes it in the audit log, and tells you how it went. A no is final until you ask again.
 
-Everything runs on your computer: a small Python server, a page in your browser, and a database in the `data` folder.
+Everything runs on your computer: a small Python server, a page in your browser, and a database in its data folder.
 Only your computer can open the page. What leaves the computer depends on the model you choose: **test mode** and a
 **local model** send nothing, and a **cloud service** gets your messages and whatever the tools read for them.
 
-## Start it on a Mac
+## Get Laxmana
 
-Laxmana is new on the Mac, so expect rough edges and please report them. It needs no admin password.
+**[Download the newest version](https://github.com/venkattejaa/laxmana/releases/latest)**
 
-1. Open **Terminal** and install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself:
+| For | File | The first time |
+|---|---|---|
+| Windows 10 or 11 | `…-Windows-Setup.exe` | Run it. It needs no administrator. If Windows says "Windows protected your PC", choose **More info > Run anyway**. |
+| Mac with Apple silicon (M1 or newer), macOS 12 or newer | `…-Mac-AppleSilicon.dmg` | Open it and drag Laxmana to **Applications**. macOS stops the first start: go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. |
+| Android 11 or newer | `…-Android.apk` | Open it on the phone and allow your browser to install apps. Then see [Phone access](#phone-access). |
+| Linux, a Mac with an Intel chip, or to change the code | | [Start it from the source](#start-it-from-the-source) |
 
-   ```sh
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
+Windows and macOS warn because the files are not signed with a paid certificate yet. Download them only from this page. GitHub shows
+the SHA-256 of every file next to it, so you can check that yours is the same. The files are built and tried on GitHub's own
+computers from the code you see here: [package.yml](.github/workflows/package.yml).
 
-2. Close Terminal and open it again. Then get Laxmana and start it:
+Laxmana then runs in the background, with an icon next to the clock on Windows and in the menu bar on a Mac. The icon opens the page and
+quits Laxmana. On Windows it can also start Laxmana when you sign in. To update, quit it and install the newer version over it.
 
-   ```sh
-   git clone https://github.com/venkattejaa/laxmana.git
-   cd laxmana
-   uv run python -m laxmana serve --open
-   ```
+Your chats and settings are in `%LOCALAPPDATA%\Laxmana` on Windows and `~/Library/Application Support/Laxmana` on a Mac. This page calls
+it the `data` folder. Updating or removing Laxmana leaves it alone, so delete it yourself if you want everything gone.
 
-   If your Mac offers to install the "command line developer tools" for `git`, accept, wait, and run it again. Or use
-   **Code > Download ZIP** on this page and `cd` into the unpacked folder.
-3. Your browser opens the page. If it doesn't, open the whole link that is printed, including the part after `#`. That
-   part is your key to the page and is new every time Laxmana starts, so don't share it.
-4. It starts in **test mode**, with no AI. Type these to see how it behaves:
+## First steps
 
-   | Type this | What should happen |
-   |---|---|
-   | `hello` | It repeats your message. |
-   | `run: echo hello` | A card asks first. After **Allow once** you see `hello`. |
-   | `run: sleep 30` | Allow it, then press Esc twice. It stops. |
-   | `read: notes.txt` | It shows that file from Documents without asking, or says there is none. |
+It starts in **test mode**, with no AI. Type these to see how it behaves:
 
-5. For a real assistant, [connect a model](#connect-a-model). Test mode only understands `run:` and `read:`.
+| Type this | What should happen |
+|---|---|
+| `hello` | It repeats your message. |
+| `run: echo hello` | A card asks first. After **Allow once** you see `hello`. |
+| `run: ping -n 30 localhost` on Windows, `run: sleep 30` elsewhere | Allow it, then press Esc twice. It stops. |
+| `read: notes.txt` | It shows that file from Documents without asking, or says there is none. |
 
-To stop Laxmana, press Ctrl+C in Terminal. To remove it, delete the folder.
+For a real assistant, [connect a model](#connect-a-model). Test mode only understands `run:` and `read:`.
 
-**Your Mac will ask for permissions too.** Expect questions about the Documents folder, Screen Recording (only for
-screenshots) and notifications, all in Terminal's name. You can say no; only that feature stops working.
+**A Mac asks for permissions too.** Expect questions about the Documents folder, Screen Recording (only for screenshots) and
+notifications, in the name of Laxmana, or of Terminal if you started it there. You can say no; only that feature stops working.
 
 | On a Mac | |
 |---|---|
@@ -85,20 +84,22 @@ screenshots) and notifications, all in Terminal's name. You can say no; only tha
 | Should work, please test | Notifications and reminders, admin commands, locking the screen, and everything above in everyday use |
 | Not built yet | Typing or clicking inside other apps, and media keys |
 
-Something broke? [Open an issue](https://github.com/venkattejaa/laxmana/issues) with your macOS version, what you typed and
-the message you saw. Leave out the link from step 3 and any keys. Running `uv run pytest -q` and adding its last lines helps a lot.
+Something broke? [Open an issue](https://github.com/venkattejaa/laxmana/issues) with your system's version, what you typed and the message
+you saw. `laxmana.log` in the data folder may say more. Leave out the link to your page and any keys.
 
-## Start it on Windows or Linux
+## Start it from the source
 
-1. Install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself, and [Git](https://git-scm.com/downloads)
-   if you don't have it. On Windows, in PowerShell:
+This works on Windows, Linux and every Mac, and needs no admin password.
+
+1. Install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself, and [Git](https://git-scm.com/downloads) if you
+   don't have it. On Windows, in PowerShell:
 
    ```powershell
    winget install --id astral-sh.uv -e
    winget install --id Git.Git -e
    ```
 
-   On Linux, install Git with your package manager, and uv with:
+   On a Mac or Linux, in a terminal:
 
    ```sh
    curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -112,9 +113,14 @@ the message you saw. Leave out the link from step 3 and any keys. Running `uv ru
    uv run python -m laxmana serve --open
    ```
 
-3. Go on with steps 3 to 5 above. The first start downloads Python packages. After that, test mode needs no internet.
+   If your Mac offers to install the "command line developer tools" for `git`, accept, wait, and run it again. Or use
+   **Code > Download ZIP** on this page and `cd` into the unpacked folder.
+3. Your browser opens the page. If it doesn't, open the whole link that is printed, including the part after `#`. That
+   part is your key to the page and is new every time Laxmana starts, so don't share it.
 
-**To update later,** stop Laxmana, run `git pull` in its folder and start it again. Your chats and settings stay.
+The first start downloads Python packages. After that, test mode needs no internet. To stop Laxmana, press Ctrl+C in the terminal. To
+update, stop it, run `git pull` in its folder and start it again. Chats and settings are in the folder `data` there. To check your
+setup, run `uv run pytest -q`.
 
 ## Connect a model
 
@@ -205,19 +211,16 @@ when the laptop's address has changed and the network can find the laptop by its
 
 Without a screen, `uv run python -m laxmana serve --lan` does the same, and `--lan 192.168.1.20` picks the address.
 
-## Build the Android app
+## Build the apps
 
-You need JDK 17, Gradle 9.6.0 and the Android SDK. `android/build.ps1` shows where it expects them. On Windows:
+GitHub builds everything after each change. For the version of the last change, sign in to GitHub, open the newest green run of
+[package](https://github.com/venkattejaa/laxmana/actions/workflows/package.yml) (Windows and Mac) or
+[android](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml) and download it from there. The phone app from there is
+signed with a throwaway key, so Android asks you to remove another version first.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File android\build.ps1
-```
-
-The app is `android/app/build/outputs/apk/debug/app-debug.apk`. It is a test build, for your own phone only.
-
-**Without building it:** GitHub keeps a test build of the newest version. Sign in to GitHub, open the newest green run on the
-[android page](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml) and download `laxmana-android-test-build`.
-Each of these builds is signed with a different throwaway key, so remove the old app before you install a newer one.
+On your own computer, `uv run --no-project --python 3.12 python packaging/build.py` makes the Windows installer (with
+[Inno Setup](https://jrsoftware.org/isinfo.php)) or the Mac app (with Xcode's command line tools). For the phone app you need JDK 17,
+Gradle 9.6.0 and the Android SDK. `android/build.ps1` builds it on Windows and shows where it expects them.
 
 ## Add your own tools
 

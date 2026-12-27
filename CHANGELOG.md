@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **An installer for Windows and an app for the Mac.** No terminal, no Git and no Python needed. Laxmana runs in the background, with an icon next to the clock or in the menu bar to open the page and to quit. GitHub's computers install, use, update and remove both after each change to them. The Mac app is for Apple silicon.
+- **The phone app comes as a release version** with a lasting signature, so later versions install over it.
+- **Laxmana has its own logo**, as the icon on Windows, the Mac and Android.
 - **Many keys, many services, no waiting at a limit.** Save as many keys as you like for NVIDIA, Groq, Google Gemini, OpenRouter, Mistral, Cerebras, Sarvam, DeepSeek, OpenAI or a service of your own. When a key reaches its limit, the next one answers at once, and after the keys come your backup models. A chat only goes to models in your list, so a local one never turns into a cloud one by itself.
 - When a service says how long its limit lasts, Laxmana tells you, instead of trying again for nothing.
 - **Pictures and videos.** Add, paste or drop them into a chat, for any model that can see, such as NVIDIA's Nemotron 3.5 Super VL or a vision model in Ollama. The page makes them small first. Of a video, the model gets up to 12 pictures with their times, without the sound, because most models can't take a whole video. If the model in use can't look at pictures, a backup that can takes over, or Laxmana says so. Pictures are kept with the chat and deleted with it.

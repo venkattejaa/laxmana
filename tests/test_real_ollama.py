@@ -109,18 +109,24 @@ def test_answers_appear_while_they_are_written_and_a_no_counts(ollama, desk):
     assert file.read_text().strip() == "hi"
 
 
-def test_the_model_sees_a_picture(ollama, desk):
+def test_a_picture_reaches_the_model(ollama, desk, monkeypatch):
+    """Ollama leaves a picture out without a word if it comes in a form it doesn't know. Its token count tells. Whether the answer
+    is right says more about this very small model, so the answers are only printed."""
     ollama(8192)
     desk.choose()
-    colours = {"red": (220, 20, 20), "green": (20, 160, 40), "blue": (20, 40, 220)}
-    shown = pictures.Picture("Picture", 100, lambda: {"mime": "image/png", "data": png(320, 240, colours["red"])})
-    for question in ({"content": "What colour is this picture?"}, {"content": "What colour is this picture?", "pictures": [shown]}):
-        r = httpx.post(ROOT + "/v1/chat/completions", timeout=600, json={
-            "model": MODEL, "messages": [pictures.parts({"role": "user", **question})], "reasoning_effort": "none", "max_tokens": 60}).json()
-        print("without Laxmana:", r["usage"]["prompt_tokens"], "tokens,", r["choices"][0]["message"]["content"])  # tells whose fault it is
-    right = [name for name, colour in colours.items() if name in desk.say(
-        "What colour is this picture? Answer with one word.", picture=png(320, 240, colour), chat=name).lower()]
-    assert len(right) >= 2, right  # without the picture it could only guess, and a guess is the same each time
+    sent, fit = [], context.fit
+    monkeypatch.setattr(context, "fit", lambda *a: sent.append(fit(*a)) or sent[-1])
+    for name, colour in {"red": (220, 20, 20), "green": (20, 160, 40), "blue": (20, 40, 220)}.items():
+        print(name, "->", desk.say("What colour is this picture? Answer with one word.", picture=png(320, 240, colour), chat=name))
+
+    def tokens(messages) -> int:
+        body = {"model": MODEL, "messages": [pictures.parts(m) for m in messages], "max_tokens": 1}
+        return httpx.post(ROOT + "/v1/chat/completions", json=body, timeout=600).raise_for_status().json()["usage"]["prompt_tokens"]
+    shown = context.tidy(sent[0])
+    assert shown[-1]["pictures"]
+    with_it, without_it = tokens(shown), tokens([*shown[:-1], {k: v for k, v in shown[-1].items() if k != "pictures"}])
+    print("tokens:", with_it, without_it)
+    assert with_it - without_it > 50
 
 
 def test_nothing_is_lost_when_a_long_chat_is_full_of_numbers(ollama, desk, monkeypatch):
