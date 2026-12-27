@@ -13,12 +13,24 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).parent.parent
 SVG = "{http://www.w3.org/2000/svg}"
+FRONT = "#979daf"
+LOOPS = [0, 1, 1, 3, 0, 2, 2, 3, 3, 2, 2, 3, 1, 0, 1, 3, 0, 2]  # each shape's loop, clockwise from the top left
 
 
 def shapes() -> list[tuple[str, str]]:
     """The knot as (colour, path), without the TM, which nobody could read in an icon."""
     knot = next(g for g in ET.parse(ROOT / "docs" / "logo.svg").iter(SVG + "g") if g.get("id") == "knot")
     return [(p.get("fill"), p.get("d")) for p in knot]
+
+
+def for_the_phone() -> str:
+    """The shapes as Kotlin, because the phone app moves each loop of the knot by itself."""
+    lines = []
+    for (colour, d), loop in zip(shapes(), LOOPS, strict=True):
+        short = re.sub(r"\s+", " ", re.sub(r"\d+\.\d+", lambda m: f"{float(m[0]):.1f}".removesuffix(".0"), d))
+        lines.append(f'    Triple({loop}, {str(colour == FRONT).lower()}, "{short}"),')
+    return ("// Made by packaging/icons.py from docs/logo.svg\npackage app.laxmana\n\n"
+            "/** Which of the four loops, whether it is the front of the ribbon, and the shape. */\ninternal val KNOT = listOf(\n" + "\n".join(lines) + "\n)\n")
 
 
 def tile(size: int, space: float, round_corners: bool = True) -> str:
@@ -93,6 +105,7 @@ def main():
     </group>
 </vector>
 ''', encoding="utf-8", newline="\n")
+    (ROOT / "android/app/src/main/java/app/laxmana/Knot.kt").write_text(for_the_phone(), encoding="utf-8", newline="\n")
     for f in sorted(out.iterdir()):
         print(f.name, f.stat().st_size)
 

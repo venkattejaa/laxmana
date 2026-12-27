@@ -42,5 +42,23 @@ def test_every_theme_can_be_read(name):
     assert apart >= 120, "a question must not look like an ordinary button"
 
 
+def test_the_phone_has_the_same_colours():
+    order = "bg fg soft line quiet accent on-accent warn bad side side-fg side-line light amber one two mark-one mark-two three four".split()
+    kotlin = (ROOT / "android/app/src/main/java/app/laxmana/Look.kt").read_text(encoding="utf-8")
+    phone = {name: (title, dark, colours.split()) for name, title, dark, colours in re.findall(r'Theme\("(\w+)", "([^"]+)", (\w+), "([0-9a-f ]+)"\)', kotlin)}
+    titles = dict(re.findall(r'(\w+): "([^"]+)"', (WEB / "theme.js").read_text(encoding="utf-8")))
+    schemes = dict(re.findall(r"\[data-theme=(\w+)\] \{\n  color-scheme: (\w+);", CSS))
+    assert phone == {name: (titles[name], str(schemes[name] == "dark").lower(), [t[o][1:] for o in order if o in t]) for name, t in THEMES.items()}
+
+
+def test_the_logo_is_the_same_everywhere():
+    """The page and the phone move its four loops, so they have the shapes in their own order. Every number is still the logo's."""
+    rounded = lambda shapes: sorted(re.sub(r"\s+", " ", re.sub(r"\d+(\.\d+)?", lambda m: f"{float(m[0]):.1f}", d)).strip() for d in shapes)  # noqa: E731
+    logo = rounded(re.findall(r'<path fill="#(?:979daf|ede9dd)" d="([^"]+)"', (ROOT / "docs/logo.svg").read_text(encoding="utf-8")))
+    page = (WEB / "index.html").read_text(encoding="utf-8")
+    assert len(logo) == 18 and rounded(re.findall(r'<path class="[ab]" d="([^"]+)"', page)) == logo
+    assert rounded(re.findall(r'Triple\(\d, \w+, "([^"]+)"\)', (ROOT / "android/app/src/main/java/app/laxmana/Knot.kt").read_text(encoding="utf-8"))) == logo
+
+
 def test_one_version_everywhere():
     assert f'version = "{laxmana.__version__}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8").splitlines()

@@ -511,6 +511,22 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.picture("voice")
     phone.tap("Close")
 
+    step("changes its theme, and keeps it")
+    phone.tap("Menu")
+    phone.tap("Themes")
+    phone.picture("themes")
+    phone.tap("Holi")
+    phone.tap("Close")
+    phone.shell(f"am force-stop {APP}")
+    phone.open()
+    phone.see("Ready")
+    phone.picture("holi")
+    phone.tap("Menu")
+    phone.tap("About")
+    phone.see("Instagram: @laxmanaai")
+    phone.picture("about")
+    phone.tap("Close")
+
     step("sends a picture")
     phone.shell("mkdir -p /sdcard/Pictures; screencap -p /sdcard/Pictures/view.png; "
                 "content call --uri content://media --method scan_file --arg /storage/emulated/0/Pictures/view.png")

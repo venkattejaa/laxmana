@@ -20,15 +20,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -40,8 +44,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,10 +86,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)) // the header is always dark
         if (Hub.account.value == null) Hub.account.value = AccountStore(this).load()
         Voice.start(this)
+        Themes.start(this)
         if (savedInstanceState == null) { Hub.link.value = PairLink.parse(intent?.data); shared(intent) }
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             Look {
+                val dark = LocalTheme.current.dark
+                LaunchedEffect(dark) { // the buttons of Android at the bottom fit the theme, not the system
+                    val clear = android.graphics.Color.TRANSPARENT
+                    enableEdgeToEdge(SystemBarStyle.dark(clear), if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear))
+                }
                 Surface(Modifier.fillMaxSize()) {
                     val account by Hub.account.collectAsState()
                     val link by Hub.link.collectAsState()
@@ -207,24 +219,29 @@ class MainActivity : ComponentActivity() {
         var menu by remember { mutableStateOf(false) }
         var reminders by remember { mutableStateOf(false) }
         var unpairing by remember { mutableStateOf(false) }
-        val plain = ButtonDefaults.textButtonColors(contentColor = SideText)
-        Row(Modifier.fillMaxWidth().background(Side)
+        var themes by remember { mutableStateOf(false) }
+        var about by remember { mutableStateOf(false) }
+        val t = LocalTheme.current
+        val plain = ButtonDefaults.textButtonColors(contentColor = t.sideText)
+        Row(Modifier.fillMaxWidth().background(t.side)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Ring(doing, Modifier.size(52.dp), loud)
+            Ring(doing, Modifier.size(56.dp), loud)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text("Laxmana", color = SideText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(says, color = when (doing) { Doing.WAITING -> Amber; Doing.OFFLINE -> Grey; else -> Light },
+                Text("Laxmana", color = t.sideText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(says, color = when (doing) { Doing.WAITING -> t.amber; Doing.OFFLINE -> t.sideQuiet; else -> t.light },
                     style = MaterialTheme.typography.bodyMedium)
             }
             if (chatting) {
-                TextButton(onClick = { Voice.hush(); send("POST", "/api/sessions/${Hub.SESSION}/stop") }, colors = plain) { Text("Stop") }
+                if (doing != Doing.READY && doing != Doing.OFFLINE) TextButton(onClick = { Voice.hush(); send("POST", "/api/sessions/${Hub.SESSION}/stop") }, colors = plain) { Text("Stop") }
                 Box {
                     TextButton(onClick = { menu = true }, colors = plain) { Text("Menu") }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text("Read answers aloud: " + if (reading) "on" else "off") }, { menu = false; Voice.read(!reading) })
                         DropdownMenuItem({ Text("Voice") }, { menu = false; voicePanel.value = true })
                         DropdownMenuItem({ Text("Reminders") }, { menu = false; reminders = true })
+                        DropdownMenuItem({ Text("Themes") }, { menu = false; themes = true })
+                        DropdownMenuItem({ Text("About") }, { menu = false; about = true })
                         DropdownMenuItem({ Text("Unpair this phone") }, { menu = false; unpairing = true })
                     }
                 }
@@ -232,12 +249,65 @@ class MainActivity : ComponentActivity() {
         }
         if (reminders) Reminders { reminders = false }
         if (voicePanel.value) VoicePanel { voicePanel.value = false }
+        if (themes) ThemePanel { themes = false }
+        if (about) About { about = false }
         if (unpairing) AlertDialog(
             onDismissRequest = { unpairing = false },
             title = { Text("Unpair this phone?") },
             text = { Text("To use it again you will need to scan a new code on the laptop.") },
             dismissButton = { TextButton(onClick = { unpairing = false }) { Text("Keep it") } },
             confirmButton = { TextButton(onClick = { unpairing = false; unpair() }) { Text("Unpair") } })
+    }
+
+    /** Every tile is drawn in the colours of its theme. */
+    @Composable
+    private fun ThemePanel(close: () -> Unit) {
+        val chosen by Themes.chosen.collectAsState()
+        val system = Themes.now("", isSystemInDarkTheme())
+        AlertDialog(onDismissRequest = close, title = { Text("Themes") },
+            confirmButton = { TextButton(onClick = close) { Text("Close") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                    for (two in (listOf<Theme?>(null) + THEMES).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (t in two) ThemeTile(t ?: system, t?.title ?: "Like the system", chosen == (t?.name ?: ""), Modifier.weight(1f)) {
+                            Themes.choose(t?.name ?: "")
+                        }
+                        if (two.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            })
+    }
+
+    @Composable
+    private fun ThemeTile(t: Theme, title: String, on: Boolean, modifier: Modifier, choose: () -> Unit) =
+        Surface(selected = on, onClick = choose, modifier = modifier, shape = RoundedCornerShape(12.dp), color = t.bg, contentColor = t.fg,
+            border = BorderStroke(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
+            Column {
+                Row(Modifier.fillMaxWidth().background(t.side).padding(10.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Knot(Modifier.size(30.dp), t.onSide)
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.size(26.dp, 12.dp).background(t.accent, CircleShape))
+                }
+                Text(title, Modifier.padding(10.dp, 8.dp), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
+    @Composable
+    private fun About(close: () -> Unit) {
+        val web = LocalUriHandler.current
+        val version = remember { packageManager.getPackageInfo(packageName, 0).versionName }
+        AlertDialog(onDismissRequest = close, title = { Text("Laxmana $version") },
+            confirmButton = { TextButton(onClick = close) { Text("Close") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.background(Color.Black, RoundedCornerShape(20.dp)).padding(14.dp)) { Knot(Modifier.size(76.dp), THEMES[0].onSide) }
+                    Text("Named after Lakshmana, who drew a line that nobody may cross. Here the line is yours: Laxmana does not change your files or use your apps until you say yes.")
+                    Text("Free and open source, under the MIT licence.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for ((name, address) in listOf("Instagram: @laxmanaai" to "https://www.instagram.com/laxmanaai/",
+                        "GitHub" to "https://github.com/venkattejaa/laxmana", "Report a problem" to "https://github.com/venkattejaa/laxmana/issues"))
+                        OutlinedButton(onClick = { runCatching { web.openUri(address) }.onFailure { close(); Hub.note("This phone has no app for web pages.") } }) { Text(name) }
+                }
+            })
     }
 
     @Composable
@@ -325,7 +395,8 @@ class MainActivity : ComponentActivity() {
     private fun PairHelp() {
         var text by remember { mutableStateOf("") }
         var bad by remember { mutableStateOf(false) }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Knot(Modifier.padding(top = 12.dp).size(96.dp))
             Text("Pair with your laptop", style = MaterialTheme.typography.headlineSmall)
             Text("On the laptop, open Laxmana and choose Pair phone. Then scan the QR code with this phone's camera, or paste the link here.")
             OutlinedTextField(text, { text = it; bad = false }, Modifier.fillMaxWidth(), label = { Text("Pairing link") },
@@ -432,10 +503,10 @@ class MainActivity : ComponentActivity() {
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             for (a in tray) Box {
                 Image(a.small.asImageBitmap(), a.name, Modifier.size(64.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
-                if (a.ids.size > 1) Text("${a.ids.size} pictures", Modifier.align(Alignment.BottomCenter).background(Side.copy(alpha = .8f)).padding(horizontal = 4.dp),
-                    color = SideText, style = MaterialTheme.typography.labelSmall)
+                if (a.ids.size > 1) Text("${a.ids.size} pictures", Modifier.align(Alignment.BottomCenter).background(LocalTheme.current.side.copy(alpha = .8f)).padding(horizontal = 4.dp),
+                    color = LocalTheme.current.sideText, style = MaterialTheme.typography.labelSmall)
                 Surface(onClick = { Pictures.tray.value -= a }, modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
-                    shape = MaterialTheme.shapes.medium, color = Side, contentColor = SideText) {
+                    shape = MaterialTheme.shapes.medium, color = LocalTheme.current.side, contentColor = LocalTheme.current.sideText) {
                     Icon(painterResource(R.drawable.ic_add), "Remove ${a.name}", Modifier.padding(4.dp).rotate(45f))
                 }
             }
@@ -492,10 +563,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Hello() = Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    private fun Hello() = Column(Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Knot(Modifier.padding(bottom = 8.dp).size(96.dp))
         Text("What should I do?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("I work on your laptop. I can read your documents on my own, and I ask you here before I change files, use apps or visit web pages.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (idea in listOf("How is the laptop doing?", "Find my newest notes", "Remind me tomorrow at 9:00 to "))
+            OutlinedButton(onClick = { Hub.toBox.value = idea }, shape = RoundedCornerShape(12.dp)) { Text(if (idea.endsWith(" ")) idea.trimEnd() + "…" else idea) }
     }
 
     @Composable
@@ -503,10 +577,13 @@ class MainActivity : ComponentActivity() {
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
         when (m.role) {
             "note" -> Text(m.text, style = MaterialTheme.typography.bodySmall, color = quiet)
-            "step" -> Text(when (m.state) { "running" -> "○  "; "done" -> "●  "; else -> "×  " } + m.text +
-                if (m.state == "failed" || m.state == "stopped") " (${m.state})" else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (m.state == "failed") MaterialTheme.colorScheme.error else quiet)
+            "step" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val bad = m.state == "failed"
+                val color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                val dot = Modifier.padding(start = 4.dp).size(10.dp)
+                Box(if (m.state == "done") dot.background(color, CircleShape) else dot.border(2.dp, color, CircleShape))
+                Text(m.text + if (bad || m.state == "stopped") " (${m.state})" else "", style = MaterialTheme.typography.bodySmall, color = if (bad) color else quiet)
+            }
             "user" -> Column(Modifier.fillMaxWidth().padding(start = 48.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
                 // Always the same size, so that the chat does not jump when a picture arrives.
                 if (m.media.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
@@ -518,9 +595,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (m.text.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = MaterialTheme.shapes.large) { SelectionContainer { Text(m.text, Modifier.padding(16.dp, 10.dp)) } }
+                    shape = RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)) { SelectionContainer { Text(m.text, Modifier.padding(16.dp, 10.dp)) } }
             }
-            else -> SelectionContainer { Text(remember(m.text) { rich(m.text) }) }
+            else -> SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (p in remember(m.text) { pieces(m.text) }) {
+                        if (!p.fixed) Text(p.text)
+                        else Surface(Modifier.fillMaxWidth(), RoundedCornerShape(10.dp), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface) {
+                            Text(p.text, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp, 10.dp), softWrap = false,
+                                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -542,7 +629,10 @@ class MainActivity : ComponentActivity() {
         var ready by remember { mutableStateOf(false) } // a tap that was meant for something else must not land on Allow
         LaunchedEffect(a.id) { delay(600); ready = true }
         val scroll = rememberScrollState()
-        Card(colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(2.dp, colors.tertiary)) {
+        // The line gets shorter as the time runs out. It stays whole if the two clocks clearly disagree.
+        val share = if (left in 0..600) (left / 120f).coerceAtMost(1f) else 1f
+        Card(Modifier.fuse(share, colors.tertiary), RoundedCornerShape(16.dp),
+            CardDefaults.cardColors(lerp(colors.surface, colors.tertiary, .07f), colors.onSurface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Let Laxmana ${words(a.tool)}?" + if (waiting > 1) " (1 of $waiting)" else "",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.tertiary)
@@ -551,7 +641,7 @@ class MainActivity : ComponentActivity() {
                     a.args.forEach { (name, value) ->
                         Text(name, style = MaterialTheme.typography.labelMedium)
                         val shown = if (name == "changes") changes(value, colors.primary, colors.tertiary) else buildAnnotatedString { append(value) }
-                        Surface(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), color = colors.surfaceVariant,
+                        Surface(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outline),
                             contentColor = colors.onSurface, shape = MaterialTheme.shapes.small) {
                             Text(shown, Modifier.padding(10.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
                         }
