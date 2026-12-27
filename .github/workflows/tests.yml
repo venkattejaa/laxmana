@@ -3,6 +3,9 @@ name: tests
 on: [push, workflow_dispatch]
 permissions:
   contents: read
+concurrency:  # a newer push makes an unfinished run pointless
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   tests:
     strategy:
