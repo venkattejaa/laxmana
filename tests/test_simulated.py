@@ -12,6 +12,7 @@ import os
 import re
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -205,6 +206,25 @@ class Computer:
         return 0, ""
 
 
+class Stream:
+    """One end of a pretend program: what it reads, or what it prints"""
+    def __init__(self, read=None, closed=lambda data: None):
+        self.read, self.closed, self.data = read, closed, b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.closed(self.data)
+
+    def write(self, data):
+        self.data += data
+
+    def read1(self, size):
+        self.data, before = self.read(), self.data
+        return b"" if before else self.data
+
+
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     stores = []
@@ -219,19 +239,32 @@ def make(tmp_path, monkeypatch):
                     raise FileNotFoundError(argv[0])
                 self.argv, self.env, self.piped, self.args = argv, env, stdout == subprocess.PIPE, argv
                 c.pids += 1
-                self.pid, self.returncode, self.result = c.pids, None, None
-                self.wants_data = stdin == subprocess.PIPE
-                if not self.wants_data:
+                self.pid, self.returncode, self.result, self.problem = c.pids, None, None, None
+                self.began = threading.Event()  # it has read its input and done its work
+                self.stdin = Stream(closed=self._go)
+                self.stdout, self.stderr = (Stream(self._printed), Stream(lambda: b"")) if self.piped else (None, None)
+                if stdin != subprocess.PIPE:
                     self._go(None)
+                    self._check()
 
             def _go(self, data):
-                before = set(c.alive)
-                self.result = c.answer(self.argv, data, self.env, self.piped)
-                self.children = set(c.alive) - before
-                for child in self.children:  # opened apps belong to the same process group
-                    c.alive[child] = c.alive[child]
+                try:
+                    self.result = c.answer(self.argv, data, self.env, self.piped)
+                except BaseException as e:  # may be in another thread, where nobody would see it
+                    self.problem = e
+                self.began.set()
+
+            def _check(self):
+                assert self.began.wait(5), "its input was never closed"
+                if self.problem:
+                    raise self.problem
+
+            def _printed(self):
+                self.began.wait(5)
+                return b"" if self.problem or self.result == "stays" else self.result[1].encode()
 
             def _finish(self, timeout):
+                self._check()
                 if self.result == "stays" and self.returncode is None:
                     if timeout is None:  # a background thread waiting for the app to close
                         return
@@ -239,13 +272,6 @@ def make(tmp_path, monkeypatch):
                     raise subprocess.TimeoutExpired(self.argv, timeout)
                 if self.returncode is None:
                     self.returncode = self.result[0]
-
-            def communicate(self, data=None, timeout=None):
-                if self.result is None:
-                    self._go(data)
-                self._finish(timeout)
-                code, text = self.result if self.result != "stays" else (self.returncode, "")
-                return (text.encode(), b"") if self.piped else (None, None)
 
             def wait(self, timeout=None):
                 self._finish(timeout)

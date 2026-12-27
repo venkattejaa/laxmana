@@ -87,6 +87,7 @@ def _kill_tree(proc: subprocess.Popen):
 def _surroundings() -> dict:
     """How every program is started: without secrets in its environment, and in its own process group."""
     env = {k: v for k, v in os.environ.items() if not SECRET_ENV.search(k)}
+    env.setdefault("PYTHONUNBUFFERED", "1")  # so a stopped Python program has shown how far it was
     if OS == "Darwin" and not any(env.get(k) for k in ("LC_ALL", "LC_CTYPE", "LANG")):
         env["LC_CTYPE"] = "UTF-8"  # or the Mac clipboard programs garble Telugu and other scripts
     extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if OS == "Windows" else {"start_new_session": True}
@@ -108,6 +109,50 @@ def _start(argv: list[str]) -> dict:
     return {"ok": True} if code == 0 else {"ok": False, "error": f"{argv[0]} could not open it (code {code})"}
 
 
+class _Output(threading.Thread):
+    """Reads what a program prints. Keeps the start and the end, so endless output can't fill the memory."""
+    KEEP = 500_000  # bytes of each
+
+    def __init__(self, stream):
+        super().__init__(daemon=True)
+        self.stream, self.first, self.last, self.lost = stream, bytearray(), bytearray(), 0
+        self.start()
+
+    def run(self):
+        with self.stream:
+            while data := self.stream.read1(65536):
+                room = self.KEEP - len(self.first)
+                self.first += data[:room]
+                self.last += data[room:]
+                if (extra := len(self.last) - self.KEEP) > 0:
+                    self.lost += extra
+                    del self.last[:extra]
+
+    def text(self) -> str:
+        parts = [self.first, self.last] if self.lost else [self.first + self.last]
+        return f"\n[... {self.lost:,} bytes left out ...]\n".join(p.decode("utf-8", "replace") for p in parts).strip()
+
+
+def _send(stream, data: bytes):
+    try:
+        with stream:
+            stream.write(data)
+    except OSError:
+        pass  # it ended without reading everything
+
+
+def _ended(proc: subprocess.Popen, output: list[_Output], seconds: float) -> bool:
+    """Waits until the program has ended and all it printed was read, but not longer than this."""
+    end = time.monotonic() + seconds
+    for o in output:
+        o.join(max(0, end - time.monotonic()))
+    try:
+        proc.wait(max(0, end - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return False
+    return not any(o.is_alive() for o in output)
+
+
 def _run(argv: list[str], timeout: float, cancel: threading.Event, data: bytes | None = None, quiet: bool = False) -> dict:
     """data is sent to the program's input. quiet ignores its output."""
     try:
@@ -116,24 +161,18 @@ def _run(argv: list[str], timeout: float, cancel: threading.Event, data: bytes |
                                 stdout=out_to, stderr=out_to, **_surroundings())
     except FileNotFoundError:
         return {"ok": False, "error": f"{argv[0]} is not installed on this computer"}
+    output = [] if quiet else [_Output(proc.stdout), _Output(proc.stderr)]
+    if data is not None:
+        threading.Thread(target=_send, args=[proc.stdin, data], daemon=True).start()
     deadline, note = time.monotonic() + timeout, ""
-    while True:
-        try:
-            out, err = proc.communicate(data, timeout=0.25)
+    while not _ended(proc, output, 0.25):
+        if cancel.is_set() or time.monotonic() > deadline:
+            note = "stopped by user" if cancel.is_set() else f"stopped after {timeout:.0f}s"
+            _kill_tree(proc)
+            _ended(proc, output, 3)
             break
-        except subprocess.TimeoutExpired:
-            data = None  # already being sent
-            if cancel.is_set() or time.monotonic() > deadline:
-                note = "stopped by user" if cancel.is_set() else f"stopped after {timeout:.0f}s"
-                _kill_tree(proc)
-                try:
-                    out, err = proc.communicate(timeout=3)
-                except subprocess.TimeoutExpired:
-                    out, err = b"", b""
-                break
-    out, err = out or b"", err or b""
-    result = {"ok": proc.returncode == 0 and not note, "exit_code": proc.returncode,
-              "stdout": out.decode("utf-8", "replace").strip(), "stderr": err.decode("utf-8", "replace").strip()}
+    out, err = [o.text() for o in output] or ("", "")
+    result = {"ok": proc.returncode == 0 and not note, "exit_code": proc.returncode, "stdout": out, "stderr": err}
     if note:
         result["note"] = note
     return result
@@ -159,7 +198,7 @@ def run_python(args, settings, cancel):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(args["code"])
-        return _run([sys.executable, "-I", "-X", "utf8", name], settings.command_seconds, cancel)
+        return _run([sys.executable, "-I", "-u", "-X", "utf8", name], settings.command_seconds, cancel)
     finally:
         os.unlink(name)
 

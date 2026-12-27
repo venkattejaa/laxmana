@@ -91,6 +91,29 @@ def test_timeout_and_stop_kill_the_command(tmp_path):
     assert r["note"] == "stopped by user" and time.monotonic() - start < 15
 
 
+def test_a_stopped_command_shows_what_it_printed(tmp_path):
+    r = executor.run_python({"code": "print('got here')\nimport time\ntime.sleep(60)"},
+                            Settings(data_dir=tmp_path, command_seconds=3), threading.Event())
+    assert r["stdout"] == "got here" and r["note"] == "stopped after 3s" and not r["ok"]
+
+
+def test_endless_output_does_not_fill_the_memory():
+    def python(code, seconds=30, **more):
+        return executor._run([sys.executable, "-c", code], seconds, threading.Event(), **more)
+
+    most = 2 * executor._Output.KEEP + 100
+    r = python("print('first'); [print('x' * 9999) for _ in range(900)]; print('last')")
+    assert r["ok"] and r["stdout"].startswith("first") and r["stdout"].endswith("last")
+    assert "bytes left out" in r["stdout"] and len(r["stdout"]) < most
+    r = python("while True: print('x' * 9999)", seconds=2)
+    assert r["note"] == "stopped after 2s" and len(r["stdout"]) < most
+    # The input is bigger than what fits in a pipe: with a program that sends it back, and one that never reads it.
+    r = python("import sys; sys.stdout.write(sys.stdin.read())", data=b"z" * 800_000)
+    assert r["ok"] and r["stdout"] == "z" * 800_000
+    r = python("print('done')", data=b"z" * 800_000)
+    assert r["ok"] and r["stdout"] == "done"
+
+
 def test_command_does_not_see_secret_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("SOME_API_KEY", "leak-me")
     r = executor.run_python({"code": "import os; print(os.getenv('SOME_API_KEY'), 'నమస్తే')"},
