@@ -351,7 +351,7 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.see("Ready")
     phone.see("What should I do?")
     phone.picture("ready")
-    name = laptop.call("GET", "/api/devices")[0]["name"]
+    name = "phone: " + laptop.call("GET", "/api/devices")[0]["name"]  # as the record calls it
 
     step("chats")
     phone.send("hello from the phone")

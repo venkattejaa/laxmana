@@ -76,7 +76,7 @@ def test_pair_chat_approve_then_revoke(server):
         wait_for(lambda: seen("idle"), 20)
         assert seen("message")[-1]["content"] == "The command ran and printed:\n42"
         assert [(r["outcome"], r["who"]) for r in laptop.get("/api/audit").json()] == [
-            ("ok", "Test phone"), ("started", "Test phone")]
+            ("ok", "phone: Test phone"), ("started", "phone: Test phone")]
 
         device = laptop.get("/api/devices").json()[0]
         assert laptop.delete(f"/api/devices/{device['id']}").status_code == 200

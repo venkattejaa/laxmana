@@ -2,10 +2,14 @@
 
 import argparse
 import asyncio
+import os
 import re
 import socket
 import subprocess
 import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import httpx
 import pytest
@@ -49,15 +53,23 @@ def test_open_shows_the_page_with_a_link_that_works(tmp_path, free_port, capsys,
             await asyncio.sleep(0.05)
             if links:
                 break
-        page, _, token = links[0].partition("#")
+        link = links[0]
+        if os.name != "nt":  # the browser gets a private file, because others could read a link in the list of programs
+            door = Path(url2pathname(urlsplit(link).path))
+            assert "#" not in link and door.stat().st_mode & 0o077 == 0
+            link = re.search(r"url=([^\"]+)", door.read_text(encoding="utf-8")).group(1)
+        page, _, token = link.partition("#")
         async with httpx.AsyncClient(base_url=page, trust_env=False) as client:
             assert (await client.get("/")).status_code == 200
             assert (await client.get("/api/status", headers={"Authorization": f"Bearer {token}"})).status_code == 200
         running.cancel()
         await asyncio.gather(running, return_exceptions=True)
-    asyncio.run(go())
+        if os.name != "nt":
+            assert token not in door.read_text(encoding="utf-8")
+        return link
+    link = asyncio.run(go())
     out = capsys.readouterr().out
-    assert re.search(r"http://127\.0\.0\.1:\d+/#\S+", out).group() == links[0]
+    assert re.search(r"http://127\.0\.0\.1:\d+/#\S+", out).group() == link
     assert ("open the link yourself" in out) != opens
 
 
