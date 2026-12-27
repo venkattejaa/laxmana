@@ -1,0 +1,336 @@
+"""Uses the phone app on an Android emulator: pairs it with a Laxmana in test mode, chats, and answers its questions.
+
+    uv run python android/try_on_emulator.py android/app/build/outputs/apk/debug/app-debug.apk
+
+Start the emulator first. The test sets a PIN on it, and refuses to run on a real phone. Pictures and logs go to
+android/app/build/emulator."""
+
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+APP, PIN, WRONG_PIN = "app.laxmana", "1234", "9999"
+OUT = Path(__file__).parent / "app" / "build" / "emulator"
+
+
+class Problem(Exception):
+    pass
+
+
+def need(ok, problem: str):
+    if not ok:
+        raise Problem(problem)
+
+
+@dataclass
+class Node:
+    text: str
+    kind: str
+    x: int
+    y: int
+
+
+class Phone:
+    def __init__(self):
+        self.path = shutil.which("adb") or str(Path(os.environ.get("ANDROID_HOME", "")) / "platform-tools" / "adb")
+        self.pictures = 0
+
+    def adb(self, *args: str, seconds: float = 90) -> bytes:
+        r = subprocess.run([self.path, *args], capture_output=True, timeout=seconds)
+        need(r.returncode == 0, f"adb {' '.join(args)[:300]}\n{(r.stdout + r.stderr).decode('utf-8', 'replace')[-800:]}")
+        return r.stdout
+
+    def shell(self, command: str) -> str:
+        return self.adb("shell", command).decode("utf-8", "replace")
+
+    def get_ready(self, apk: str):
+        self.adb("wait-for-device", seconds=300)
+        end = time.time() + 300
+        while self.shell("getprop sys.boot_completed").strip() != "1":
+            need(time.time() < end, "the emulator did not finish starting")
+            time.sleep(3)
+        need("1" in self.shell("getprop ro.boot.qemu; getprop ro.kernel.qemu"), "this is not an emulator, so nothing was done")
+        print("Android", self.shell("getprop ro.build.version.release").strip(), flush=True)
+        # A test needs a screen that stays on, without animations or messages from other apps in front of it.
+        self.shell("svc power stayon true; settings put system screen_off_timeout 1800000; "
+                   "settings put global hide_error_dialogs 1; settings put global animator_duration_scale 0; "
+                   "settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
+        self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+        self.adb("install", "-r", "-g", apk, seconds=240)
+        self.shell(f"locksettings set-pin {PIN}")
+        self.shell("logcat -c")
+
+    def nodes(self) -> list[Node]:
+        """Everything on the screen. Android only describes a screen that was still for a second, so it may take a few tries."""
+        said = ""
+        for _ in range(6):
+            said = self.shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml 2>&1; cat /sdcard/ui.xml 2>/dev/null; true")
+            if "<?xml" in said:
+                break
+        need("<?xml" in said, f"Android could not describe the screen: {said.strip()[-300:]}")
+        found = []
+        for n in ET.fromstring(said[said.index("<?xml"):].strip().encode()).iter("node"):
+            box = [int(b) for b in re.findall(r"-?\d+", n.get("bounds", ""))]
+            if len(box) == 4:
+                found.append(Node(n.get("text") or n.get("content-desc") or "", n.get("class", "").rsplit(".", 1)[-1],
+                                  (box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
+        return found
+
+    def see(self, text: str, part: bool = False, seconds: float = 45) -> Node:
+        """Waits until this text is on the screen."""
+        end = time.time() + seconds
+        while True:
+            nodes = self.nodes()
+            for n in nodes:
+                if n.text == text or (part and text in n.text):
+                    return n
+            need(time.time() < end, f"never saw {text!r}. On the screen: {[n.text for n in nodes if n.text]}")
+            time.sleep(0.5)
+
+    def press(self, node: Node):
+        self.shell(f"input tap {node.x} {node.y}")
+
+    def tap(self, text: str):
+        self.press(self.see(text))
+
+    def type(self, text: str):
+        self.shell("input text " + shlex.quote(text.replace(" ", "%s")))
+
+    def key(self, name: str):
+        self.shell(f"input keyevent KEYCODE_{name}")
+
+    def send(self, text: str):
+        """Types a message in the chat and sends it."""
+        self.see("Send")
+        self.press(next(n for n in self.nodes() if n.kind == "EditText"))
+        self.type(text)
+        self.see(text)
+        self.tap("Send")
+
+    def open(self, link: str = ""):
+        what = f"-a android.intent.action.VIEW -d {shlex.quote(link)} {APP}" if link else f"-n {APP}/.MainActivity"
+        said = self.shell(f"am start -W {what} 2>&1")
+        need("Error" not in said, said)
+
+    def picture(self, name: str):
+        self.pictures += 1
+        (OUT / f"{self.pictures:02}-{name}.png").write_bytes(self.adb("exec-out", "screencap", "-p"))
+
+    def save_logs(self):
+        (OUT / "logcat.txt").write_bytes(self.adb("logcat", "-d"))
+        crashes = self.shell("logcat -d -b crash")
+        need(APP not in crashes, f"the app crashed:\n{crashes[-3000:]}")
+
+    def clean_up(self):
+        self.shell(f"locksettings clear --old {PIN}")
+        self.adb("uninstall", APP)
+
+
+class Laptop:
+    """A real Laxmana in test mode, with phone access on."""
+
+    def __init__(self, data: Path):
+        self.data, self.process, self.url, self.token = data, None, "", ""
+
+    def start(self):
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "laxmana", "serve", "--lan", "--provider", "fake", "--data", str(self.data)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        said = []
+        for line in self.process.stdout:
+            said.append(line)
+            if link := re.search(r"(http://127\.0\.0\.1:\d+)/#(\S+)", line):
+                self.url, self.token = link.groups()
+            if line.startswith("Phone access: https"):
+                break
+        else:
+            raise Problem("Laxmana did not start:\n" + "".join(said))
+
+        def keep_reading(stream):
+            with open(OUT / "laxmana.log", "a", encoding="utf-8") as log:
+                for line in stream:
+                    log.write(line)
+        threading.Thread(target=keep_reading, args=[self.process.stdout], daemon=True).start()
+        end = time.time() + 20
+        while True:
+            try:
+                return self.call("GET", "/api/status")
+            except httpx.TransportError:
+                need(time.time() < end, "Laxmana does not answer")
+                time.sleep(0.3)
+
+    def call(self, method: str, path: str, body: dict | None = None):
+        r = httpx.request(method, self.url + path, json=body, headers={"Authorization": f"Bearer {self.token}"}, timeout=20)
+        need(r.is_success, f"{method} {path}: {r.status_code} {r.text[:300]}")
+        return r.json()
+
+    def outcomes(self, words: str) -> list[tuple[str, str]]:
+        """What the record says about commands with these words, the oldest first: how it went, and who answered."""
+        return [(a["outcome"], a["who"]) for a in reversed(self.call("GET", "/api/audit")) if words in (a["args"] or "")]
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(20)
+
+
+def use_the_app(phone: Phone, laptop: Laptop, step):
+    link = laptop.call("POST", "/api/pair/start")["link"]
+
+    step("refuses to pair with another computer")
+    phone.open(re.sub(r"f=[0-9a-f]{64}", "f=" + "0" * 64, link))
+    phone.see("Pair with this laptop?")
+    phone.tap("Pair")
+    phone.see("not the laptop you paired with", part=True)
+    phone.tap("Cancel")
+    phone.see("Pair with your laptop")
+    need(laptop.call("GET", "/api/devices") == [], "it paired although the certificate was wrong")
+
+    step("pairs")
+    phone.open(link)
+    phone.see("Pair with this laptop?")
+    phone.picture("pair")
+    phone.tap("Pair")
+    phone.see("Ready")
+    phone.see("What should I do?")
+    phone.picture("ready")
+    name = laptop.call("GET", "/api/devices")[0]["name"]
+
+    step("chats")
+    phone.send("hello from the phone")
+    phone.see("You said: hello from the phone", part=True)
+
+    step("shows a request, and a no is a no")
+    phone.send("run: echo first")
+    phone.see("Let Laxmana run a command?")
+    phone.see("echo first")
+    phone.picture("request")
+    phone.tap("Deny")
+    phone.see("Not done: you said no.")
+    need(laptop.outcomes("echo first") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo first')}")
+
+    step("does nothing with a wrong PIN")
+    phone.send("run: echo second")
+    phone.see("echo second")
+    phone.tap("Allow once")
+    phone.see("PIN", part=True)
+    phone.picture("pin")
+    phone.type(WRONG_PIN)
+    phone.key("ENTER")
+    time.sleep(3)
+    need(laptop.outcomes("echo second") == [], f"a wrong PIN was enough: {laptop.outcomes('echo second')}")
+
+    step("runs it once with the right PIN")
+    phone.type(PIN)
+    phone.key("ENTER")
+    phone.see("The command ran and printed", part=True)
+    phone.picture("allowed")
+    need(laptop.outcomes("echo second") == [("started", name), ("ok", name)], f"the record says {laptop.outcomes('echo second')}")
+
+    step("does nothing when the PIN is cancelled")
+    phone.send("run: echo third")
+    phone.see("echo third")
+    phone.tap("Allow once")
+    phone.see("PIN", part=True)
+    for _ in range(3):  # the first one may only close the keyboard
+        phone.key("BACK")
+        time.sleep(1)
+        if not any("PIN" in n.text for n in phone.nodes()):
+            break
+    phone.see("Not allowed:", part=True)
+    phone.tap("Deny")
+    phone.see("echo third", part=True)
+    end = time.time() + 20
+    while not laptop.outcomes("echo third") and time.time() < end:
+        time.sleep(0.5)
+    need(laptop.outcomes("echo third") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo third')}")
+
+    step("is still paired after a restart")
+    phone.shell(f"am force-stop {APP}")
+    phone.open()
+    phone.see("Ready")
+    phone.see("Not done: you said no.")
+
+    step("tells you about a request while you use something else")
+    phone.key("HOME")
+    laptop.call("POST", "/api/chat", {"session_id": "main", "text": "run: echo fourth"})
+    end = time.time() + 30
+    while "Laxmana needs your approval" not in phone.shell("dumpsys notification --noredact"):
+        need(time.time() < end, "no notification came")
+        time.sleep(1)
+    phone.shell("cmd statusbar expand-notifications")
+    phone.see("Laxmana needs your approval")
+    phone.picture("notification")
+    phone.tap("Laxmana needs your approval")
+    phone.see("echo fourth")
+    phone.tap("Deny")
+
+    step("finds the laptop again after it was off")
+    laptop.stop()
+    phone.see("retrying", part=True, seconds=60)
+    laptop.start()
+    phone.see("Ready", seconds=60)
+
+    step("is shut out when the laptop removes it")
+    laptop.call("DELETE", f"/api/devices/{laptop.call('GET', '/api/devices')[0]['id']}")
+    phone.see("This phone was removed. Pair it again.", seconds=60)
+    phone.picture("removed")
+
+    step("forgets the laptop")
+    phone.tap("Menu")
+    phone.tap("Unpair this phone")
+    phone.see("Unpair this phone?")
+    phone.tap("Unpair")
+    phone.see("Pair with your laptop")
+
+
+def main(apk: str) -> int:
+    shutil.rmtree(OUT, ignore_errors=True)
+    OUT.mkdir(parents=True)
+    phone, began, doing = Phone(), time.time(), ["gets ready"]
+
+    def step(name: str):
+        print(f"ok      {doing[-1]}\n...     {name}", flush=True)
+        doing.append(name)
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
+        laptop = Laptop(Path(data))
+        try:
+            phone.get_ready(apk)
+            laptop.start()
+            use_the_app(phone, laptop, step)
+            step("did not crash")
+            phone.save_logs()
+            print(f"ok      {doing[-1]}\n\nAll {len(doing)} steps passed in {time.time() - began:.0f} seconds.")
+            return 0
+        except (Problem, OSError, subprocess.SubprocessError, httpx.HTTPError) as e:
+            print(f"FAILED  {doing[-1]}\n{type(e).__name__}: {e}", flush=True)
+            for save in (lambda: phone.picture("problem"), phone.save_logs):
+                try:
+                    save()
+                except (Problem, OSError, subprocess.SubprocessError) as more:
+                    print(more, flush=True)
+            return 1
+        finally:
+            laptop.stop()
+            try:
+                phone.clean_up()
+            except (Problem, OSError, subprocess.SubprocessError) as e:
+                print(f"could not clean up the emulator: {e}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1]))
