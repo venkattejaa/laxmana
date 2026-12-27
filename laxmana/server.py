@@ -299,8 +299,8 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         return {"ok": True}
 
     @app.get("/api/sessions/{session_id}/messages")
-    async def messages(session_id: str):
-        return state.store.messages(session_id, 100)
+    async def messages(session_id: str, before: int = 2**62):
+        return state.store.messages(session_id, 100, before)  # app.js knows this number
 
     @app.get("/api/events")
     async def events(request: Request, drafts: bool = False):

@@ -228,6 +228,26 @@ def test_nobody_is_pulled_away_from_what_they_read(page, laxmana):
     assert chat.evaluate(left) <= 1
 
 
+def test_older_messages_come_without_moving_what_you_read(page, laxmana):
+    for i in range(250):
+        laxmana.state.store.add_message("main", "user", f"number {i}")
+    page.reload()
+    expect(page.locator(".msg")).to_have_count(100)
+    place = "m => Math.round(m.getBoundingClientRect().top)"
+    for shown, first in ((200, 150), (250, 50)):
+        button, top = page.get_by_role("button", name="Show older messages"), page.get_by_text(f"number {first}", exact=True)
+        button.scroll_into_view_if_needed()
+        before = top.evaluate(place)
+        button.click()
+        expect(page.locator(".msg")).to_have_count(shown)
+        assert abs(top.evaluate(place) - before) <= 1
+    expect(page.locator(".msg").first).to_have_text("number 0")
+    expect(page.get_by_role("button", name="Show older messages")).to_have_count(0)
+    page.locator("#chat-list").select_option("main")
+    send(page, "hi")
+    expect(answers(page)).to_have_text("ok")
+
+
 def test_a_request_shows_everything_and_a_no_is_a_no(page, laxmana, ran):
     laxmana.model.steps = [command("echo safe\u202e.txt\n\nformat C:"), "You said no."]
     send(page, "do it")

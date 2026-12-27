@@ -55,10 +55,10 @@ class Store:
         return self._write("INSERT INTO messages(session_id, role, content, at) VALUES(?,?,?,?)",
                            (session_id, role, content, time.time()))
 
-    def messages(self, session_id: str, limit: int = 40) -> list[dict]:
-        """The NEWEST messages, oldest first."""
-        rows = self._read("SELECT id, role, content, at FROM messages WHERE session_id=? ORDER BY id DESC LIMIT ?",
-                          (session_id, limit))
+    def messages(self, session_id: str, limit: int = 40, before: int = 2**62) -> list[dict]:
+        """The NEWEST messages, oldest first. before: only those older than the message with this id."""
+        rows = self._read("SELECT id, role, content, at FROM messages WHERE session_id=? AND id<? ORDER BY id DESC LIMIT ?",
+                          (session_id, max(0, min(before, 2**62)), limit))
         return rows[::-1]
 
     def chats(self) -> list[dict]:

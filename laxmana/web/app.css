@@ -68,6 +68,7 @@ main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 
 .step.failed { color: var(--bad); }
 .step.failed i { border-color: var(--bad); border-radius: 2px; }
 .step.running i { border-right-color: transparent; }
+#older { align-self: center; flex: none; font-size: 14px; }
 #hello { margin: auto 0; }
 #hello h2 { font-size: 34px; line-height: 1.1; margin: 0 0 8px; text-wrap: balance; }
 #hello p { margin: 0 0 20px; color: var(--quiet); max-width: 60ch; }

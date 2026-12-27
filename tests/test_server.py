@@ -29,6 +29,14 @@ def pair(state, client):
     return r.json()["token"]
 
 
+def test_older_messages(server):
+    state, _, client = server
+    ids = [state.store.add_message(chat, "user", f"{chat}{i}") for i in range(3) for chat in "ab"]
+    get = lambda **q: [m["content"] for m in client.get("/api/sessions/a/messages", params=q, headers=bearer(state.owner_token)).json()]
+    assert get() == get(before=10**30) == ["a0", "a1", "a2"]
+    assert get(before=ids[4]) == ["a0", "a1"] and get(before=ids[0]) == get(before=-(10**30)) == []
+
+
 def test_every_private_route_refuses_strangers(server):
     state, app, client = server
     revoked = pair(state, client)

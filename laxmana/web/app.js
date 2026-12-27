@@ -52,10 +52,34 @@ let atEnd = true, tall = 0;
 const toEnd = () => { $("chat").scrollTop = $("chat").scrollHeight; atEnd = true; };
 $("chat").onscroll = () => { const c = $("chat"); if (c.clientHeight === tall) atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
 new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); }).observe($("chat")); // an approval card takes room from the chat
-function say(role, text, fresh = true) {
+function bubble(role, text) {
   const node = role === "assistant" ? rich(text) : el("div", text);
   node.className = "msg " + role;
+  return node;
+}
+function say(role, text, fresh = true) {
+  const node = bubble(role, text);
   if (role === "assistant" && draft?.isConnected) { swap(node); draft = null; } else add(node, fresh);
+}
+
+// A chat opens with its newest messages. This button brings the ones before them, without moving what you see.
+const AT_ONCE = 100;
+function older(first) {
+  const b = el("button", "Show older messages");
+  b.id = "older";
+  b.onclick = async () => {
+    b.disabled = true;
+    let list;
+    try { list = await api("GET", `/api/sessions/${session}/messages?before=${first}`); }
+    catch (e) { b.disabled = false; return say("note", e.message); }
+    if (!b.isConnected) return; // another chat was opened meanwhile
+    const c = $("chat"), below = c.scrollHeight - c.scrollTop;
+    if (list.length === AT_ONCE) b.before(older(list[0].id));
+    b.replaceWith(...list.map((m) => bubble(m.role, m.content)));
+    c.scrollTop = c.scrollHeight - below;
+    $("older")?.focus({ preventScroll: true });
+  };
+  return b;
 }
 
 // The answer while it is being written. Each event has the whole text so far.
@@ -370,6 +394,7 @@ async function reload() {
   showModel(status.model);
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
+  if (messages.length === AT_ONCE) $("chat").append(older(messages[0].id));
   messages.forEach((m) => say(m.role, m.content, false));
   if (!messages.length) hello();
   approvals.forEach(showApproval);
