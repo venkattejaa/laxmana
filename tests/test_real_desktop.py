@@ -224,7 +224,7 @@ def test_typing_goes_only_to_the_chosen_window(do, notes):
     assert "off limits" in do("type_text", window="secret terminal", text="whoami")["error"]
 
     ask("xdotool", "search", "--name", "secret terminal", "windowactivate", "--sync")
-    text = "Hello, Asha! 100% sure: $(whoami) <b>\"yes\"</b>\n-- two --\n" + TELUGU
+    text = "Hello, Asha! 100% sure: $(whoami) <b>\"yes\"</b>\n-- two --\n\t" + TELUGU
     result = do("type_text", window="laxmana-note", text=text)
     assert result == {"ok": True, "typed": len(text)}
     result = do("press_key", window="laxmana-note", keys="ctrl+s")

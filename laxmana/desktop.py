@@ -282,7 +282,10 @@ def type_text(args, settings, cancel):
                         events += [(0, unit, 4), (0, unit, 4 | 2)]
             sent = _send(events)
         else:
-            sent = _run(["xdotool", "type", "--delay", "10", "--", part], 10, cancel)["ok"]
+            # xdotool leaves out line breaks when it types, so those and tabs are pressed as keys.
+            sent = all(_run(["xdotool", "key", X11_NAMES["enter" if piece == "\n" else "tab"]] if piece in "\n\t" else
+                            ["xdotool", "type", "--delay", "10", "--", piece], 10, cancel)["ok"]
+                       for piece in re.split(r"([\n\t])", part) if piece)
         if not sent:
             return {"ok": False, "error": f"the system refused after {done} characters (is it an administrator window?)"}
         done += len(part)

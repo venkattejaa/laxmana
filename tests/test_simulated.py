@@ -157,6 +157,7 @@ class Computer:
             return 0, str(self.windows[w][1 if what == "getwindowname" else 0])
         if what == "type":
             assert rest[:3] == ["--delay", "10", "--"] and len(rest) == 4
+            assert not set(rest[3]) & {"\n", "\t"}  # seen on a real Linux desktop: it leaves out line breaks
             self.windows[self.front][3] += rest[3]
             return 0, ""
         assert what == "key"
@@ -407,9 +408,9 @@ def test_lock_on_a_mac_says_what_it_really_did(make):
 def test_linux_typing_reaches_only_the_named_window(make):
     c = make("Linux")
     c.front = 102
-    assert c.do("type_text", window="Notes", text="a -- b\nc")["ok"]
+    assert c.do("type_text", window="Notes", text="a -- b\n\tc")["ok"]
     assert c.do("press_key", window="Notes", keys="ctrl+pagedown")["ok"]
-    assert c.windows[101][3] == "a -- b\nc<ctrl+Next>" and c.windows[102][3] == ""
+    assert c.windows[101][3] == "a -- b<Return><Tab>c<ctrl+Next>" and c.windows[102][3] == ""
 
 
 @pytest.mark.parametrize("program", ["xfce4-terminal", "gnome-terminal-server", "gnome-terminal-", "ptyxis", "kgx", "tilix", "foot",
