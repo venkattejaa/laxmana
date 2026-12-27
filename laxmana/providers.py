@@ -108,14 +108,15 @@ class LocalProvider(OpenAIProvider):
         if time.monotonic() - self.asked < 30:
             return
         tokens = await connect.context_length(self.base_url, self.model, self.seconds)
-        if tokens is not None:
-            if tokens < self.NEEDS:
-                raise RuntimeError(
-                    f"{self.model} has room for only {tokens:,} tokens, and Laxmana needs at least {self.NEEDS:,}. Raise the "
-                    "context length in the settings of the app that runs it (16,000 is better, but takes more memory). "
-                    "Then send your message again.")
-            self.max_tokens = 1024 if tokens < 12_000 else min(tokens // 4, 8192)
-            self.room = tokens - self.max_tokens
+        if tokens is None:  # it is off, still loading or doesn't say, so ask again next time
+            return
+        if tokens < self.NEEDS:
+            raise RuntimeError(
+                f"{self.model} has room for only {tokens:,} tokens, and Laxmana needs at least {self.NEEDS:,}. Raise the "
+                "context length in the settings of the app that runs it (16,000 is better, but takes more memory). "
+                "Then send your message again.")
+        self.max_tokens = 1024 if tokens < 12_000 else min(tokens // 4, 8192)
+        self.room = tokens - self.max_tokens
         self.asked = time.monotonic()
 
 
@@ -163,7 +164,7 @@ def make(settings):
                               context_tokens=settings.context_tokens)
     if settings.provider == "local":
         if connect.CLOUD.search(settings.local_model):
-            raise RuntimeError(f"{settings.local_model} runs on Ollama's servers, not on this computer. Choose another model.")
+            raise connect.not_here(settings.local_model)
         return LocalProvider(settings.local_url, settings.local_model, seconds=settings.model_seconds,
                              context_tokens=settings.local_context_tokens)
     return FakeProvider()

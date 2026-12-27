@@ -36,8 +36,10 @@ def _names(data) -> list[str]:
 async def _ask(client, name: str, url: str) -> dict | None:
     try:
         r = await client.get(url + "/models")
-        models = [m for m in _names(r.json()) if not CLOUD.search(m)] if r.status_code == 200 else None
-        return None if models is None else {"name": name, "url": url, "models": models}
+        if r.status_code != 200:
+            return None
+        models, away = _names(r.json()), await _elsewhere(client, url.removesuffix("/v1"))
+        return {"name": name, "url": url, "models": [m for m in models if m not in away and not CLOUD.search(m)]}
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         return None  # nothing there, or something that is not a model server
 
@@ -48,6 +50,24 @@ async def scan(address: str = "") -> list[dict]:
     async with httpx.AsyncClient(timeout=2, trust_env=False) as client:  # never through a proxy
         found = await asyncio.gather(*(_ask(client, name, url) for name, url in places.items()))
     return [f for f in found if f]
+
+
+def not_here(model: str) -> RuntimeError:
+    return RuntimeError(f"{model} runs on Ollama's servers, not on this computer. Choose another model.")
+
+
+async def _elsewhere(client, root: str) -> set[str]:
+    """Models Ollama lists but runs on another computer. They can have any name."""
+    try:
+        return {m["name"] for m in (await _json(client, root + "/api/tags"))["models"] if m.get("remote_host")}
+    except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError):
+        return set()  # not Ollama
+
+
+def _named(models: list, key: str, model: str) -> dict:
+    if found := [m for m in models if m[key] == model]:
+        return found[0]
+    raise LookupError(model)
 
 
 async def _json(client, url: str):
@@ -61,6 +81,9 @@ async def _ollama(client, root: str, model: str, seconds: float):
         models = (await _json(client, root + "/api/ps"))["models"]
         return next((m["context_length"] for m in models if model in (m["name"], m["name"].removesuffix(":latest"))), None)
     if (size := await running()) is None:  # known only once the model is loaded. An empty request does just that
+        about = await client.post(root + "/api/show", json={"model": model})
+        if about.status_code == 200 and about.json().get("remote_host"):
+            raise not_here(model)
         await client.post(root + "/api/generate", json={"model": model, "stream": False}, timeout=seconds)
         size = await running()
     return size
@@ -68,7 +91,7 @@ async def _ollama(client, root: str, model: str, seconds: float):
 
 async def _lm_studio(client, root: str, model: str, seconds: float):
     models = (await _json(client, root + "/api/v1/models"))["models"]
-    return next(m for m in models if m["key"] == model)["loaded_instances"][0]["config"]["context_length"]
+    return _named(models, "key", model)["loaded_instances"][0]["config"]["context_length"]
 
 
 async def _llama_cpp(client, root: str, model: str, seconds: float):
@@ -76,19 +99,20 @@ async def _llama_cpp(client, root: str, model: str, seconds: float):
 
 
 async def _vllm(client, root: str, model: str, seconds: float):
-    return next(m for m in (await _json(client, root + "/v1/models"))["data"] if m["id"] == model)["max_model_len"]
+    return _named((await _json(client, root + "/v1/models"))["data"], "id", model)["max_model_len"]
 
 
 async def context_length(url: str, model: str, seconds: float) -> int | None:
     """How many tokens a server on this computer lets the model take in, or None if it doesn't say. Often far less than
-    the model could. May load the model, which the next message would do anyway."""
+    the model could. May load the model, which the next message would do anyway. Raises RuntimeError if the model runs
+    somewhere else."""
     async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
         for ask in (_ollama, _lm_studio, _llama_cpp, _vllm):
             try:
                 size = await ask(client, url.removesuffix("/v1"), model, seconds)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 return None  # it is off, which the request itself will say
-            except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError, StopIteration):
+            except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError):
                 continue  # not this kind of server
             if isinstance(size, int) and size > 0:
                 return size

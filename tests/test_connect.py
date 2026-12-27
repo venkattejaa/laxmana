@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -20,7 +21,7 @@ def model_server():
     """start(models) -> server. Answers like Ollama and NVIDIA do. paths holds other pages, or functions that make them."""
     running = []
 
-    def start(models, key="", gone=(), paths=None):
+    def start(models, key="", gone=(), paths=None, port=0):
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
@@ -51,7 +52,7 @@ def model_server():
                     return self.reply(400, {"error": {"message": f"{body['model']} does not support tools"}})
                 self.reply(200, {"choices": [{"message": {"content": "hello from " + body["model"]}}]})
 
-        server = HTTPServer(("127.0.0.1", 0), Handler)
+        server = HTTPServer(("127.0.0.1", port), Handler)
         server.asked = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         running.append(server)
@@ -123,9 +124,9 @@ def test_problems_are_said_in_plain_words(page, model_server):
 class Ollama:
     """Loads a model on the first request and gives it as much room as its settings say, like the real one."""
 
-    def __init__(self, tokens):
+    def __init__(self, tokens, about=None):
         self.tokens, self.loaded = tokens, False
-        self.paths = {"/api/ps": self.running, "/api/generate": self.load}
+        self.paths = {"/api/ps": self.running, "/api/generate": self.load, "/api/show": lambda: about or {}}
 
     def running(self):
         return {"models": [{"name": "qwen3:latest", "context_length": self.tokens}] if self.loaded else []}
@@ -142,10 +143,21 @@ def test_too_little_room_is_explained_and_can_be_fixed_without_a_restart(page, m
     c.post("/api/model", json={"provider": "local", "model": "qwen3", "url": f"127.0.0.1:{server.server_port}"})
     answer = talk(c, state)
     assert "4,096" in answer and "context length" in answer
-    assert server.asked == [{"model": "qwen3", "stream": False}]  # loaded, but nothing was sent that would be cut
+    assert not any("messages" in b for b in server.asked)  # loaded, but nothing was sent that would be cut
     ollama.tokens = 16384
     assert talk(c, state) == "hello from qwen3"
     assert state.agent.provider.room == 16384 - 4096 and server.asked[-1]["max_tokens"] == 4096
+
+
+def test_the_room_is_checked_right_after_the_server_is_started(page, model_server):
+    c, state, _ = page
+    with socket.socket() as s:  # a port that is free now
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    c.post("/api/model", json={"provider": "local", "model": "qwen3", "url": f"127.0.0.1:{port}"})
+    assert talk(c, state).startswith("Could not connect")
+    server = model_server(["qwen3:latest"], paths=Ollama(4096).paths, port=port)
+    assert "4,096" in talk(c, state) and not any("messages" in b for b in server.asked)
 
 
 @pytest.mark.parametrize("paths, tokens", [
@@ -154,9 +166,10 @@ def test_too_little_room_is_explained_and_can_be_fixed_without_a_restart(page, m
     ({"/props": {"default_generation_settings": {"n_ctx": 8192}}}, 8192),
     ({"/v1/models": {"data": [{"id": "m", "max_model_len": 40960}]}}, 40960),
     ({"/api/v1/models": {"models": [{"key": "m", "loaded_instances": []}]}}, None),  # LM Studio, not loaded yet
+    ({"/api/v1/models": {"models": [{"key": "other", "loaded_instances": []}]}, "/v1/models": {"data": [{"id": "other"}]}}, None),
     ({"/api/ps": {"models": None}, "/props": [], "/v1/models": "?"}, None),
     ({}, None),
-], ids=["LM Studio", "llama.cpp", "vLLM", "not loaded", "nonsense", "says nothing"])
+], ids=["LM Studio", "llama.cpp", "vLLM", "not loaded", "not in the list", "nonsense", "says nothing"])
 def test_other_servers_say_their_room_too(model_server, paths, tokens):
     server = model_server(["m"], paths=paths)
     assert asyncio.run(connect.context_length(f"http://127.0.0.1:{server.server_port}/v1", "m", 5)) == tokens
@@ -170,6 +183,18 @@ def test_a_model_in_ollamas_cloud_is_not_called_this_computer(page, model_server
     assert c.get("/api/models/local").json()[0]["models"] == ["cloudy:8b", "qwen3:8b"]
     r = c.post("/api/model", json={"provider": "local", "model": "kimi:cloud", "url": f"127.0.0.1:{server.server_port}"})
     assert r.status_code == 409 and "not on this computer" in r.json()["detail"] and state.settings.provider == "fake"
+
+
+def test_a_cloud_model_under_another_name_is_found_out(page, model_server, monkeypatch):
+    c, state, _ = page
+    away = {"remote_host": "https://ollama.com:443", "remote_model": "gpt-oss:120b"}
+    tags = {"models": [{"name": "my-helper:latest", **away}, {"name": "qwen3:8b"}]}
+    server = model_server(["my-helper:latest", "qwen3:8b"], paths={**Ollama(4096, about=away).paths, "/api/tags": tags})
+    monkeypatch.setattr(connect, "LOCAL", {"Ollama": server.server_port})
+    assert c.get("/api/models/local").json()[0]["models"] == ["qwen3:8b"]
+    c.post("/api/model", json={"provider": "local", "model": "my-helper", "url": f"127.0.0.1:{server.server_port}"})
+    assert "not on this computer" in talk(c, state)
+    assert not any("messages" in b for b in server.asked)  # nothing of the user's left the computer
 
 
 def test_stop_works_while_a_model_is_loading(page):
