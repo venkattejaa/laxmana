@@ -1,5 +1,8 @@
 # Laxmana
 
+[![tests](https://github.com/venkattejaa/laxmana/actions/workflows/tests.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/tests.yml)
+[![android](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml)
+
 A personal assistant for your computer and phone that **asks before every action that changes anything**.
 
 In the Ramayana, Lakshmana draws a line that no one should cross. Here that line is the approval step: you see the exact
