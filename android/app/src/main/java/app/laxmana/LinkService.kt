@@ -7,9 +7,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import org.json.JSONObject
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import kotlin.concurrent.thread
 
@@ -18,6 +22,12 @@ class LinkService : Service() {
     @Volatile private var stopped = false
     @Volatile private var connection: HttpsURLConnection? = null
     private var worker: Thread? = null
+    private val again = Semaphore(0) // ends a wait early: another network, or you opened the app
+    private val networks by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val watch = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = again.release()
+        override fun onLost(network: Network) = drop() // or it would wait 40 seconds before it notices
+    }
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -28,6 +38,8 @@ class LinkService : Service() {
             NotificationChannel("link", "Laptop link", NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(
             NotificationChannel("approval", "Approval requests", NotificationManager.IMPORTANCE_HIGH))
+        Voice.start(this)
+        networks.registerDefaultNetworkCallback(watch)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -40,10 +52,12 @@ class LinkService : Service() {
         if (Hub.account.value == null) Hub.account.value = AccountStore(this).load()
         if (Hub.account.value == null) stopSelf()
         else if (worker == null) worker = thread(name = "laxmana-link") { loop() }
+        else again.release()
         return START_STICKY
     }
 
     private fun loop() {
+        var tries = 0
         while (!stopped) {
             val api = Hub.api() ?: break
             try {
@@ -51,6 +65,7 @@ class LinkService : Service() {
                 api.events(
                     onOpen = { connection = it },
                     onReady = {
+                        tries = 0
                         Hub.reload(api)
                         Hub.status.value = "Connected"
                         Hub.online.value = true
@@ -69,9 +84,14 @@ class LinkService : Service() {
                 Hub.status.value = e.message ?: "Error"
             } catch (e: Exception) {
                 Hub.status.value = "Can't reach the laptop, retrying"
+                Hub.place++
             }
             Hub.online.value = false
-            try { Thread.sleep(5_000) } catch (e: InterruptedException) { break }
+            tries++
+            // Away from home there is nothing to find, so it asks less and less often. That saves the battery.
+            val wait = if (Voice.visible) 3 else minOf(60, 3 * tries)
+            again.drainPermits()
+            try { again.tryAcquire(wait.toLong(), TimeUnit.SECONDS) } catch (e: InterruptedException) { break }
         }
     }
 
@@ -98,9 +118,14 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         stopped = true
+        networks.unregisterNetworkCallback(watch)
         worker?.interrupt()
-        // Closing a socket is network work, which Android forbids on the main thread.
-        connection?.let { c -> thread { c.disconnect() } }
+        drop()
         super.onDestroy()
+    }
+
+    /** Closing a socket is network work, which Android forbids on the main thread. */
+    private fun drop() {
+        connection?.let { c -> thread { c.disconnect() } }
     }
 }

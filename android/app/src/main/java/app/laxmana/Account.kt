@@ -12,10 +12,14 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class Account(val url: String, val fingerprint: String, val token: String)
+/** name is what the laptop is called on its own network, such as my-laptop.local. It is empty if that is not known. */
+data class Account(val url: String, val fingerprint: String, val token: String, val name: String = "") {
+    /** The ways to reach the laptop. Its name still works when it has got another address, if the network can look up names. */
+    val places get() = if (name.isEmpty()) listOf(url) else listOf(url, "https://$name:${url.substringAfterLast(':')}")
+}
 
 /** What the pairing QR code holds. */
-data class PairLink(val url: String, val code: String, val fingerprint: String) {
+data class PairLink(val url: String, val code: String, val fingerprint: String, val name: String = "") {
     companion object {
         fun parse(uri: Uri?): PairLink? {
             if (uri == null || uri.scheme != "laxmana" || uri.host != "pair") return null
@@ -24,7 +28,8 @@ data class PairLink(val url: String, val code: String, val fingerprint: String) 
             val print = uri.getQueryParameter("f")?.lowercase() ?: return null
             if (!Regex("https://[0-9.]+:[0-9]+").matches(url)) return null
             if (!Regex("[0-9a-f]{64}").matches(print)) return null
-            return PairLink(url, code, print)
+            val name = uri.getQueryParameter("n").orEmpty()
+            return PairLink(url, code, print, if (Regex("[a-z0-9-]{1,63}\\.local").matches(name)) name else "")
         }
     }
 }
@@ -47,7 +52,7 @@ class AccountStore(context: Context) {
     }
 
     fun save(a: Account) {
-        val json = JSONObject().put("url", a.url).put("fingerprint", a.fingerprint).put("token", a.token)
+        val json = JSONObject().put("url", a.url).put("fingerprint", a.fingerprint).put("token", a.token).put("name", a.name)
         val cipher = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, key()) }
         val sealed = cipher.iv + cipher.doFinal(json.toString().toByteArray())
         prefs.edit().putString("sealed", Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
@@ -59,7 +64,7 @@ class AccountStore(context: Context) {
             val cipher = Cipher.getInstance(MODE)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV))
             val json = JSONObject(String(cipher.doFinal(sealed, IV, sealed.size - IV)))
-            Account(json.getString("url"), json.getString("fingerprint"), json.getString("token"))
+            Account(json.getString("url"), json.getString("fingerprint"), json.getString("token"), json.optString("name"))
         }
     } catch (e: Exception) {
         null // key lost or data damaged: pair again

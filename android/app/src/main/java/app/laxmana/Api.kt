@@ -65,20 +65,23 @@ class Api(private val url: String, fingerprint: String, private val token: Strin
         throw ApiError(status, detail)
     }
 
-    fun call(method: String, path: String, body: JSONObject? = null): String {
-        val c = open(method, path, 20_000)
+    fun raw(method: String, path: String, body: ByteArray? = null, type: String = "application/json", readTimeout: Int = 20_000): ByteArray {
+        val c = open(method, path, readTimeout)
         try {
             if (body != null) {
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.setRequestProperty("Content-Type", type)
+                c.setFixedLengthStreamingMode(body.size)
+                c.outputStream.use { it.write(body) }
             }
             check(c)
-            return c.inputStream.bufferedReader().use { it.readText() }
+            return c.inputStream.use { it.readBytes() }
         } finally {
             c.disconnect()
         }
     }
+
+    fun call(method: String, path: String, body: JSONObject? = null) = String(raw(method, path, body?.toString()?.toByteArray()))
 
     /** Reads live events until the link drops. The laptop sends a ping every 15 seconds. */
     fun events(onOpen: (HttpsURLConnection) -> Unit, onReady: () -> Unit, onEvent: (JSONObject) -> Unit) {

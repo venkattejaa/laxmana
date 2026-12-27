@@ -19,7 +19,7 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Voice, your way.** Speak a message or have answers read aloud, with an app on your computer or a cloud service you choose.
 - **An exam for models.** Seventeen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
-- **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
+- **Android app.** Chat, talk, send photos, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
 
 **Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far. They
 use the real clipboard, volume, apps and more there. [PLAN.md](PLAN.md) has the design and a table of what works where.
@@ -198,6 +198,11 @@ Allow port 47801 on **private** networks if the firewall asks. Both devices must
   another network, Laxmana moves to its new address there, so turn it off if you don't want that on a network you don't trust.
 - If your computer is on several networks (for example a VPN), choose the right one in the list next to the button.
 
+In the app, **+** adds photos and videos or takes a photo, and other apps can share pictures, videos and text to it. The microphone
+writes down what you say, and **Menu** has reading answers aloud. Both use what you chose on the laptop under **Voice**, or the
+phone's own offline speech. Android's online speech service is used only if you choose it. The app reconnects by itself, also
+when the laptop's address has changed and the network can find the laptop by its name. If not, pair again.
+
 Without a screen, `uv run python -m laxmana serve --lan` does the same, and `--lan 192.168.1.20` picks the address.
 
 ## Build the Android app
@@ -274,7 +279,7 @@ GitHub also runs Laxmana with a small real model (`qwen3.5:0.8b` in Ollama, on L
 and choosing the model, answers that appear while they are written, a no, a yes, and a long chat full of numbers.
 
 GitHub also uses the phone app on an Android 16 emulator after each change to it: pairing, chat, a yes with the PIN, a no,
-a lost connection and more. [android/try_on_emulator.py](android/try_on_emulator.py) lists every step.
+a lost connection, a recording, a picture and more. [android/try_on_emulator.py](android/try_on_emulator.py) lists every step.
 
 Not tested yet: the Android app on a real phone and over real Wi-Fi, fingerprint and face unlock,
 everyday use with a real local model, and the administrator prompt.

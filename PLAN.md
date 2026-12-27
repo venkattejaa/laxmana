@@ -90,6 +90,7 @@ inside Documents need no approval, so their contents can go too.
 | Find and use a model in Ollama | Not tried | Automatic, with a small model | Not tried |
 | Everyday chats with a local model | Not tried | Not tried | Not tried |
 | Pictures and videos in a chat | Automatic, with a stand-in model | Automatic, with a small model in Ollama | Automatic, with a stand-in model |
+| Pictures and speech in the phone app | Automatic on an emulator, with stand-ins for the model and the speech service |||
 | Speech to text, reading aloud | Automatic, with stand-ins for the services | Automatic, the same | Automatic, the same |
 | Open and close apps, open web pages | Tested | Automatic | Automatic |
 | Volume, screenshot | Tested | Automatic with `wpctl`, `scrot` and, on Wayland, `grim`; other screenshot tools: written | Automatic. Your Mac will ask for Screen Recording |

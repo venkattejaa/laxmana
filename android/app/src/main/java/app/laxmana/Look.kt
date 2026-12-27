@@ -38,16 +38,16 @@ private val Night = darkColorScheme(
 @Composable
 fun Look(content: @Composable () -> Unit) = MaterialTheme(if (isSystemInDarkTheme()) Night else Day, content = content)
 
-enum class Doing { OFFLINE, READY, THINKING, WORKING, WAITING }
+enum class Doing { OFFLINE, READY, LISTENING, THINKING, WORKING, SPEAKING, WAITING }
 
 /** Shows what Laxmana is doing. It closes and turns amber when it needs permission. It moves only while something is
  *  happening, to save the battery, and not at all if animations are turned off in Android. */
 @Composable
-fun Ring(doing: Doing, modifier: Modifier = Modifier) {
+fun Ring(doing: Doing, modifier: Modifier = Modifier, loud: Float = 0f) {
     val color = when (doing) { Doing.OFFLINE -> Grey; Doing.WAITING -> Amber; else -> Light }
     key(doing) {
         val still = remember { mutableFloatStateOf(0f) }
-        val moving = doing != Doing.READY && doing != Doing.OFFLINE
+        val moving = doing != Doing.READY && doing != Doing.OFFLINE && doing != Doing.LISTENING
         val turn by if (!moving) still else rememberInfiniteTransition(label = "ring").animateFloat(
             0f, 1f, infiniteRepeatable(tween(if (doing == Doing.WORKING) 5000 else 1600, easing = LinearEasing)), label = "turn")
         Canvas(modifier) {
@@ -58,6 +58,11 @@ fun Ring(doing: Doing, modifier: Modifier = Modifier) {
             drawCircle(SideLine, r, style = Stroke(line * .6f))
             when (doing) {
                 Doing.READY -> arc(-60f, 280f)
+                Doing.LISTENING -> { // it grows with your voice
+                    drawCircle(color.copy(alpha = .3f), r * (.3f + .7f * loud))
+                    arc(0f, 360f)
+                }
+                Doing.SPEAKING -> repeat(3) { drawCircle(color.copy(alpha = 1 - (turn + it / 3f) % 1), r * ((turn + it / 3f) % 1), style = Stroke(line * .6f)) }
                 Doing.THINKING -> arc(turn * 360, 110f)
                 Doing.WORKING -> repeat(4) { arc(turn * 360 + it * 90, 50f) }
                 Doing.WAITING -> {

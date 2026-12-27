@@ -5,6 +5,7 @@
 Start the emulator first. The test sets a PIN on it, and refuses to run on a real phone. Pictures and logs go to
 android/app/build/emulator."""
 
+import io
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -173,6 +175,17 @@ class Phone:
             self.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL")
         raise Problem(f"could not type {text!r}. The field had {typed}")
 
+    def pick_a_picture(self):
+        """The newest one in Android's own photo picker. Its words can change between versions of Android."""
+        for words in (r"(?i)\b(photo|image|picture|media)\b.*(taken|\d)", r"(Add|Done|Select)( ?\(?\d+\)?)?"):
+            end = time.time() + 60
+            while True:
+                nodes = self.nodes()
+                if found := next((n for n in nodes if re.match(words + "$" if words.startswith("(Add") else words, n.text)), None):
+                    self.press(found)
+                    break
+                need(time.time() < end, f"the photo picker shows nothing like {words}: {[n.text for n in nodes if n.text]}")
+
     def open(self, link: str = ""):
         what = f"-a android.intent.action.VIEW -d {shlex.quote(link)} {APP}" if link else f"-n {APP}/.MainActivity"
         said = self.shell(f"am start -W {what} 2>&1")
@@ -197,9 +210,22 @@ class Phone:
         self.adb("uninstall", APP)
 
 
+def quiet_sound() -> bytes:
+    file = io.BytesIO()
+    with wave.open(file, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16_000)
+        w.writeframes(bytes(16_000))
+    return file.getvalue()
+
+
 class SlowModel(BaseHTTPRequestHandler):
     """A stand-in for a model server on this computer. It writes half an answer, and the rest when the test says so."""
     go_on = threading.Event()
+    heard: list[int] = []  # how long each recording was, in bytes
+    spoken: list[str] = []  # what it was asked to read aloud
+    asked: list[str] = []  # each question for the model, as it arrived
     STORY = "Once upon a time" + "\nand then" * 60
 
     def log_message(self, *args):
@@ -212,8 +238,17 @@ class SlowModel(BaseHTTPRequestHandler):
         self.wfile.write(b'{"data": [{"id": "stand-in"}]}' if found else b"{}")
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
         self.send_response(200)
+        if self.path == "/v1/audio/transcriptions":
+            self.heard.append(len(body))
+            self.end_headers()
+            return self.wfile.write(b'{"text": "words from my voice"}')
+        if self.path == "/v1/audio/speech":
+            self.spoken.append(json.loads(body)["input"])
+            self.end_headers()
+            return self.wfile.write(quiet_sound())
+        self.asked.append(body.decode())
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
@@ -418,7 +453,9 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.see("retrying", part=True, seconds=60)
     model = ThreadingHTTPServer(("127.0.0.1", 0), SlowModel)
     threading.Thread(target=model.serve_forever, daemon=True).start()
-    laptop.settings(local_url=f"http://127.0.0.1:{model.server_port}/v1", local_model="stand-in")
+    here = f"http://127.0.0.1:{model.server_port}/v1"
+    laptop.settings(local_url=here, local_model="stand-in", listen={"provider": "local", "url": here, "model": "ears", "language": ""},
+                    speak={"provider": "local", "url": here, "model": "mouth", "voice": "calm"})
     laptop.start("local")
     phone.see("Ready", seconds=60)
 
@@ -443,6 +480,47 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.see(SlowModel.STORY + "\n\n[stopped]")
     phone.see("Ready")
     need(sum("Once upon" in n.text for n in phone.nodes()) == 1, "the answer is on the screen twice")
+
+    step("writes down what you say")
+    SlowModel.go_on.set()
+    phone.tap("Speak")
+    phone.see("Listening")
+    phone.picture("listening")
+    phone.tap("Done speaking")
+    phone.see("words from my voice", part=True)
+    need(SlowModel.heard and SlowModel.heard[0] > 10_000, f"the recording was empty: {SlowModel.heard}")
+
+    step("reads an answer aloud")
+    phone.tap("Menu")
+    phone.tap("Read answers aloud: off")
+    phone.tap("Send")
+    end = time.time() + 40
+    while not SlowModel.spoken:
+        need(time.time() < end, "nothing was read aloud")
+        time.sleep(0.5)
+    need(SlowModel.spoken[0].startswith("Once upon a time"), f"it read {SlowModel.spoken[0][:100]!r}")
+    phone.see("Ready")
+    phone.tap("Menu")
+    phone.tap("Voice")
+    phone.see("Chosen there: This computer")
+    phone.picture("voice")
+    phone.tap("Close")
+
+    step("sends a picture")
+    phone.shell("mkdir -p /sdcard/Pictures; screencap -p /sdcard/Pictures/view.png; "
+                "content call --uri content://media --method scan_file --arg /storage/emulated/0/Pictures/view.png")
+    phone.tap("Add a picture")
+    phone.tap("Pictures and videos")
+    phone.pick_a_picture()
+    phone.see("Remove ", part=True)
+    phone.picture("tray")
+    phone.tap("Send")
+    end = time.time() + 40
+    while "data:image/jpeg;base64," not in SlowModel.asked[-1]:
+        need(time.time() < end, "the model never got the picture")
+        time.sleep(0.5)
+    phone.see("Ready")
+    phone.picture("sent")
 
     step("is shut out when the laptop removes it")
     laptop.call("DELETE", f"/api/devices/{laptop.call('GET', '/api/devices')[0]['id']}")

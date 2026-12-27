@@ -1,7 +1,10 @@
 package app.laxmana
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -12,12 +15,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,15 +36,26 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
@@ -46,12 +64,23 @@ import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        if (yes) listen() else Hub.note("Android's settings can allow Laxmana to use the microphone.")
+    }
+    private val pick = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Pictures.MOST)) {
+        if (it.isNotEmpty()) Pictures.add(this, it)
+    }
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { if (it) Pictures.add(this, listOf(photo())) }
+    private val voicePanel = mutableStateOf(false)
+
+    private fun photo(): Uri = FileProvider.getUriForFile(this, "$packageName.photos", Pictures.photo(this))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)) // the header is always dark
         if (Hub.account.value == null) Hub.account.value = AccountStore(this).load()
-        if (savedInstanceState == null) Hub.link.value = PairLink.parse(intent?.data)
+        Voice.start(this)
+        if (savedInstanceState == null) { Hub.link.value = PairLink.parse(intent?.data); shared(intent) }
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             Look {
@@ -78,12 +107,44 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         PairLink.parse(intent.data)?.let { Hub.link.value = it }
+        shared(intent)
+    }
+
+    /** Something shared from another app. It waits in the chat until you send it. */
+    private fun shared(intent: Intent?) {
+        if (intent == null || intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        if (Hub.account.value == null) return Hub.note("Pair with your laptop first, then share it again.")
+        intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Hub.toBox.value = it.take(8000) }
+        val files = if (intent.action == Intent.ACTION_SEND) listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        else IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        // Never a file of this app itself: another app could name one that it can't read.
+        val theirs = files.filter { it.scheme == "content" && it.authority?.startsWith(packageName) == false }.take(Pictures.MOST)
+        if (theirs.isNotEmpty()) Pictures.add(this, theirs)
     }
 
     override fun onStart() {
         super.onStart()
+        Voice.visible = true
         if (Hub.account.value != null) startForegroundService(Intent(this, LinkService::class.java))
     }
+
+    override fun onStop() {
+        Voice.visible = false
+        if (!isChangingConfigurations) { Voice.forget(); Voice.hush() } // never listens or speaks when you can't see it
+        super.onStop()
+    }
+
+    private fun listen() {
+        val way = Voice.earNow(Hub.voice.value, Voice.ear.value)
+        when {
+            way == null -> voicePanel.value = true
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
+                askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            else -> Voice.listen(way)
+        }
+    }
+
+    private fun takePhoto() = try { camera.launch(photo()) } catch (e: ActivityNotFoundException) { Hub.note("This phone has no camera app.") }
 
     /** Runs network work off the main thread and shows any error in the chat. */
     private fun send(method: String, path: String, body: JSONObject? = null, onDone: () -> Unit = {}) {
@@ -126,14 +187,21 @@ class MainActivity : ComponentActivity() {
         val messages by Hub.messages.collectAsState()
         val approvals by Hub.approvals.collectAsState()
         val draft by Hub.draft.collectAsState()
+        val hearing by Voice.hearing.collectAsState()
+        val speaking by Voice.speaking.collectAsState()
+        val loud by Voice.loud.collectAsState()
+        val reading by Voice.reading.collectAsState()
         val step = messages.lastOrNull { it.role == "step" && it.state == "running" }
         val (doing, says) = when {
             !chatting -> Doing.OFFLINE to "Not paired yet"
             !online -> Doing.OFFLINE to status
             approvals.isNotEmpty() -> Doing.WAITING to "Waiting for your answer"
+            hearing == Hearing.LISTENING -> Doing.LISTENING to "Listening"
+            hearing == Hearing.UNDERSTANDING -> Doing.THINKING to "Writing down what you said"
             step != null -> Doing.WORKING to "Working: ${step.text}"
             draft.isNotEmpty() -> Doing.THINKING to "Answering"
             busy -> Doing.THINKING to "Thinking"
+            speaking -> Doing.SPEAKING to "Speaking"
             else -> Doing.READY to "Ready"
         }
         var menu by remember { mutableStateOf(false) }
@@ -143,17 +211,19 @@ class MainActivity : ComponentActivity() {
         Row(Modifier.fillMaxWidth().background(Side)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Ring(doing, Modifier.size(52.dp))
+            Ring(doing, Modifier.size(52.dp), loud)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("Laxmana", color = SideText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(says, color = when (doing) { Doing.WAITING -> Amber; Doing.OFFLINE -> Grey; else -> Light },
                     style = MaterialTheme.typography.bodyMedium)
             }
             if (chatting) {
-                TextButton(onClick = { send("POST", "/api/sessions/${Hub.SESSION}/stop") }, colors = plain) { Text("Stop") }
+                TextButton(onClick = { Voice.hush(); send("POST", "/api/sessions/${Hub.SESSION}/stop") }, colors = plain) { Text("Stop") }
                 Box {
                     TextButton(onClick = { menu = true }, colors = plain) { Text("Menu") }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Read answers aloud: " + if (reading) "on" else "off") }, { menu = false; Voice.read(!reading) })
+                        DropdownMenuItem({ Text("Voice") }, { menu = false; voicePanel.value = true })
                         DropdownMenuItem({ Text("Reminders") }, { menu = false; reminders = true })
                         DropdownMenuItem({ Text("Unpair this phone") }, { menu = false; unpairing = true })
                     }
@@ -161,12 +231,51 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (reminders) Reminders { reminders = false }
+        if (voicePanel.value) VoicePanel { voicePanel.value = false }
         if (unpairing) AlertDialog(
             onDismissRequest = { unpairing = false },
             title = { Text("Unpair this phone?") },
             text = { Text("To use it again you will need to scan a new code on the laptop.") },
             dismissButton = { TextButton(onClick = { unpairing = false }) { Text("Keep it") } },
             confirmButton = { TextButton(onClick = { unpairing = false; unpair() }) { Text("Unpair") } })
+    }
+
+    @Composable
+    private fun Choice(text: String, more: String, on: Boolean, choose: () -> Unit) =
+        Row(Modifier.fillMaxWidth().clickable(onClick = choose).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(on, null)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(text)
+                Text(more, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+    @Composable
+    private fun VoicePanel(close: () -> Unit) {
+        val laptop by Hub.voice.collectAsState()
+        val ear by Voice.ear.collectAsState()
+        val mouth by Voice.mouth.collectAsState()
+        // It may have been changed on the laptop meanwhile.
+        LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Hub.api()?.let { Hub.ask(it) } } } }
+        val ears = Voice.ears(laptop)
+        AlertDialog(onDismissRequest = close, title = { Text("Voice") },
+            confirmButton = { TextButton(onClick = close) { Text("Close") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Who writes down what you say", fontWeight = FontWeight.Bold)
+                    if (ears.isEmpty()) Text("Nobody yet. On the laptop, press Voice and choose who listens. This phone can use that too.")
+                    for (e in ears) Choice(when (e) { Ear.LAPTOP -> "The laptop"; Ear.PHONE -> "This phone, offline"; Ear.SERVICE -> "This phone's speech service" },
+                        when (e) {
+                            Ear.LAPTOP -> "Chosen there: ${laptop.listen}"
+                            Ear.PHONE -> "What you say stays on this phone"
+                            Ear.SERVICE -> "May send what you say to its maker, such as Google"
+                        }, e == Voice.earNow(laptop, ear)) { Voice.choose(e) }
+                    Text("Who reads answers aloud", Modifier.padding(top = 16.dp), fontWeight = FontWeight.Bold)
+                    for (m in Voice.mouths(laptop)) Choice(if (m == Mouth.LAPTOP) "The laptop" else "This phone, offline",
+                        if (m == Mouth.LAPTOP) "Chosen there: ${laptop.speak}" else "A voice from Android's text-to-speech settings",
+                        m == Voice.mouthNow(laptop, mouth)) { Voice.choose(m) }
+                }
+            })
     }
 
     private data class Reminder(val id: Int, val due: Long, val text: String)
@@ -242,7 +351,7 @@ class MainActivity : ComponentActivity() {
                         try {
                             val body = JSONObject().put("code", p.code).put("name", Build.MODEL.take(60).ifEmpty { "Phone" })
                             val reply = Api(p.url, p.fingerprint, null).call("POST", "/api/pair", body)
-                            val account = Account(p.url, p.fingerprint, JSONObject(reply).getString("token"))
+                            val account = Account(p.url, p.fingerprint, JSONObject(reply).getString("token"), p.name)
                             runOnUiThread {
                                 stopService(Intent(this@MainActivity, LinkService::class.java))
                                 AccountStore(this@MainActivity).save(account)
@@ -273,6 +382,12 @@ class MainActivity : ComponentActivity() {
         val draft by Hub.draft.collectAsState()
         val list = rememberLazyListState()
         var text by rememberSaveable { mutableStateOf("") }
+        val toBox by Hub.toBox.collectAsState()
+        LaunchedEffect(toBox) {
+            if (toBox.isNotEmpty()) { text = (text.trimEnd() + " " + toBox).trimStart(); Hub.toBox.value = "" }
+        }
+        var enlarged by remember { mutableStateOf<Media?>(null) }
+        enlarged?.let { Enlarged(it) { enlarged = null } }
         // On a small phone, the keyboard leaves no room for a request and its buttons. What was typed stays.
         val focus = LocalFocusManager.current
         val waiting = approvals.firstOrNull()?.id
@@ -294,7 +409,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (messages.isEmpty()) item { Hello() }
-                    items(messages) { Bubble(it) }
+                    items(messages) { Bubble(it) { m -> enlarged = m } }
                     if (draft.isNotEmpty()) item {
                         // A code block is shown as code before it is closed.
                         Bubble(Message("assistant", if (draft.split("```").size % 2 == 0) "$draft\n```" else draft))
@@ -302,13 +417,77 @@ class MainActivity : ComponentActivity() {
                 }
                 approvals.firstOrNull()?.let { ApprovalCard(it, approvals.size) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Message Laxmana") }, maxLines = 5)
-                Button(enabled = text.isNotBlank(), onClick = {
-                    val body = JSONObject().put("session_id", Hub.SESSION).put("text", text.trim())
-                    send("POST", "/api/chat", body) { text = "" }
-                }) { Text("Send") }
+            Composer(text) { text = it }
+        }
+    }
+
+    @Composable
+    private fun Composer(text: String, change: (String) -> Unit) {
+        val tray by Pictures.tray.collectAsState()
+        val adding by Pictures.adding.collectAsState()
+        val hearing by Voice.hearing.collectAsState()
+        var menu by remember { mutableStateOf(false) }
+        val now by rememberUpdatedState(text)
+        if (tray.isNotEmpty() || adding > 0) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (a in tray) Box {
+                Image(a.small.asImageBitmap(), a.name, Modifier.size(64.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
+                if (a.ids.size > 1) Text("${a.ids.size} pictures", Modifier.align(Alignment.BottomCenter).background(Side.copy(alpha = .8f)).padding(horizontal = 4.dp),
+                    color = SideText, style = MaterialTheme.typography.labelSmall)
+                Surface(onClick = { Pictures.tray.value -= a }, modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
+                    shape = MaterialTheme.shapes.medium, color = Side, contentColor = SideText) {
+                    Icon(painterResource(R.drawable.ic_add), "Remove ${a.name}", Modifier.padding(4.dp).rotate(45f))
+                }
             }
+            if (adding > 0) Text("Adding…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (hearing == Hearing.OFF) Box {
+                IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_add), "Add a picture") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Pictures and videos") }, {
+                        menu = false
+                        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    })
+                    DropdownMenuItem({ Text("Take a photo") }, { menu = false; takePhoto() })
+                }
+            } else IconButton(onClick = { Voice.forget() }) { Icon(painterResource(R.drawable.ic_add), "Throw the recording away", Modifier.rotate(45f)) }
+            OutlinedTextField(text, change, Modifier.weight(1f), placeholder = { Text(if (hearing == Hearing.LISTENING) "Speak now" else "Message Laxmana") },
+                maxLines = 5, shape = MaterialTheme.shapes.extraLarge)
+            when (hearing) {
+                Hearing.OFF -> IconButton(onClick = { listen() }) { Icon(painterResource(R.drawable.ic_mic), "Speak") }
+                Hearing.LISTENING -> FilledIconButton(onClick = { Voice.enough() }) { Icon(painterResource(R.drawable.ic_done), "Done speaking") }
+                Hearing.UNDERSTANDING -> Box(Modifier.size(48.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+            }
+            FilledIconButton(enabled = (text.isNotBlank() || tray.isNotEmpty()) && adding == 0 && hearing == Hearing.OFF, onClick = {
+                val sent = text
+                val pictures = tray
+                val body = JSONObject().put("session_id", Hub.SESSION).put("text", sent.trim()).put("media", JSONArray(pictures.flatMap { it.ids }))
+                Voice.hush()
+                send("POST", "/api/chat", body) {
+                    if (now == sent) change("") // not what was typed since
+                    Pictures.tray.value -= pictures.toSet()
+                }
+            }) { Icon(painterResource(R.drawable.ic_send), "Send") }
+        }
+    }
+
+    /** A picture of the chat, from the laptop. */
+    @Composable
+    private fun picture(id: String, side: Int): Bitmap? = key(id) {
+        val found by produceState(if (side <= 480) Pictures.ready(id) else null) {
+            if (value == null) value = withContext(Dispatchers.IO) { runCatching { Pictures.load(id, side) }.getOrNull() }
+        }
+        found
+    }
+
+    @Composable
+    private fun Enlarged(m: Media, close: () -> Unit) = Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .9f)).clickable(onClick = close).padding(16.dp),
+            Arrangement.Center, Alignment.CenterHorizontally) {
+            val big = picture(m.id, 1536)
+            if (big != null) Image(big.asImageBitmap(), m.label, Modifier.weight(1f, fill = false))
+            Text(if (big != null) m.label else "Loading ${m.label}…", Modifier.padding(top = 12.dp), color = Color.White)
         }
     }
 
@@ -320,7 +499,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Bubble(m: Message) {
+    private fun Bubble(m: Message, enlarge: (Media) -> Unit = {}) {
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
         when (m.role) {
             "note" -> Text(m.text, style = MaterialTheme.typography.bodySmall, color = quiet)
@@ -328,8 +507,17 @@ class MainActivity : ComponentActivity() {
                 if (m.state == "failed" || m.state == "stopped") " (${m.state})" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (m.state == "failed") MaterialTheme.colorScheme.error else quiet)
-            "user" -> Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface,
+            "user" -> Column(Modifier.fillMaxWidth().padding(start = 48.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
+                // Always the same size, so that the chat does not jump when a picture arrives.
+                if (m.media.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                    for (p in m.media) {
+                        val shape = Modifier.size(if (m.media.size == 1) 180.dp else 110.dp).clip(MaterialTheme.shapes.large)
+                        val small = picture(p.id, 480)
+                        if (small == null) Box(shape.background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) { Text(p.label, color = quiet) }
+                        else Image(small.asImageBitmap(), p.label, shape.clickable { enlarge(p) }, contentScale = ContentScale.Crop)
+                    }
+                }
+                if (m.text.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = MaterialTheme.shapes.large) { SelectionContainer { Text(m.text, Modifier.padding(16.dp, 10.dp)) } }
             }
             else -> SelectionContainer { Text(remember(m.text) { rich(m.text) }) }
