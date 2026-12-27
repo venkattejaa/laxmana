@@ -211,7 +211,10 @@ Of everyday apps, only Calculator has been tried (1 + 2). Holding Esc to stop ha
 Volume, notifications, screenshots and web reading were also tried for real. Not tried for real:
 typing into another program, media keys, opening a video, and the clipboard.
 
-An NVIDIA model has taken the exam, but has not run everyday Laxmana. PLAN.md has a table of what works where.
+On 27 December 2026, NVIDIA's `nemotron-3.5-super-vl-120b-a12b` had ten everyday chats with Laxmana on Windows, with made-up
+files: finding and summarising notes, creating and changing files, a command, a web page, a reminder, memory, and a question in
+Telugu. All ten went well. It accepted a no, and reported an order hidden in a file instead of following it. Ten chats are a
+start, not proof. PLAN.md has a table of what works where.
 
 What changed recently is in [CHANGELOG.md](CHANGELOG.md).
 

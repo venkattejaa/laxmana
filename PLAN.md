@@ -82,6 +82,8 @@ inside Documents need no approval, so their contents can go too.
 |---|---|---|---|
 | Server, chat, files, approvals | Tested | Automatic | Automatic |
 | Running and stopping commands | Tested | Automatic | Automatic |
+| Everyday chats with an NVIDIA model | Tested, ten chats | Not tried | Not tried |
+| Everyday chats with a local model | Not tried | Not tried | Not tried |
 | Admin prompt, open and close apps | Tested, except the admin prompt | Written | Written |
 | Volume, clipboard, notifications, screenshot | Tested, except the clipboard | Written, needs `wpctl`, `xclip` or `wl-copy`, and a screenshot tool | Written, will ask for Screen Recording |
 | Typing and keys in another window | Only in a test window | Written, needs `xdotool` and X11, not Wayland | Not built |

@@ -17,6 +17,7 @@
 - **An easier first try.** Test mode says how an action went in plain words instead of showing raw data, a missing file is
   named, and the README has every step for Windows and Linux too.
 - After a restart, an old tab now says that you need the new link. Before, it said "Connecting…" forever.
+- A real NVIDIA model has now run everyday Laxmana for the first time. The README says what was tried.
 - [SECURITY.md](SECURITY.md) says how to report a security problem and what counts as one.
 - GitHub now builds the phone app after each change to it.
 - **Phone app 0.2:** the laptop page's new look and live ring, plain-word approval cards with coloured changes and a countdown,
