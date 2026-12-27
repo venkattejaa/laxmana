@@ -18,7 +18,8 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 - **Android app.** Chat, and approve with fingerprint or PIN. It builds, but has not been tried on a phone yet.
 
 **Status: early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run so far.
-[PLAN.md](PLAN.md) has the design and a table of what works where. Reports from Linux and Mac users are very welcome.
+[PLAN.md](PLAN.md) has the design and a table of what works where. Reports from Linux and Mac users are very welcome:
+[CONTRIBUTING.md](CONTRIBUTING.md) says where help is needed most.
 
 ## How it works
 

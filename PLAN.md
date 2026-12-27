@@ -32,6 +32,8 @@ Nothing that changes the computer runs until you approve that exact action.
 | `laxmana/agent.py` | Model/tool loop. Stops repeated failing calls. |
 | `laxmana/context.py` | Fits a conversation to the model's limit and labels background text as information. |
 | `laxmana/providers.py` | NVIDIA, local OpenAI-compatible server, and a fake one for tests. |
+| `laxmana/connect.py` | Finds models on this computer, lists NVIDIA's, and checks a new key. |
+| `laxmana/vault.py` | Keeps keys in the system's password store. |
 | `laxmana/store.py` | Chats, memory, reminders, devices, audit log. |
 | `evals/` | An exam for models. Answers approvals by itself, so it uses recorders instead of real tools. |
 | `laxmana/server.py` | Login checks, chat, live events, pairing. |
@@ -68,23 +70,26 @@ inside Documents need no approval, so their contents can go too.
   the exact command line is shown.
 - The Documents folder and network address are detected. Your name, folders, limits and models are settings.
 
-### What works where (24 December 2026)
+### What works where (27 December 2026)
 
-"Written" means the code exists and passes against a pretend desktop in `tests/test_simulated.py`, but it has never run on
-that system. The pretend desktops are built from documentation, so they can share my misunderstandings.
+- **Tested**: used by hand on a real computer.
+- **Automatic**: the tests really run this on GitHub's Linux and Mac machines after every change
+  (`.github/workflows/tests.yml`). Nobody has told us yet how it goes in everyday use.
+- **Written**: the code exists and passes against a pretend desktop in `tests/test_simulated.py`, but it has never run on
+  that system. The pretend desktops are built from documentation, so they can share its mistakes and ours.
 
 | Part | Windows 11 | Linux | macOS |
 |---|---|---|---|
-| Server, page, chat, files, approvals | Tested | Written | Written |
-| Commands, admin prompt, open and close apps | Tested, except the admin prompt | Written | Written |
+| Server, chat, files, approvals | Tested | Automatic | Automatic |
+| Running and stopping commands | Tested | Automatic | Automatic |
+| Admin prompt, open and close apps | Tested, except the admin prompt | Written | Written |
 | Volume, clipboard, notifications, screenshot | Tested, except the clipboard | Written, needs `wpctl`, `xclip` or `wl-copy`, and a screenshot tool | Written, will ask for Screen Recording |
 | Typing and keys in another window | Only in a test window | Written, needs `xdotool` and X11, not Wayland | Not built |
 | Media keys | Written | Written, needs `playerctl` | Not built |
 | Buttons and fields in other apps, Esc to stop | Tested in a test window and Calculator; holding Esc not tried | Not built | Not built |
 
 To check on a real Mac: the admin dialog, Keychain, Screen Recording and notification permissions, opening apps by
-name, and links that point outside the allowed folders. `.github/workflows/tests.yml` runs the
-tests on all three systems after every change.
+name, and links that point outside the allowed folders.
 
 ## Dropped from the old Jarvis on purpose
 
