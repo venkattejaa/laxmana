@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import wave
 import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -69,6 +70,14 @@ def desktop_session():
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         os.environ["XDG_RUNTIME_DIR"] = folder
+        if os.environ["LAXMANA_DESKTOP"] == "wayland":
+            os.environ |= {"WLR_BACKENDS": "headless", "WLR_LIBINPUT_NO_DEVICES": "1", "WLR_RENDERER": "pixman"}
+            sway = subprocess.Popen(["sway", "-c", "/dev/null"])
+            os.environ["WAYLAND_DISPLAY"] = until(lambda: [p.name for p in Path(folder).glob("wayland-?")])[0]
+            yield
+            sway.kill()
+            sway.wait()
+            return
         started = [subprocess.Popen([p]) for p in ("openbox", "dunst", "pipewire")]
         until(lambda: "id: 0" in ask("pw-cli", "info", "0"))
         started.append(subprocess.Popen(["wireplumber"]))
@@ -202,6 +211,33 @@ def test_open_a_web_page(do):
     for p in browsers():
         p.kill()
     server.shutdown()
+
+
+@linux_only
+def test_media_keys(do, tmp_path):
+    songs = [tmp_path / "one.wav", tmp_path / "two.wav"]
+    for song in songs:
+        with wave.open(str(song), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(8000)
+            f.writeframes(bytes(2 * 8000 * 300))  # five minutes of silence
+    player = subprocess.Popen(["mpv", "--no-video", "--no-terminal", "--ao=null", "--idle", *map(str, songs)])
+
+    def press(action, *question):
+        result = do("media_control", action=action)
+        assert result["ok"], result
+        return lambda expected: until(lambda: expected in ask("playerctl", *question))
+    try:
+        until(lambda: ask("playerctl", "status") == "Playing")
+        press("play_pause", "status")("Paused")
+        press("play_pause", "status")("Playing")
+        press("next", "metadata", "xesam:url")("two.wav")
+        press("previous", "metadata", "xesam:url")("one.wav")
+        press("stop", "status")("Stopped")
+    finally:
+        player.kill()
+        player.wait()
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
-# Uses Laxmana's tools on a small real Linux desktop (X11): clipboard, sound, notifications, windows and typing.
-# mac.yml does the same on a Mac.
+# Uses Laxmana's tools on a small real Linux desktop: clipboard, sound, notifications, windows and typing on X11, and
+# the clipboard, apps and screenshots on Wayland.
+# mac.yml does this on a Mac.
 name: linux desktop
 on:
   push:
@@ -25,8 +26,14 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends xvfb xauth openbox dbus dunst libnotify-bin pipewire pipewire-bin \
-            wireplumber xclip xdotool scrot xterm mousepad libgtk-3-bin shared-mime-info \
-            adwaita-icon-theme librsvg2-common xdg-utils
-      - run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- uv run --frozen pytest -v -rA tests/test_real_desktop.py
+            wireplumber xclip xdotool scrot xterm mousepad mpv mpv-mpris playerctl libgtk-3-bin shared-mime-info \
+            adwaita-icon-theme librsvg2-common xdg-utils sway wl-clipboard grim
+      - name: On X11
+        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- uv run --frozen pytest -v -rA tests/test_real_desktop.py
         env:
           LAXMANA_DESKTOP: 1
+      - name: On Wayland
+        if: ${{ !cancelled() }}
+        run: dbus-run-session -- uv run --frozen pytest -v -rA tests/test_real_desktop.py -k "clipboard or picture"
+        env:
+          LAXMANA_DESKTOP: wayland
