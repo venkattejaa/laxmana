@@ -74,7 +74,7 @@ def test_pair_chat_approve_then_revoke(server):
         a = seen("approval")[0]["approval"]
         assert phone.post(f"/api/approvals/{a['id']}", json={"digest": a["digest"], "approve": True}).status_code == 200
         wait_for(lambda: seen("idle"), 20)
-        assert '"stdout": "42"' in seen("message")[-1]["content"]
+        assert seen("message")[-1]["content"] == "The command ran and printed:\n42"
         assert [(r["outcome"], r["who"]) for r in laptop.get("/api/audit").json()] == [
             ("ok", "Test phone"), ("started", "Test phone")]
 

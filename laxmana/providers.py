@@ -37,12 +37,31 @@ class FakeProvider:
     async def complete(self, messages, tools) -> Reply:
         last = messages[-1]
         if last["role"] == "tool":
-            return Reply(f"Tool result: {last['content']}")
+            return Reply(_in_words(last["content"]))
         said = last["content"].split("\n\n<background>")[0]
         for prefix, name, arg in (("run:", "run_command", "command"), ("read:", "read_file", "path")):
             if said.lower().startswith(prefix):
                 return Reply("", [Call("fake-1", name, {arg: said[len(prefix):].strip()})])
         return Reply(f"(test mode, no AI connected) You said: {said}")
+
+
+def _in_words(content: str) -> str:
+    """How an action went. Usually the model says it, but test mode has none."""
+    result = _json_or_none(content)
+    if not isinstance(result, dict):
+        return content
+    if "exit_code" in result:
+        if note := result.get("note"):
+            head = f"The command was {note}"
+        else:
+            head = "The command ran" if result["ok"] else f"The command failed (code {result['exit_code']})"
+        printed = "\n".join(p for p in (result.get("stdout"), result.get("stderr")) if p)
+        return f"{head} and printed:\n{printed}" if printed else f"{head} and printed nothing."
+    if result.get("ok"):
+        part = f"\n\n(Lines {result['lines']}.)" if "lines" in result else ""
+        return (result.get("text") or "The file is empty.") + part
+    error = str(result.get("error", "")).removeprefix("not done: ").replace("the user", "you")
+    return f"Not done: {error}."
 
 
 class OpenAIProvider:

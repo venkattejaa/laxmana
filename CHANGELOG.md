@@ -14,6 +14,9 @@
 - Ollama's cloud models are no longer listed as running on this computer.
 - **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat
   has read anything from outside, saving a fact asks you first and shows the exact words.
+- **An easier first try.** Test mode says how an action went in plain words instead of showing raw data, a missing file is
+  named, and the README has every step for Windows and Linux too.
+- [SECURITY.md](SECURITY.md) says how to report a security problem and what counts as one.
 - GitHub now builds the phone app after each change to it.
 - **Phone app 0.2:** the laptop page's new look and live ring, plain-word approval cards with coloured changes and a countdown,
   a reminders list, and a question before unpairing. The file is 12 MB instead of 32. Not yet run on a phone.

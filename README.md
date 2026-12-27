@@ -64,7 +64,7 @@ Laxmana is new on the Mac, so expect rough edges and please report them. It need
    | `hello` | It repeats your message. |
    | `run: echo hello` | A card asks first. After **Allow once** you see `hello`. |
    | `run: sleep 30` | Allow it, then press Esc twice. It stops. |
-   | `read: notes.txt` | It reads that file from Documents, without asking. |
+   | `read: notes.txt` | It shows that file from Documents without asking, or says there is none. |
 
 5. For a real assistant, [connect a model](#connect-a-model). Test mode only understands `run:` and `read:`.
 
@@ -83,13 +83,31 @@ the message you saw. Leave out the link from step 3 and any keys. Running `uv ru
 
 ## Start it on Windows or Linux
 
-Install [uv](https://docs.astral.sh/uv/), then, from the project folder:
+1. Install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself, and [Git](https://git-scm.com/downloads)
+   if you don't have it. On Windows, in PowerShell:
 
-```
-uv run python -m laxmana serve
-```
+   ```powershell
+   winget install --id astral-sh.uv -e
+   winget install --id Git.Git -e
+   ```
 
-Steps 3 to 5 above are the same. The first start downloads Python packages; after that, test mode needs no internet.
+   On Linux, install Git with your package manager, and uv with:
+
+   ```sh
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+2. Close the terminal and open it again. Then get Laxmana and start it:
+
+   ```
+   git clone https://github.com/venkattejaa/laxmana.git
+   cd laxmana
+   uv run python -m laxmana serve
+   ```
+
+3. Go on with steps 3 to 5 above. The first start downloads Python packages. After that, test mode needs no internet.
+
+**To update later,** stop Laxmana, run `git pull` in its folder and start it again. Your chats and settings stay.
 
 ## Connect a model
 
