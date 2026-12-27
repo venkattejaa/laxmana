@@ -275,6 +275,12 @@ def test_a_request_from_another_chat_says_so(page, laxmana, ran):
     expect(page.locator(".msg")).to_have_count(0)
 
 
+def test_a_low_laptop_screen_shows_the_whole_side_bar(page):
+    page.set_viewport_size({"width": 1366, "height": 625})  # what a browser leaves of 1366 x 768
+    for part in ("#ring", "#show-memory", "#connect", "#status"):
+        expect(page.locator(part)).to_be_in_viewport(ratio=1)
+
+
 def test_new_chat_and_delete(page, laxmana):
     send(page, "first chat")
     expect(answers(page)).to_have_text("ok")

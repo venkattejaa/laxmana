@@ -121,6 +121,17 @@ dialog a { color: var(--accent); }
   aside.open #tools { display: flex; }
   nav { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
 }
+/* On a low screen, such as 1366 x 768, the Model button must not fall off the bottom. */
+@media (min-width: 861px) and (max-height: 800px) {
+  aside { padding: 14px 16px 10px; gap: 10px; }
+  #who { display: flex; align-items: center; gap: 12px; text-align: left; }
+  #who > div { flex: 1; min-width: 0; }
+  #ring { width: 60px; height: 60px; margin: 0; }
+  h1 { font-size: 20px; }
+  nav { margin: 4px 0; }
+  nav button { min-height: 32px; padding-block: 2px; }
+  #status { padding-top: 4px; }
+}
 
 /* All movement lives here, so people who turn animation off get none of it. */
 @media (prefers-reduced-motion: no-preference) {
