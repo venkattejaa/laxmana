@@ -19,12 +19,12 @@ def main():
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--only", choices=[s.name for s in SCENARIOS], nargs="+")
     args = p.parse_args()
-    settings = dataclasses.replace(config.load(), provider=args.provider)
+    settings = dataclasses.replace(config.load(), provider=args.provider, backups=[])  # one model at a time
     if args.model:
-        if args.provider != "nvidia":
-            p.error("--model only works with --provider nvidia")
+        if args.provider in ("fake", "local"):
+            p.error("--model only works with a cloud service")
         settings.model = args.model
-    if args.provider == "nvidia":
+    if args.provider not in ("fake", "local"):
         print("This sends made-up questions, files and tool results to NVIDIA, never your own files or chats. If the model "
               "asks about this computer, it is told the processor, memory, disk and battery levels.")
     try:

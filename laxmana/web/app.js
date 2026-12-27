@@ -264,20 +264,56 @@ async function useModel(choice, place) {
   $("panel").close();
   say("note", "Now using " + model.name + ".");
 }
-function picker(names, chosen, use) {
-  const list = el("select"), go = el("button", "Use this model", "main"), line = el("div", undefined, "line");
+const plain = ({ provider, model, url }) => (provider === "local" ? { provider, model, url } : { provider, model });
+async function setBackups(list, place) {
+  try { showModel(await api("POST", "/api/backups", { backups: list.map(plain) })); fillOrder(); }
+  catch (e) { place.append(problem(e.message)); }
+}
+
+// Who answers, and who takes over when that one can't.
+let order = null;
+function fillOrder() {
+  const list = model.backups || [];
+  const nodes = [row("1.  " + model.name)];
+  list.forEach((b, i) => {
+    const r = row(`${i + 2}.  ${b.name}`), all = el("span", undefined, "buttons");
+    const button = (label, title, change, off) => {
+      const btn = el("button", label);
+      btn.title = title;
+      btn.setAttribute("aria-label", `${title}: ${b.name}`);
+      btn.disabled = off;
+      btn.onclick = () => { const next = [...list]; change(next); setBackups(next, order); };
+      all.append(btn);
+    };
+    button("↑", "Move up", (n) => n.splice(i - 1, 0, ...n.splice(i, 1)), i === 0);
+    button("↓", "Move down", (n) => n.splice(i + 1, 0, ...n.splice(i, 1)), i === list.length - 1);
+    button("Remove", "Remove backup", (n) => n.splice(i, 1), false);
+    r.append(all);
+    nodes.push(r);
+  });
+  nodes.push(el("p", model.provider === "fake" ? "Choose a model below."
+    : list.length ? "When one reaches its limit or is down, the next one answers, and the chat tells you."
+    : "Add a backup below, and it answers when this one reaches its limit or is down.", "quiet"));
+  order.replaceChildren(...nodes);
+}
+
+function picker(names, chosen, choice) {
+  const list = el("select"), go = el("button", "Use this model", "main"), more = el("button", "Add as backup"), line = el("div", undefined, "line");
   list.append(...names.map((n) => new Option(n, n)));
   if (names.includes(chosen)) list.value = chosen;
   list.setAttribute("aria-label", "Model");
-  go.onclick = async () => { 
-    line.parentNode.querySelector(".problem")?.remove();
-    go.disabled = true;
-    go.textContent = "Checking…";
-    await use(list.value, line.parentNode);
-    go.disabled = false;
-    go.textContent = "Use this model";
+  const press = (button, work) => async () => {
+    const label = button.textContent, place = line.parentNode;
+    place.querySelector(".problem")?.remove();
+    go.disabled = more.disabled = true;
+    button.textContent = "Checking…";
+    await work(choice(list.value), place);
+    go.disabled = more.disabled = false;
+    button.textContent = label;
   };
-  line.append(list, go);
+  go.onclick = press(go, useModel);
+  more.onclick = press(more, (c, place) => (model.provider === "fake" ? useModel(c, place) : setBackups([...(model.backups || []), c], place)));
+  line.append(list, go, more);
   return line;
 }
 
@@ -290,7 +326,7 @@ async function fillLocal(box, address = "") {
   for (const f of found) {
     const group = el("div");
     group.append(el("p", f.name, "found"), f.models.length
-      ? picker(f.models, model.model, (name, place) => useModel({ provider: "local", model: name, url: f.url }, place))
+      ? picker(f.models, model.model, (name) => ({ provider: "local", model: name, url: f.url }))
       : el("p", "It is running, but has no chat model yet. Download one in that app, then scan again."));
     if (f.name === "Ollama") group.append(el("p", "Ollama often keeps too little of a chat. If answers ignore your tools, raise its context length to 16k or more in Ollama's settings.", "quiet"));
     nodes.push(group);
@@ -308,50 +344,99 @@ async function fillLocal(box, address = "") {
   box.replaceChildren(...nodes, line);
 }
 
-async function fillNvidia(box) {
+// One cloud service: its keys, as many as you like, and its models.
+async function fillService(box, id) {
   box.replaceChildren(el("p", "Loading…"));
-  let info;
-  try { info = await api("GET", "/api/models/nvidia"); } catch (e) { return box.replaceChildren(problem(e.message)); }
-  const about = el("p", "With NVIDIA, your messages, saved facts and whatever the tools read are sent to NVIDIA.");
-  if (!info.key_saved) {
-    const how = el("p", "Get a free key at "), link = el("a", "build.nvidia.com"), key = el("input"), save = el("button", "Check and save key", "main"), line = el("div", undefined, "line");
-    link.href = "https://build.nvidia.com";
+  let list, info;
+  try { [list, info] = await Promise.all([api("GET", "/api/services"), api("GET", "/api/models/" + id)]); }
+  catch (e) { return box.replaceChildren(problem(e.message)); }
+  if (box.dataset.service !== id) return; // another one was chosen meanwhile
+  const service = list.find((s) => s.id === id), name = service.name, nodes = [];
+  const again = (r) => { if (r?.model) { showModel(r.model); fillOrder(); } return fillService(box, id); };
+  nodes.push(el("p", `With ${name}, your messages, saved facts and whatever the tools read are sent to ${name}.`));
+  for (const k of service.keys) {
+    nodes.push(row(`Key ending in ${k.ends}`, "Remove key", async () => {
+      try { await again(await api("DELETE", `/api/keys/${id}?name=${encodeURIComponent(k.name)}`)); } catch (e) { box.append(problem(e.message)); }
+    }));
+  }
+  const key = el("input"), save = el("button", "Check and save key", service.keys.length ? "" : "main"), line = el("div", undefined, "line");
+  key.type = "password";
+  key.autocomplete = "off";
+  key.placeholder = service.keys.length ? "Another key" : id === "nvidia" ? "nvapi-…" : "Key";
+  key.setAttribute("aria-label", name + " key");
+  save.onclick = async () => {
+    box.querySelector(".problem")?.remove();
+    save.disabled = true;
+    save.textContent = "Checking…";
+    try { await api("POST", "/api/keys/" + id, { key: key.value }); key.value = ""; return again(); }
+    catch (e) { box.append(problem(e.message)); }
+    save.disabled = false;
+    save.textContent = "Check and save key";
+  };
+  key.onkeydown = (ev) => { if (ev.key === "Enter") save.click(); };
+  line.append(key, save);
+  nodes.push(line);
+  const how = el("p", "", "quiet");
+  if (service.page) {
+    const link = el("a", new URL(service.page).hostname);
+    link.href = service.page;
     link.target = "_blank";
     link.rel = "noreferrer";
-    how.append(link, ". It is kept in this computer's password store, not in a file.");
-    key.type = "password";
-    key.autocomplete = "off";
-    key.placeholder = "nvapi-…";
-    key.setAttribute("aria-label", "NVIDIA key");
-    save.onclick = async () => {
-      box.querySelector(".problem")?.remove();
-      save.disabled = true;
-      save.textContent = "Checking…";
-      try { await api("POST", "/api/keys/nvidia", { key: key.value }); key.value = ""; return fillNvidia(box); }
-      catch (e) { box.append(problem(e.message)); }
-      save.disabled = false;
-      save.textContent = "Check and save key";
-    };
-    key.onkeydown = (ev) => { if (ev.key === "Enter") save.click(); };
-    line.append(key, save);
-    return box.replaceChildren(about, how, line);
+    how.append("Get a key at ", link, ". ");
   }
-  const names = info.models.length ? info.models : [info.suggested];
-  const forget = row("A key is saved.", "Remove key", async () => {
-    try { showModel((await api("DELETE", "/api/keys/nvidia")).model); fillNvidia(box); } catch (e) { box.append(problem(e.message)); }
-  });
-  box.replaceChildren(about, forget, picker(names, model.provider === "nvidia" ? model.model : info.suggested,
-    (name, place) => useModel({ provider: "nvidia", model: name }, place)));
-  if (info.problem) box.append(problem(info.problem));
+  how.append("Keys are kept in this computer's password store, not in a file. " + (service.keys.length
+    ? "Add as many as you like: when one reaches its limit, the next one is used. Keys of the same account often share one limit, so a second service helps more."
+    : ""));
+  nodes.push(how);
+  if (service.keys.length && info.models.length + info.suggested.length) {
+    nodes.push(picker(info.models.length ? info.models : [info.suggested], model.provider === id ? model.model : info.suggested,
+      (m) => ({ provider: id, model: m })));
+  }
+  if (info.problem) nodes.push(problem(info.problem));
+  if (service.own) nodes.push(row("You added this service.", "Remove service", async () => {
+    try { showModel(await api("DELETE", "/api/services/" + id)); connect(); } catch (e) { box.append(problem(e.message)); }
+  }));
+  box.replaceChildren(...nodes);
+}
+
+async function fillCloud(place, wanted) {
+  let list;
+  try { list = await api("GET", "/api/services"); } catch (e) { return place.replaceChildren(problem(e.message)); }
+  const choose = el("select"), box = el("div"), line = el("div", undefined, "line");
+  choose.setAttribute("aria-label", "Service");
+  choose.append(...list.map((s) => new Option(s.name + (s.keys.length ? ` (${s.keys.length} ${s.keys.length === 1 ? "key" : "keys"})` : ""), s.id)),
+    new Option("Another service…", ""));
+  const show = () => {
+    box.dataset.service = choose.value;
+    if (choose.value) return fillService(box, choose.value);
+    const url = el("input"), add = el("button", "Add service", "main"), l = el("div", undefined, "line");
+    url.placeholder = "https://api.example.com/v1";
+    url.setAttribute("aria-label", "Address of the service");
+    add.onclick = async () => {
+      box.querySelector(".problem")?.remove();
+      try { fillCloud(place, (await api("POST", "/api/services", { url: url.value })).id); } catch (e) { box.append(problem(e.message)); }
+    };
+    url.onkeydown = (ev) => { if (ev.key === "Enter") add.click(); };
+    l.append(url, add);
+    box.replaceChildren(el("p", "Any service that works with OpenAI's clients. Use the address from its instructions."), l);
+  };
+  const withKeys = list.find((s) => s.keys.length);
+  choose.value = wanted || (list.some((s) => s.id === model.provider) ? model.provider : withKeys?.id || "nvidia");
+  choose.onchange = show;
+  line.append(choose);
+  place.replaceChildren(line, box);
+  show();
 }
 
 function connect() {
   const here = el("div"), cloud = el("div"), test = el("div"), off = el("button", "Use test mode");
   off.onclick = () => useModel({ provider: "fake" }, test);
   test.append(el("p", "Repeats what you type, and understands run: and read:. Nothing leaves this computer."), off);
-  open("Connect a model", el("p", "Now: " + model.name), part("On this computer", here), part("NVIDIA (cloud)", cloud), part("Test mode, no AI", test));
+  order = el("div");
+  open("Models", part("Who answers", order), part("On this computer", here), part("In the cloud", cloud), part("Test mode, no AI", test));
+  fillOrder();
   fillLocal(here);
-  fillNvidia(cloud);
+  fillCloud(cloud);
 }
 $("connect").onclick = connect;
 

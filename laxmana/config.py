@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import services
+
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -21,7 +23,7 @@ def documents_folder() -> Path:
 
 
 DOCUMENTS = documents_folder()
-PROVIDERS = ("fake", "nvidia", "local")
+PROVIDERS = ("fake", "local", *services.SERVICES)
 
 
 @dataclass
@@ -33,17 +35,21 @@ class Settings:
     protected: list[Path] = field(default_factory=lambda: [PROJECT_DIR, DOCUMENTS / "LEO-LFM"])
     owner: str = field(default_factory=getpass.getuser)  # what Laxmana calls you
     instructions: str = ""  # standing instructions, edited on the laptop page and never by the model
-    provider: str = "fake"  # fake | nvidia | local
-    model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    provider: str = "fake"  # fake | local | the id of a cloud service, such as nvidia
+    model: str = services.SERVICES["nvidia"].asks
     nvidia_url: str = "https://integrate.api.nvidia.com/v1"
     local_url: str = "http://127.0.0.1:8000/v1"
     local_model: str = "auto"
+    # Who answers when the model above can't: {"provider", "model", "url" for this computer}, in this order.
+    backups: list[dict] = field(default_factory=list)
+    keys: dict[str, list[str]] = field(default_factory=dict)  # service -> names of more keys in the password store
+    services: dict[str, str] = field(default_factory=dict)  # services the user added: id -> address
     approval_seconds: int = 120
     command_seconds: int = 120
     # The big Nemotron model can think for minutes; the old Jarvis used these same limits.
     model_seconds: int = 1200
-    max_tokens: int = 32768
-    context_tokens: int = 128_000  # how much the NVIDIA model can take in and write together
+    max_tokens: int = 32768  # the longest answer. Services other than NVIDIA get at most 8192
+    context_tokens: int = 128_000  # how much a cloud model can take in and write together
     local_context_tokens: int = 8192  # used only if the server on this computer doesn't say
     port: int = 47800
     lan_port: int = 47801
@@ -65,7 +71,7 @@ def load(data_dir: Path | None = None) -> Settings:
             if key == "protected":  # may add folders, never remove the built-in ones
                 value = s.protected + [Path(v) for v in value]
             setattr(s, key, value)
-    if s.provider not in PROVIDERS:
+    if s.provider not in ("fake", "local", *services.everything(s)):
         raise ValueError(f"unknown provider: {s.provider}")
     return s
 

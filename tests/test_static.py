@@ -28,5 +28,5 @@ def test_only_three_modules_can_act(path):
 
 
 def test_old_password_is_never_imported():
-    from laxmana import vault
-    assert not any("SUDO" in n or "PASS" in n for n in vault.ALLOWED)
+    from laxmana import services
+    assert not any(services.owner_of(n) for n in ("SUDO_PASSWORD", "SUDO_PASS", "NVIDIA_NIM_KEY_1_PASS", "PASSWORD"))

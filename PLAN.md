@@ -8,7 +8,7 @@ Nothing that changes the computer runs until you approve that exact action.
 ```
  Laptop browser --http 127.0.0.1:47800--+
                                         +--> FastAPI server --> Agent loop --> Model provider
- Android app ----https LAN:47801--------+         |                |            (nvidia | local | fake)
+ Android app ----https LAN:47801--------+         |                |            (cloud | local | fake)
    (opt-in, pinned certificate)                   |                v
                                                   |        Gate.dispatch()   <- the only way to a tool
                                                   |          |          |
@@ -31,8 +31,10 @@ Nothing that changes the computer runs until you approve that exact action.
 | `laxmana/paths.py` | Allowed folders, secret-file blocking, secret redaction. |
 | `laxmana/agent.py` | Model/tool loop. Stops repeated failing calls. |
 | `laxmana/context.py` | Fits a conversation to the model's limit and labels background text as information. |
-| `laxmana/providers.py` | NVIDIA, local OpenAI-compatible server, and a fake one for tests. |
-| `laxmana/connect.py` | Finds models on this computer, lists NVIDIA's, and checks a new key. |
+| `laxmana/providers.py` | Cloud services and local servers that speak OpenAI's language, and a fake one for tests. |
+| `laxmana/services.py` | The cloud services, and the names of the keys saved for them. |
+| `laxmana/router.py` | Who answers: the next key or backup takes over at a limit or when a service is down. |
+| `laxmana/connect.py` | Finds models on this computer, lists those of a service, and checks a new key. |
 | `laxmana/vault.py` | Keeps keys in the system's password store. |
 | `laxmana/store.py` | Chats, memory, reminders, devices, audit log. |
 | `evals/` | An exam for models. Answers approvals by itself, so it uses recorders instead of real tools. |
@@ -59,7 +61,7 @@ Nothing that changes the computer runs until you approve that exact action.
 **Known limits.** Once you approve a command it runs with your full user rights, so read it first.
 A model can still follow an order hidden in a file or a saved fact. The approval card is what stops it.
 Stop and the time limit end normal commands, but may not end an admin command that has already started.
-With the NVIDIA provider, your messages, recalled memories and tool output leave the laptop. File reads
+With a cloud service, your messages, recalled memories and tool output leave the laptop. File reads
 inside Documents need no approval, so their contents can go too.
 
 ## Dynamic and platform independent

@@ -12,9 +12,6 @@ import keyring
 import keyring.errors
 
 SERVICE = "Laxmana"
-# Only these names are ever imported. SUDO_PASSWORD is left out on purpose.
-ALLOWED = ["NVIDIA_NIM_KEY_1", "FISH_AUDIO_API_KEY", "FISH_AUDIO_REF_ID", "SARVAM_API_KEY",
-           "DEEPGRAM_API_KEY", "MURF_API_KEY"]
 
 
 def get(name: str) -> str | None:
@@ -40,12 +37,12 @@ def forget(name: str):
         pass  # it was not there
 
 
-def import_env(path: Path) -> list[str]:
-    """Copy allowed keys out of an old .env. Returns names only; values are never printed."""
+def import_env(path: Path, wanted) -> list[str]:
+    """Copy the keys whose names are wanted out of an old .env. Returns names only; values are never printed."""
     saved = []
     for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         m = re.match(r"\s*(?:export\s+)?(\w+)\s*=\s*(.*?)\s*$", line)
-        if m and m.group(1) in ALLOWED:
+        if m and wanted(m.group(1)):
             value = m.group(2).strip("\"'")
             if value:
                 keyring.set_password(SERVICE, m.group(1), value)

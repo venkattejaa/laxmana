@@ -5,6 +5,7 @@ and take a third argument, show(text), to call with everything the user may see 
 """
 
 import asyncio
+import email.utils
 import json
 import re
 import time
@@ -13,8 +14,9 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from . import connect, context, vault
+from . import connect, context, services
 from .paths import redact
+from .router import PATIENCE, Route, Router, Unavailable
 
 SHOW_EVERY = 0.15  # seconds between two looks at an unfinished answer
 
@@ -71,24 +73,33 @@ def _in_words(content: str) -> str:
 
 
 class OpenAIProvider:
+    """Any server that speaks OpenAI's language"""
     streams = True
+    tries = 3
+    retry_wait = 3.0  # seconds
+    name = "The model server"
 
     def __init__(self, base_url: str, model: str, key: str = "", text_calls: bool = False,
                  seconds: int = 1200, max_tokens: int = 32768, context_tokens: int = 128_000,
-                 retry_wait: float = 3, transport=None):
+                 retry_wait: float | None = None, transport=None):
         self.room = context_tokens - max_tokens  # tokens left for the conversation and the tool list
-        self.retry_wait = retry_wait
+        if retry_wait is not None:
+            self.retry_wait = retry_wait
         self.seconds, self.max_tokens, self.transport = seconds, max_tokens, transport
         self.url, self.model, self.text_calls = base_url.rstrip("/") + "/chat/completions", model, text_calls
         # A chat with a model on this computer must not leave through a proxy.
         self.proxy = httpx.URL(base_url).host not in ("127.0.0.1", "localhost")
-        self.headers = {"Authorization": f"Bearer {key}"} if key else {}
+        self.key, self.headers = key, {"Authorization": f"Bearer {key}"} if key else {}
+        self.limits = {"temperature": 0.3, "max_tokens": max_tokens}
         self.extra = {}  # more settings for every request
+
+    def _hide(self, text: str) -> str:
+        return redact(text.replace(self.key, "[REDACTED]") if self.key else text)
 
     async def complete(self, messages, tools, show=None) -> Reply:
         """show(text) gets the answer so far, again and again while it is written. An empty text means it starts again."""
         body = {"model": self.model, "messages": context.tidy(messages), "tools": tools, "tool_choice": "auto",
-                "temperature": 0.3, "max_tokens": self.max_tokens, **self.extra}
+                **self.limits, **self.extra}
         if show and self.streams:
             body["stream"] = True
         timeout = httpx.Timeout(self.seconds, connect=15)
@@ -99,8 +110,9 @@ class OpenAIProvider:
             raise RuntimeError(f"the model did not answer within {self.seconds} seconds") from None
 
     async def _ask(self, client, body, show) -> Reply:
-        for attempt in range(3):
+        for attempt in range(self.tries):
             choice = None
+            last = attempt == self.tries - 1
             try:
                 async with client.stream("POST", self.url, json=body, headers=self.headers) as r:
                     if r.status_code == 200 and "text/event-stream" in r.headers.get("content-type", ""):
@@ -108,33 +120,43 @@ class OpenAIProvider:
                     else:
                         await r.aread()
             except httpx.ConnectError:
-                raise RuntimeError("Could not connect to the model server. Start it, or press the Model button to choose another.") from None
+                raise Unavailable("Could not connect to the model server. Start it, or press the Model button to choose another.", "down") from None
             except httpx.TimeoutException:
                 raise
             except httpx.TransportError:  # the connection dropped part-way
                 if show:
                     show("")
-                if attempt == 2:
-                    raise RuntimeError("the connection to the model server kept dropping") from None
+                if last:
+                    raise Unavailable("the connection to the model server kept dropping", "down") from None
             else:
-                if "stream" in body and r.status_code in (400, 500, 501) and attempt < 2 and re.search(r"\bstream", r.text):
+                if "stream" in body and r.status_code in (400, 500, 501) and re.search(r"\bstream", r.text):
                     self.streams = False  # older servers, such as llama.cpp's, can't do it together with tools
-                    del body["stream"]
-                    continue
-                if r.status_code not in (429, 502, 503) or attempt == 2:
+                    return await self._ask(client, {k: v for k, v in body.items() if k != "stream"}, show)
+                asked = _wait(r.headers.get("retry-after")) or 0
+                if r.status_code not in (429, 502, 503, 529) or last or asked > PATIENCE:
                     break
+                await asyncio.sleep(asked)
             await asyncio.sleep(self.retry_wait * 2**attempt)
         if choice:
             return self._reply(choice, "")
         if r.status_code == 400 and "does not support tools" in r.text:  # what Ollama says
             raise RuntimeError(f"{self.model} can't use tools, so it can't run Laxmana. Choose another model.")
+        if r.status_code == 429 or (r.status_code == 413 and "rate_limit" in r.text):  # Groq says 413 when one request is over it
+            raise Unavailable(f"{self.name} has reached its limit for now. Wait a little, or press the Model button to add another "
+                              f"key or model. ({self._hide(r.text[:200])})", "limit", _wait(r.headers.get("retry-after")))
+        if r.status_code in (401, 403) and self.key:
+            raise Unavailable(f"{self.name} did not accept the key ({r.status_code}). Press the Model button to replace it.", "key")
+        if r.status_code == 402:
+            raise Unavailable(f"{self.name} says there is no credit left. Press the Model button to choose another model.", "key")
         if r.status_code in (400, 413) and TOO_LONG.search(r.text):
             raise RuntimeError(f"your message is too long for the room that {self.model} has. Send a shorter one, or a file "
                                "name instead of its text.")
         if r.status_code in (404, 410):
-            raise RuntimeError(f"the model server does not have {self.model}. Choose another model.")
+            raise Unavailable(f"{self.name} does not have {self.model}. Choose another model.", "model")
+        if r.status_code in (500, 502, 503, 504, 529):
+            raise Unavailable(f"{self.name} answered {r.status_code}: {self._hide(r.text[:300])}", "down")
         if r.status_code != 200:
-            raise RuntimeError(f"model server answered {r.status_code}: {redact(r.text[:300])}")
+            raise RuntimeError(f"model server answered {r.status_code}: {self._hide(r.text[:300])}")
         try:
             choice = r.json()["choices"][0]
         except UNREADABLE:
@@ -155,7 +177,7 @@ class OpenAIProvider:
                 try:
                     chunk = json.loads(data)
                     if why := chunk if kind == "error" else chunk.get("error"):
-                        raise RuntimeError(f"model server answered: {redact(str(why)[:300])}")
+                        raise RuntimeError(f"model server answered: {self._hide(str(why)[:300])}")
                     for choice in (chunk.get("choices") or [])[:1]:
                         delta = choice.get("delta") or {}
                         text += delta.get("content") or ""
@@ -192,6 +214,7 @@ class LocalProvider(OpenAIProvider):
 
     def __init__(self, base_url: str, model: str, **options):
         super().__init__(base_url, model, text_calls=True, max_tokens=1024, **options)
+        self.name = "The model server on this computer"
         self.base_url, self.asked = base_url, float("-inf")
 
     async def complete(self, messages, tools, show=None) -> Reply:
@@ -207,6 +230,8 @@ class LocalProvider(OpenAIProvider):
             return await super().complete(messages, tools, show)
         except _ThoughtTooLong:
             pass
+        except Unavailable:
+            raise
         except RuntimeError:
             self.extra = {}  # this server may refuse the setting
         raise RuntimeError(f"{self.model} used up its room ({self.max_tokens} tokens) by thinking, before it could answer. Raise "
@@ -229,7 +254,7 @@ class LocalProvider(OpenAIProvider):
                 f"{self.model} has room for only {tokens:,} tokens, and Laxmana needs at least {self.NEEDS:,}. Raise the "
                 "context length in the settings of the app that runs it (16,000 is better, but takes more memory). "
                 "Then send your message again.")
-        self.max_tokens = 1024 if tokens < 12_000 else min(tokens // 4, 8192)
+        self.max_tokens = self.limits["max_tokens"] = 1024 if tokens < 12_000 else min(tokens // 4, 8192)
         self.room = tokens - self.max_tokens
         self.asked = time.monotonic()
 
@@ -241,6 +266,20 @@ class _ThoughtTooLong(Exception):
 def _thinks(message: dict) -> bool:
     """Servers put a model's private thinking in a field of its own, or leave it in the answer."""
     return bool(message.get("reasoning") or message.get("reasoning_content") or "<think>" in (message.get("content") or ""))
+
+
+def _wait(text: str | None) -> float | None:
+    """Seconds from a Retry-After header, which can also hold a date."""
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            seconds = email.utils.parsedate_to_datetime(text).timestamp() - time.time()
+        except (ValueError, TypeError):
+            return None
+    return min(max(seconds, 0.0), 86_400.0) if seconds == seconds else None
 
 
 # What Ollama, llama.cpp, vLLM and LM Studio say when a request does not fit
@@ -315,24 +354,67 @@ def parse_reply(message: dict, text_calls: bool = False) -> Reply:
     return Reply(text, calls)
 
 
+def _name(settings, provider: str, model: str) -> str:
+    if provider == "local":
+        return f"This computer: {model}"
+    return f"{services.find(settings, provider).name}: {model.split('/')[-1]}"
+
+
+def choices(settings) -> list[dict]:
+    """The model in use and its backups, in the order they are asked. Empty in test mode."""
+    if settings.provider == "fake":
+        return []
+    first = {"provider": settings.provider, "model": settings.model}
+    if settings.provider == "local":
+        first = {"provider": "local", "model": settings.local_model, "url": settings.local_url}
+    known, out = services.everything(settings), []
+    for c in [first, *settings.backups]:
+        if (c["provider"] == "local" or c["provider"] in known) and c not in out:  # a service may have been removed
+            out.append(c)
+    return out
+
+
 def describe(settings) -> dict:
     """The model in use, in words for the page."""
-    model = {"nvidia": settings.model, "local": settings.local_model}.get(settings.provider, "")
-    name = {"nvidia": f"NVIDIA: {model.split('/')[-1]}", "local": f"This computer: {model}"}.get(settings.provider, "Test mode (no AI)")
-    return {"provider": settings.provider, "model": model, "name": name}
+    found = choices(settings)
+    if not found:
+        return {"provider": "fake", "model": "", "name": "Test mode (no AI)", "backups": []}
+    named = [{**c, "name": _name(settings, c["provider"], c["model"])} for c in found]
+    return {"provider": named[0]["provider"], "model": named[0]["model"], "name": named[0]["name"], "backups": named[1:]}
 
 
-def make(settings):
-    if settings.provider == "nvidia":
-        key = vault.get("NVIDIA_NIM_KEY_1")
-        if not key:
-            raise RuntimeError("No NVIDIA key saved. Press the Model button on the laptop page to add one.")
-        return OpenAIProvider(settings.nvidia_url, settings.model, key,
-                              seconds=settings.model_seconds, max_tokens=settings.max_tokens,
-                              context_tokens=settings.context_tokens)
-    if settings.provider == "local":
-        if connect.CLOUD.search(settings.local_model):
-            raise connect.not_here(settings.local_model)
-        return LocalProvider(settings.local_url, settings.local_model, seconds=settings.model_seconds,
-                             context_tokens=settings.local_context_tokens)
-    return FakeProvider()
+def _routes(settings, choice: dict) -> list[Route]:
+    """One route for a model on this computer, and one for each key of a cloud service."""
+    id, model = choice["provider"], choice["model"]
+    name = _name(settings, id, model)
+    if id == "local":
+        if connect.CLOUD.search(model):
+            raise connect.not_here(model)
+        return [Route(name, id, model, LocalProvider(choice["url"], model, seconds=settings.model_seconds,
+                                                     context_tokens=settings.local_context_tokens))]
+    service, out = services.find(settings, id), []
+    for key_name, key in services.keys(settings, id).items():
+        p = OpenAIProvider(services.url(settings, id), model, key, seconds=settings.model_seconds,
+                           max_tokens=min(settings.max_tokens, service.answer), context_tokens=settings.context_tokens)
+        p.name = service.name
+        if service.openai:  # its newer models refuse the older name, and any temperature but their own
+            p.limits = {"max_completion_tokens": p.max_tokens}
+        out.append(Route(name, id, model, p, key_name))
+    return out
+
+
+def make(settings, rests=None, tell=lambda text: None):
+    """The model in use, with its backups behind it. Raises RuntimeError if the first one can't be used."""
+    found = choices(settings)
+    if not found:
+        return FakeProvider()
+    routes = _routes(settings, found[0])
+    if not routes:
+        name = services.find(settings, found[0]["provider"]).name
+        raise RuntimeError(f"No {name} key saved. Press the Model button on the laptop page to add one.")
+    for choice in found[1:]:
+        try:
+            routes += _routes(settings, choice)
+        except RuntimeError as e:
+            tell(f"A backup is not used: {e}")
+    return Router(routes, rests, tell)

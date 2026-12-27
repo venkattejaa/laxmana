@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Many keys, many services, no waiting at a limit.** Save as many keys as you like for NVIDIA, Groq, Google Gemini, OpenRouter, Mistral, Cerebras, Sarvam, DeepSeek, OpenAI or a service of your own. When a key reaches its limit, the next one answers at once, and after the keys come your backup models. A chat only goes to models in your list, so a local one never turns into a cloud one by itself.
+- When a service says how long its limit lasts, Laxmana tells you, instead of trying again for nothing.
+
 ## 0.1.1 (27 December 2026)
 
 More reliable with models on your own computer, and safer when it types into other programs.

@@ -1,4 +1,4 @@
-"""Finding models: servers already running on this computer, and NVIDIA's list. Nothing here sends chats or files."""
+"""Finding models: servers already running on this computer, and the lists of cloud services. Nothing here sends chats or files."""
 
 import asyncio
 import re
@@ -13,7 +13,7 @@ LOCAL = {"Ollama": 11434, "LM Studio": 1234, "llama.cpp": 8080, "vLLM or llama-s
          "KoboldCpp": 5001}
 NOT_CHAT = re.compile(r"embed|rerank|retriev|guard|safety|reward|parse|whisper|tts|translate|starcoder|topic-control|clip|gliner|detector|calibration|deci[ds]", re.I)
 CLOUD = re.compile(r"[:-]cloud$", re.I)  # Ollama also offers models that run on its own servers
-KEY = re.compile(r"[!-~]{20,200}")
+KEY = re.compile(r"[!-~]{20,400}")
 
 
 def local_url(text: str) -> str:
@@ -29,8 +29,10 @@ def local_url(text: str) -> str:
 
 
 def _names(data) -> list[str]:
-    names = {m["id"] for m in data["data"] if isinstance(m["id"], str) and 0 < len(m["id"]) <= 200}
-    return sorted((n for n in names if not NOT_CHAT.search(n)), key=str.lower)[:200]
+    # OpenRouter says what each model takes. Laxmana needs tools.
+    names = {m["id"].removeprefix("models/") for m in data["data"] if isinstance(m["id"], str) and 0 < len(m["id"]) <= 200
+             and "tools" in (m.get("supported_parameters") or ["tools"])}
+    return sorted((n for n in names if not NOT_CHAT.search(n)), key=str.lower)[:500]
 
 
 async def _ask(client, name: str, url: str) -> dict | None:
@@ -119,29 +121,37 @@ async def context_length(url: str, model: str, seconds: float) -> int | None:
     return None
 
 
-async def nvidia_models(url: str) -> list[str]:
+async def cloud_models(name: str, url: str, key: str = "") -> list[str]:
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.get(url + "/models")
+            r = await client.get(url + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
             r.raise_for_status()
             return _names(r.json())
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        raise RuntimeError("could not get the model list from NVIDIA. Check the internet connection.") from None
+        raise RuntimeError(f"could not get the model list from {name}. Check the internet connection.") from None
 
 
-async def check_nvidia(url: str, key: str, model: str):
-    """One tiny request that says only "hi". Raises RuntimeError in plain words if it is refused."""
-    body = {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1}
+async def check_key(service, url: str, key: str, model: str = ""):
+    """Asks for a page that needs a good key, or sends one tiny request that says only "hi". Raises RuntimeError in plain
+    words if it is refused."""
+    name, model = service.name, model or service.asks
+    headers = {"Authorization": f"Bearer {key}"}
     try:
         async with httpx.AsyncClient(timeout=40) as client:
-            r = await client.post(url + "/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"})
+            if model:
+                limit = "max_completion_tokens" if service.openai else "max_tokens"
+                body = {"model": model, "messages": [{"role": "user", "content": "hi"}], limit: 16 if service.openai else 1}
+                r = await client.post(url + "/chat/completions", json=body, headers=headers)
+            else:
+                r = await client.get(url + service.check, headers=headers)
     except httpx.TimeoutException:
-        raise RuntimeError(f"NVIDIA did not answer for {model} within 40 seconds. Try again, or choose another model.") from None
+        raise RuntimeError(f"{name} did not answer for {model or 'this key'} within 40 seconds. Try again, or choose another model.") from None
     except httpx.HTTPError:
-        raise RuntimeError("could not connect to NVIDIA. Check the internet connection.") from None
-    if r.status_code in (401, 403):
-        raise RuntimeError("NVIDIA did not accept this key. Copy it again from build.nvidia.com.")
-    if r.status_code in (404, 410):
-        raise RuntimeError(f"NVIDIA does not offer {model} to this account. Choose another model.")
+        raise RuntimeError(f"could not connect to {name}. Check the internet connection.") from None
+    said = redact(r.text[:200].replace(key, "[REDACTED]"))
+    if r.status_code in (401, 403) or (r.status_code == 400 and re.search(r"api.?key", r.text, re.I)):
+        raise RuntimeError(f"{name} did not accept this key. Copy it again" + (f" from {urlsplit(service.page).hostname}." if service.page else "."))
+    if model and r.status_code in (404, 410):
+        raise RuntimeError(f"{name} does not offer {model} to this account. Choose another model.")
     if r.status_code != 200 and r.status_code != 429:  # 429 means the key works but is busy
-        raise RuntimeError(f"NVIDIA answered {r.status_code}: {redact(r.text[:200]).replace(key, '[REDACTED]')}")
+        raise RuntimeError(f"{name} answered {r.status_code}: {said}")

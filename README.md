@@ -13,7 +13,8 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 
 - **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
 - **Undo.** File changes show a before and after first, and can be restored.
-- **Your choice of model.** It finds the ones already on your computer, such as in Ollama or LM Studio. Or use NVIDIA's cloud.
+- **Your choice of model, with backups.** Use the ones on your computer, such as in Ollama or LM Studio, or a cloud service: NVIDIA,
+  Groq, Google Gemini, OpenRouter, Mistral and more. When one reaches its limit, the next key or model takes over.
 - **An exam for models.** Seventeen tasks check whether a model picks the right tool, accepts a no and ignores orders
   hidden in files. Nothing on the computer changes.
 - **Android app.** Chat, and approve with fingerprint or PIN. The automatic tests use it on an emulator. It has not been tried on a real phone yet.
@@ -36,7 +37,7 @@ You ask for something, for example "put my trip notes into one file".
 
 Everything runs on your computer: a small Python server, a page in your browser, and a database in the `data` folder.
 Only your computer can open the page. What leaves the computer depends on the model you choose: **test mode** and a
-**local model** send nothing, and **NVIDIA** gets your messages and whatever the tools read for them.
+**local model** send nothing, and a **cloud service** gets your messages and whatever the tools read for them.
 
 ## Start it on a Mac
 
@@ -130,13 +131,21 @@ computer is searched, never your network, and nothing you write leaves it.
   thinking turned off. Ollama knows that setting; for other apps, 16k is the safer choice.
 - Ollama's cloud models don't run on your computer, so Laxmana leaves them out, also when they have another name.
 
-**NVIDIA (cloud).** Get a key at [build.nvidia.com](https://build.nvidia.com), paste it and pick a model. Laxmana checks the key with
-one tiny request, then keeps it in your system's password store (Keychain, Credential Manager or Secret Service). It is
-never shown again, and a paired phone can't see or change it. With NVIDIA, your messages, relevant memories and whatever
-the tools read go to NVIDIA's servers.
+**In the cloud.** Choose a service: NVIDIA, Groq, Google Gemini, OpenRouter, Mistral, Cerebras, Sarvam, DeepSeek or OpenAI, or give the
+address of any other one that works with OpenAI's clients. Paste a key and pick a model that can use tools. Laxmana checks the key,
+then keeps it in your system's password store (Keychain, Credential Manager or Secret Service). It never shows more than its last four
+characters again, and a paired phone can't see or change it. A cloud service gets your messages, relevant memories and whatever the
+tools read. Only NVIDIA has been used for real so far. The others were tested with stand-ins, so please report what you see.
+
+**When a limit is reached.** Add as many keys as you like to each service, and more models with **Add as backup**. If a key reaches its
+limit, Laxmana goes on with the next one at once, and leaves the first alone for as long as the service asks. After the keys come your
+backups, in the order you set, and the chat says when another model answers. Your chat only goes to models in that list: one on your
+computer is never replaced by a cloud unless you add one. Keys of the same account often share one limit, so a second service helps
+more than a second key. Please keep to each service's own rules about accounts.
 
 Answers appear while the model writes them, and **Stop** ends one early. The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
-To copy keys from an existing `.env` file, run `uv run python -m laxmana import-keys path/to/.env`.
+To copy keys from an existing `.env` file, run `uv run python -m laxmana import-keys path/to/.env`. It takes the keys of the services above,
+also numbered ones such as `NVIDIA_NIM_KEY_2` and `GROQ_API_KEY_3`, and nothing else.
 
 ## Test how good a model is
 

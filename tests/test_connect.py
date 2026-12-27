@@ -69,7 +69,7 @@ def page(tmp_path, monkeypatch):
     monkeypatch.delenv(NVIDIA_KEY, raising=False)
     monkeypatch.setattr(vault.keyring, "get_password", lambda service, name: saved.get(name))
     monkeypatch.setattr(vault.keyring, "set_password", lambda service, name, value: saved.update({name: value}))
-    monkeypatch.setattr(vault.keyring, "delete_password", lambda service, name: saved.pop(name))
+    monkeypatch.setattr(vault.keyring, "delete_password", lambda service, name: saved.pop(name, None))
     s = Settings(data_dir=tmp_path, roots=[tmp_path])
     state = State(s, providers.make(s))
     with TestClient(create_app(state, {"127.0.0.1"}), base_url="http://127.0.0.1") as c:
@@ -92,7 +92,7 @@ def test_a_found_model_is_used_and_remembered(page, model_server):
     server = model_server(["qwen3:8b"])
     found = c.get("/api/models/local", params={"address": f"localhost:{server.server_port}"}).json()[0]
     r = c.post("/api/model", json={"provider": "local", "model": "qwen3:8b", "url": found["url"]})
-    assert r.json() == {"provider": "local", "model": "qwen3:8b", "name": "This computer: qwen3:8b"}
+    assert r.json() == {"provider": "local", "model": "qwen3:8b", "name": "This computer: qwen3:8b", "backups": []}
     assert c.get("/api/status").json()["model"] == r.json()
     again = config.load(state.settings.data_dir)
     assert (again.provider, again.local_model, again.local_url) == ("local", "qwen3:8b", found["url"])

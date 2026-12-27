@@ -12,7 +12,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import config, providers, vault
+from . import config, providers, services, vault
 from .server import State, create_app
 
 
@@ -85,13 +85,13 @@ async def serve(args):
         lan = {"url": f"https://{args.lan}:{settings.lan_port}", "fingerprint": fingerprint}
         hosts.add(args.lan)
         tls = {"ssl_certfile": str(crt), "ssl_keyfile": str(key)}
+    state = State(settings, providers.FakeProvider(), lan)
+    state.gate.private += services.all_keys(settings)
     try:
-        provider = providers.make(settings)
+        state.connect()
     except RuntimeError as e:  # still start, because the page is where this is fixed
         print(f"Starting in test mode: {e}")
         settings.provider = "fake"
-        provider = providers.make(settings)
-    state = State(settings, provider, lan)
     app = create_app(state, hosts)
     common = dict(log_level="warning", proxy_headers=False, server_header=False, timeout_graceful_shutdown=2)
     servers = [uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, **common))]
@@ -127,6 +127,17 @@ async def serve(args):
         state.store.close()
 
 
+def import_keys(path: Path, settings):
+    """Only the keys of the services Laxmana knows, as many as there are. Never anything else, such as SUDO_PASSWORD."""
+    names = vault.import_env(path, services.owner_of)
+    for name in names:
+        id = services.owner_of(name)
+        settings.keys[id] = list(dict.fromkeys([*settings.keys.get(id, []), name]))
+    if names:
+        config.save(settings, keys=settings.keys)
+    print("Saved to the system password store:", ", ".join(names) or "nothing found")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="laxmana")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -139,10 +150,10 @@ def main():
     s.add_argument("--data", type=Path)
     k = sub.add_parser("import-keys", help="copy API keys from an old .env into the system password store")
     k.add_argument("env_file", type=Path)
+    k.add_argument("--data", type=Path)
     args = parser.parse_args()
     if args.cmd == "import-keys":
-        names = vault.import_env(args.env_file)
-        print("Saved to the system password store:", ", ".join(names) or "nothing found")
+        import_keys(args.env_file, config.load(args.data))
         return
     try:
         asyncio.run(serve(args))

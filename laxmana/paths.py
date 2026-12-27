@@ -84,7 +84,7 @@ def resolve(raw: str, settings, write: bool = False) -> Path:
 # Each pattern must stay fast on megabytes of unbroken text, so nothing open-ended may start at every letter.
 _REDACT = [
     re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|\Z)", re.S),
-    re.compile(r"\b(?:nvapi-|sk-|ghp_|gho_|github_pat_|hf_|xox[abp]-|AIza|AKIA)[A-Za-z0-9_\-]{12,}"),
+    re.compile(r"\b(?:nvapi-|sk-|sk_|gsk_|csk-|ghp_|gho_|github_pat_|hf_|xox[abp]-|AIza|AKIA)[A-Za-z0-9_\-]{12,}"),
     re.compile(r"(?<![A-Za-z0-9_\-])eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]+"),
     re.compile(r"laxmana://pair\S*"),
 ]

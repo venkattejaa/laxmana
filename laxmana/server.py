@@ -16,9 +16,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, connect, providers, textfiles, vault
+from . import config, connect, providers, services, textfiles, vault
 from .agent import Agent
 from .gate import Gate
+from .router import Rests
 from .store import Store
 
 WEB = Path(__file__).parent / "web"
@@ -26,7 +27,8 @@ PUBLIC = {("GET", "/"), ("GET", "/app.js"), ("GET", "/app.css"), ("POST", "/api/
 SESSION = r"^[\w\-]{1,64}$"
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 PAIR_SECONDS = 300
-NVIDIA_KEY = "NVIDIA_NIM_KEY_1"
+NVIDIA_KEY = services.SERVICES["nvidia"].key
+MAX_BACKUPS = 20
 
 
 class Bus:
@@ -93,11 +95,17 @@ class State:
         self.bus = Bus()
         self.gate = Gate(settings, self.store, self.bus.publish)
         self.agent = Agent(provider, self.gate, self.store, self.bus.publish)
+        self.rests = Rests()
         self.owner_token = secrets.token_urlsafe(32)  # new on every start, never written to disk
         self.gate.private.append(self.owner_token)  # so a copied link never reaches the model
         self.turns: dict[str, asyncio.Task] = {}
         self.jobs: set[asyncio.Task] = set()  # started from the page, without the model
         self.pair_code, self.pair_expires, self.pair_tries = "", 0.0, 0
+
+    def connect(self, settings=None):
+        """Use the model in the settings, and its backups. Raises RuntimeError."""
+        self.agent.provider = providers.make(settings or self.settings, self.rests,
+                                             lambda text: self.bus.publish({"type": "notice", "detail": text}))
 
     def identify(self, token: str, client) -> dict | None:
         if not token:
@@ -120,9 +128,17 @@ class AnswerIn(BaseModel):
 
 
 class ModelIn(BaseModel):
-    provider: str = Field(max_length=20)
+    provider: str = Field(max_length=70)
     model: str = Field(default="", max_length=200, pattern=r"^[\w\-./:@+ ]*$")
     url: str = Field(default="", max_length=100)
+
+
+class BackupsIn(BaseModel):
+    backups: list[ModelIn] = Field(max_length=MAX_BACKUPS)
+
+
+class ServiceIn(BaseModel):
+    url: str = Field(max_length=300)
 
 
 class KeyIn(BaseModel):
@@ -173,34 +189,84 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         if state.turns:
             raise HTTPException(409, "wait for the current answer first")
         try:
-            new = providers.make(dataclasses.replace(state.settings, **changes))
+            state.connect(dataclasses.replace(state.settings, **changes))
         except RuntimeError as e:
             raise HTTPException(409, str(e))
         config.save(state.settings, **changes)
         for name, value in changes.items():
             setattr(state.settings, name, value)
-        state.agent.provider = new
         return providers.describe(state.settings)
+
+    async def checked(body: ModelIn) -> dict:
+        """A choice that can be used, or a clear refusal."""
+        if body.provider == "local" and body.model.strip():
+            try:
+                return {"provider": "local", "model": body.model, "url": connect.local_url(body.url)}
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+        if body.provider not in services.everything(state.settings) or not body.model.strip():
+            raise HTTPException(422, "choose a model")
+        keys = await asyncio.to_thread(services.keys, state.settings, body.provider)
+        if not keys:
+            raise HTTPException(409, f"No {services.find(state.settings, body.provider).name} key saved. Add one first.")
+        try:  # so a model that is gone is reported now, not in the middle of a chat
+            await connect.check_key(services.find(state.settings, body.provider), services.url(state.settings, body.provider),
+                                    next(iter(keys.values())), body.model)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        return {"provider": body.provider, "model": body.model}
 
     @app.post("/api/model")
     async def set_model(body: ModelIn, request: Request):
         owner(request)
         if body.provider == "fake":
             return use(provider="fake")
-        if body.provider not in config.PROVIDERS or not body.model.strip():
-            raise HTTPException(422, "choose a model")
-        if body.provider == "nvidia":
-            key = await asyncio.to_thread(vault.get, NVIDIA_KEY)
-            if key and not state.turns:
-                try:  # so a model that is gone is reported now, not in the middle of a chat
-                    await connect.check_nvidia(state.settings.nvidia_url, key, body.model)
-                except RuntimeError as e:
-                    raise HTTPException(409, str(e))
-            return use(provider="nvidia", model=body.model)
+        if state.turns:
+            raise HTTPException(409, "wait for the current answer first")
+        choice = await checked(body)
+        if choice["provider"] == "local":
+            return use(provider="local", local_model=choice["model"], local_url=choice["url"])
+        return use(provider=choice["provider"], model=choice["model"])
+
+    @app.post("/api/backups")
+    async def set_backups(body: BackupsIn, request: Request):
+        """The whole list, in the order they are asked. Only new ones are checked."""
+        owner(request)
+        old, out = state.settings.backups, []
+        for b in body.backups:
+            choice = {"provider": b.provider, "model": b.model, **({"url": b.url} if b.provider == "local" else {})}
+            out.append(choice if choice in old else await checked(b))
+        return use(backups=[c for i, c in enumerate(out) if c not in out[:i]])
+
+    @app.get("/api/services")
+    async def list_services(request: Request):
+        """Which services there are and which keys are saved, by name and last letters only."""
+        owner(request)
+        found = await asyncio.to_thread(lambda: {id: services.keys(state.settings, id) for id in services.everything(state.settings)})
+        return [{"id": id, "name": s.name, "page": s.page, "own": id in state.settings.services,
+                 "keys": [{"name": name, "ends": key[-4:]} for name, key in found[id].items()]}
+                for id, s in services.everything(state.settings).items()]
+
+    @app.post("/api/services")
+    async def add_service(body: ServiceIn, request: Request):
+        owner(request)
         try:
-            return use(provider="local", local_model=body.model, local_url=connect.local_url(body.url))
+            url = services.own_url(body.url)
         except ValueError as e:
             raise HTTPException(422, str(e))
+        id = services.own_id(url)
+        use(services={**state.settings.services, id: url})
+        return {"id": id}
+
+    @app.delete("/api/services/{service}")
+    async def remove_service(service: str, request: Request):
+        """Only one the user added. Its keys go too."""
+        owner(request)
+        if service not in state.settings.services:
+            raise HTTPException(404, "no such service")
+        await forget_keys(service, None)
+        return use(services={k: v for k, v in state.settings.services.items() if k != service},
+                   backups=[b for b in state.settings.backups if b["provider"] != service])
 
     @app.get("/api/models/local")
     async def local_models(request: Request, address: str = ""):
@@ -210,41 +276,75 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         except ValueError as e:
             raise HTTPException(422, str(e))
 
-    @app.get("/api/models/nvidia")
-    async def nvidia_models(request: Request):
-        owner(request)
-        models, problem = [], ""
+    def service_for(id: str):
         try:
-            models = await connect.nvidia_models(state.settings.nvidia_url)
-        except RuntimeError as e:
-            problem = str(e)
-        key = await asyncio.to_thread(vault.get, NVIDIA_KEY)
-        return {"key_saved": bool(key), "models": models, "problem": problem, "suggested": config.Settings.model}
+            return services.find(state.settings, id), services.url(state.settings, id)
+        except LookupError:
+            raise HTTPException(404, "no such service")
 
-    @app.post("/api/keys/nvidia")
-    async def save_key(body: KeyIn, request: Request):
-        """The key goes to NVIDIA to be checked and to the system password store. It is never sent back or logged."""
+    @app.get("/api/models/{service}")
+    async def cloud_models(service: str, request: Request):
         owner(request)
+        about, url = service_for(service)
+        keys = await asyncio.to_thread(services.keys, state.settings, service)
+        models, problem = [], ""
+        if keys or about.asks:  # some services show their list to everyone
+            try:
+                models = await connect.cloud_models(about.name, url, next(iter(keys.values()), ""))
+            except RuntimeError as e:
+                problem = str(e)
+        return {"key_saved": bool(keys), "models": models, "problem": problem, "suggested": about.asks}
+
+    @app.post("/api/keys/{service}")
+    async def save_key(service: str, body: KeyIn, request: Request):
+        """Adds one more key. It goes to its service to be checked and to the system password store. It is never sent back or logged."""
+        owner(request)
+        about, url = service_for(service)
         key = body.key.strip()
         if not connect.KEY.fullmatch(key):
-            raise HTTPException(422, "that does not look like a key. NVIDIA's start with nvapi-")
+            raise HTTPException(422, "that does not look like a key" + (". NVIDIA's start with nvapi-" if service == "nvidia" else ""))
         try:
-            await connect.check_nvidia(state.settings.nvidia_url, key, config.Settings.model)
-            await asyncio.to_thread(vault.save, NVIDIA_KEY, key)
-        except RuntimeError as e:
+            if key in (await asyncio.to_thread(services.keys, state.settings, service)).values():
+                raise RuntimeError("this key is already saved")
+            await connect.check_key(about, url, key)
+            name = await asyncio.to_thread(services.new_name, state.settings, service)
+            await asyncio.to_thread(vault.save, name, key)
+        except (RuntimeError, ValueError) as e:
             raise HTTPException(409, str(e))
         state.gate.private.append(key)
-        if state.settings.provider == "nvidia":
-            state.agent.provider = providers.make(state.settings)
+        if name != about.key:
+            state.settings.keys = {**state.settings.keys, service: [*state.settings.keys.get(service, []), name]}
+            config.save(state.settings, keys=state.settings.keys)
+        state.rests.forget(service)
+        again()
         return {"key_saved": True}
 
-    @app.delete("/api/keys/nvidia")
-    async def forget_key(request: Request):
-        owner(request)
-        if state.settings.provider == "nvidia":
+    def again():
+        """The keys changed. A running answer goes on with the old ones."""
+        try:
+            state.connect()
+        except RuntimeError:  # the last key of the model in use is gone
             use(provider="fake")
-        await asyncio.to_thread(vault.forget, NVIDIA_KEY)
-        return {"key_saved": bool(await asyncio.to_thread(vault.get, NVIDIA_KEY)), "model": providers.describe(state.settings)}
+
+    async def forget_keys(service: str, wanted: str | None):
+        names = await asyncio.to_thread(services.key_names, state.settings, service)
+        for name in names if wanted is None else [n for n in names if n == wanted]:
+            await asyncio.to_thread(vault.forget, name)
+            names = [n for n in names if n != name]
+        state.settings.keys = {**state.settings.keys, service: [n for n in names if n in state.settings.keys.get(service, [])]}
+        config.save(state.settings, keys=state.settings.keys)
+        state.rests.forget(service)
+
+    @app.delete("/api/keys/{service}")
+    async def forget_all_keys(service: str, request: Request, name: str | None = None):
+        """One key, or without a name all keys of this service."""
+        owner(request)
+        service_for(service)
+        if state.turns:
+            raise HTTPException(409, "wait for the current answer first")
+        await forget_keys(service, name)
+        again()
+        return {"key_saved": bool(await asyncio.to_thread(services.keys, state.settings, service)), "model": providers.describe(state.settings)}
 
     @app.get("/api/instructions")
     async def instructions(request: Request):
@@ -271,7 +371,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
             except asyncio.CancelledError:
                 state.bus.publish({"type": "error", "session_id": sid, "detail": "Stopped. An admin command that already started may still be running."})
             except Exception as e:
-                state.bus.publish({"type": "error", "session_id": sid, "detail": str(e) if type(e) is RuntimeError else f"{type(e).__name__}: {e}"})
+                state.bus.publish({"type": "error", "session_id": sid, "detail": str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}"})
             finally:
                 state.turns.pop(sid, None)
                 state.bus.publish({"type": "idle", "session_id": sid})

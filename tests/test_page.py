@@ -348,7 +348,7 @@ def passwords(monkeypatch):
     monkeypatch.delenv(NVIDIA_KEY, raising=False)
     monkeypatch.setattr(vault.keyring, "get_password", lambda service, name: saved.get(name))
     monkeypatch.setattr(vault.keyring, "set_password", lambda service, name, value: saved.update({name: value}))
-    monkeypatch.setattr(vault.keyring, "delete_password", lambda service, name: saved.pop(name))
+    monkeypatch.setattr(vault.keyring, "delete_password", lambda service, name: saved.pop(name, None))
     return saved
 
 
@@ -373,7 +373,7 @@ def test_a_key_is_checked_saved_and_never_shown(page, laxmana, passwords, model_
     addresses = []
     page.on("request", lambda r: addresses.append(r.url))
     page.locator("#connect").click()
-    cloud = page.locator("#panel section", has_text="NVIDIA (cloud)")
+    cloud = page.locator("#panel section", has_text="In the cloud")
     field = cloud.get_by_label("NVIDIA key")
     assert field.get_attribute("type") == "password"
     for wrong in ("hello", KEY + "x"):
@@ -384,7 +384,7 @@ def test_a_key_is_checked_saved_and_never_shown(page, laxmana, passwords, model_
         assert passwords == {}
     field.fill(KEY)
     field.press("Enter")
-    expect(cloud).to_contain_text("A key is saved.")
+    expect(cloud).to_contain_text("Key ending in " + KEY[-4:])
     assert passwords == {NVIDIA_KEY: KEY}
     cloud.get_by_role("button", name="Use this model").click()
     expect(page.locator("#model")).to_have_text("NVIDIA: " + Settings.model.split("/")[-1])
@@ -393,9 +393,31 @@ def test_a_key_is_checked_saved_and_never_shown(page, laxmana, passwords, model_
     assert not [place for place in (page.content(), stored, *addresses) if KEY in place]
     page.locator("#connect").click()
     cloud.get_by_role("button", name="Remove key").click()
-    expect(cloud.get_by_label("NVIDIA key")).to_be_visible()
+    expect(cloud.get_by_role("button", name="Remove key")).to_have_count(0)
     expect(page.locator("#model")).to_contain_text("est mode")
     assert passwords == {}
+
+
+def test_backups_can_be_added_moved_and_removed(page, laxmana, passwords, model_server, monkeypatch):  # noqa: F811
+    ollama = model_server(["one:8b", "two:8b", "three:8b"])
+    monkeypatch.setattr(connect, "LOCAL", {"Ollama": ollama.server_port})
+    laxmana.settings.nvidia_url = "http://127.0.0.1:9/v1"
+    page.locator("#connect").click()
+    here, order = (page.locator("#panel section", has_text=t) for t in ("On this computer", "Who answers"))
+    here.get_by_label("Model", exact=True).select_option("one:8b")
+    here.get_by_role("button", name="Use this model").click()
+    page.locator("#connect").click()
+    for name in ("two:8b", "three:8b"):
+        here.get_by_label("Model", exact=True).select_option(name)
+        here.get_by_role("button", name="Add as backup").click()
+        expect(order).to_contain_text(name)
+    names = order.locator(".row > span:first-child")
+    expect(names).to_have_text(["1.  This computer: one:8b", "2.  This computer: two:8b", "3.  This computer: three:8b"])
+    order.get_by_role("button", name="Move up: This computer: three:8b").click()
+    expect(names).to_have_text(["1.  This computer: one:8b", "2.  This computer: three:8b", "3.  This computer: two:8b"])
+    order.get_by_role("button", name="Remove backup: This computer: three:8b").click()
+    expect(names).to_have_text(["1.  This computer: one:8b", "2.  This computer: two:8b"])
+    assert [b["model"] for b in laxmana.settings.backups] == ["two:8b"]
 
 
 def test_the_side_windows_do_what_they_say(page, laxmana):

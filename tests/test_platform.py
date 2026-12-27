@@ -141,7 +141,7 @@ def test_provider_can_be_switched_live_by_the_laptop_only(tmp_path, monkeypatch)
         assert switch("nvidia", owner) == 409  # no key saved
         assert s.provider == "fake" and isinstance(state.agent.provider, providers.FakeProvider)
         assert switch("local", owner) == 200
-        assert isinstance(state.agent.provider, providers.OpenAIProvider)
+        assert isinstance(state.agent.provider.routes[0].provider, providers.OpenAIProvider)
     state.store.close()
     again = config.load(tmp_path)
     assert (again.provider, again.owner) == ("local", "Asha")  # remembered, other settings kept
