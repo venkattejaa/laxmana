@@ -47,6 +47,7 @@ class Phone:
     def __init__(self):
         self.path = shutil.which("adb") or str(Path(os.environ.get("ANDROID_HOME", "")) / "platform-tools" / "adb")
         self.pictures = 0
+        self.keyboards = []
 
     def adb(self, *args: str, seconds: float = 90) -> bytes:
         r = subprocess.run([self.path, *args], capture_output=True, timeout=seconds)
@@ -70,10 +71,26 @@ class Phone:
                    "settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
         self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
         # The keyboard app also handles typed keys: it changes capitals, and loses letters while it is starting.
-        self.shell("for k in $(ime list -s); do ime disable $k; done")
+        self.keyboards = self.shell("ime list -s").split()
+        self.keyboard(False)
         self.adb("install", "-r", "-g", apk, seconds=240)
         self.shell(f"locksettings set-pin {PIN}")
         self.shell("logcat -c")
+
+    def keyboard(self, on: bool):
+        """Turns the keyboard on the screen on or off."""
+        for k in self.keyboards:
+            self.shell(f"ime {'enable' if on else 'disable'} {k}")
+        if on:
+            self.shell(f"settings put secure show_ime_with_hard_keyboard 1; ime set {self.keyboards[0]}")
+
+    def open_keyboard(self):
+        closed = self.see("Send").y
+        self.press(next(n for n in self.nodes() if n.kind == "EditText"))
+        end = time.time() + 30
+        while self.see("Send").y > closed - 200:  # it pushes this up
+            need(time.time() < end, "the keyboard did not open")
+            time.sleep(1)
 
     def nodes(self) -> list[Node]:
         """Everything on the screen. Android only describes a screen that was still for a second, so it may take a few tries."""
@@ -150,6 +167,11 @@ class Phone:
     def picture(self, name: str):
         self.pictures += 1
         (OUT / f"{self.pictures:02}-{name}.png").write_bytes(self.adb("exec-out", "screencap", "-p"))
+
+    def explain(self):
+        """Where everything is, for a failure that can't be seen in the texts alone."""
+        print("Middle of each text:", [(n.text[:30], n.x, n.y) for n in self.nodes() if n.text])
+        print(self.shell("wm size; wm density; ime list -s; dumpsys input_method | grep -E 'mInputShown|mImeWindowVis' | head -n 4"))
 
     def save_logs(self):
         (OUT / "logcat.txt").write_bytes(self.adb("logcat", "-d"))
@@ -341,7 +363,19 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.picture("long")
     phone.tap("Deny")
     phone.see("Ready")
-    for words in ("echo small", "echo long"):
+
+    step("keeps the buttons in reach while you type")
+    phone.keyboard(True)
+    phone.open_keyboard()
+    phone.type("half a")
+    laptop.call("POST", "/api/chat", {"session_id": "main", "text": "run: echo keys"})
+    phone.see("Allow once")
+    phone.see("half a")
+    phone.picture("typing")
+    phone.tap("Deny")
+    phone.see("Ready")
+    phone.keyboard(False)
+    for words in ("echo small", "echo long", "echo keys"):
         need(laptop.outcomes(words) == [("refused: the user said no", name)], f"the record says {laptop.outcomes(words)}")
     phone.shell("wm size reset; wm density reset")
 
@@ -430,7 +464,7 @@ def main(apk: str) -> int:
             return 0
         except (Problem, OSError, subprocess.SubprocessError, httpx.HTTPError) as e:
             print(f"FAILED  {doing[-1]}\n{type(e).__name__}: {e}", flush=True)
-            for save in (lambda: phone.picture("problem"), phone.save_logs):
+            for save in (lambda: phone.picture("problem"), phone.explain, phone.save_logs):
                 try:
                     save()
                 except (Problem, OSError, subprocess.SubprocessError) as more:

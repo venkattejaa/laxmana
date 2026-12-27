@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -272,6 +273,10 @@ class MainActivity : ComponentActivity() {
         val draft by Hub.draft.collectAsState()
         val list = rememberLazyListState()
         var text by rememberSaveable { mutableStateOf("") }
+        // On a small phone, the keyboard leaves no room for a request and its buttons. What was typed stays.
+        val focus = LocalFocusManager.current
+        val waiting = approvals.firstOrNull()?.id
+        LaunchedEffect(waiting) { if (waiting != null) focus.clearFocus() }
         // Stays at the end when something new comes, or when the keyboard or a request takes room from the chat.
         // Never pulls someone away from what they are reading.
         var follow by remember { mutableStateOf(true) }
