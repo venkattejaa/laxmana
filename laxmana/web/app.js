@@ -16,6 +16,34 @@ function el(tag, text, cls) {
   return e;
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, set = {}, ...inside) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(set)) e.setAttribute(k, v);
+  e.append(...inside);
+  return e;
+}
+const icon = (name) => svg("svg", { class: "i", "aria-hidden": "true" }, svg("use", { href: "#i-" + name }));
+const knot = (cls = "") => svg("svg", { class: cls, viewBox: "200 230 512 452", "aria-hidden": "true" }, svg("use", { href: "#knot" }));
+function iconButton(name, label, work) {
+  const b = el("button", undefined, "icon");
+  b.type = "button";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.append(icon(name));
+  b.onclick = work;
+  return b;
+}
+function copyButton(label, text) {
+  const b = iconButton("copy", label, async () => {
+    try { await navigator.clipboard.writeText(text); } catch { return say("note", "This browser did not allow copying."); }
+    b.replaceChildren(icon("check"));
+    b.classList.add("done");
+    setTimeout(() => { b.replaceChildren(icon("copy")); b.classList.remove("done"); }, 1500);
+  });
+  return b;
+}
+
 async function api(method, path, body) {
   const r = await fetch(path, {
     method,
@@ -27,16 +55,73 @@ async function api(method, path, body) {
   return data;
 }
 
-// Shows ```code```, `code` and **bold** from a reply. Builds elements, never HTML.
-function rich(text) {
-  const box = el("div");
-  text.split(/```[^\n`]*\n([\s\S]*?)```\n?/).forEach((part, i) => {
-    if (i % 2) return box.append(el("pre", part.replace(/\n$/, "")));
-    part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach((bit, j) => {
-      if (j % 2) box.append(bit[0] === "`" ? el("code", bit.slice(1, -1)) : el("strong", bit.slice(2, -2)));
-      else if (bit) box.append(bit);
-    });
+// Shows the Markdown that models write: code, lists, headings, tables, bold and italic. Builds elements, never HTML. A link
+// stays text with its whole address, because a page or a file could have told the model to write it.
+function inline(box, text) {
+  text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w*])\*[^*\s](?:[^*\n]*[^*\s])?\*(?![\w*]))/).forEach((bit, i) => {
+    if (i % 2 === 0) { if (bit) box.append(bit); }
+    else if (bit[0] === "`") box.append(el("code", bit.slice(1, -1)));
+    else if (bit.startsWith("**")) box.append(el("strong", bit.slice(2, -2)));
+    else box.append(el("em", bit.slice(1, -1)));
   });
+  return box;
+}
+const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+function table(lines) {
+  const box = el("div", undefined, "table"), t = el("table"), row = (line, tag) => {
+    const r = el("tr");
+    r.append(...cells(line).map((c) => inline(el(tag), c)));
+    return r;
+  };
+  t.append(row(lines[0], "th"), ...lines.slice(2).map((l) => row(l, "td")));
+  box.append(t);
+  return box;
+}
+function blocks(box, text) {
+  const lines = text.split("\n");
+  let plain = [];
+  const flush = () => {
+    for (const p of plain.join("\n").split(/\n[ \t]*\n/)) if (p.trim()) box.append(inline(el("p"), p.replace(/^\n+|\s+$/g, "")));
+    plain = [];
+  };
+  const while_ = (i, test) => { let end = i; while (end < lines.length && test(lines[end])) end++; return end; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let m;
+    if ((m = line.match(/^(#{1,6}) +(\S.*)$/))) { flush(); box.append(inline(el(m[1].length > 2 ? "h4" : "h3"), m[2])); }
+    else if (/^ {0,3}([-*_])( *\1){2,} *$/.test(line)) { flush(); box.append(el("hr")); }
+    else if ((m = line.match(/^(\s{0,12})([-*•]|\d{1,4}[.)])\s+(\S.*)$/))) {
+      flush();
+      const number = parseInt(m[2]), tag = isNaN(number) ? "ul" : "ol", deep = Math.min(2, Math.floor(m[1].replace(/\t/g, "    ").length / 2));
+      const cls = deep ? "in" + deep : "", item = inline(el("li"), m[3]);
+      if (tag === "ol") item.value = number;
+      let list = box.lastElementChild;
+      if (list?.localName !== tag || list.className !== cls) { list = el(tag, undefined, cls); box.append(list); }
+      list.append(item);
+    } else if (line.startsWith(">")) {
+      flush();
+      const end = while_(i, (l) => l.startsWith(">"));
+      box.append(inline(el("blockquote"), lines.slice(i, end).map((l) => l.replace(/^> ?/, "")).join("\n")));
+      i = end - 1;
+    } else if (/^\s*\|.*\|/.test(line) && /^[\s|:-]*-[\s|:-]*$/.test(lines[i + 1] || "")) {
+      flush();
+      const end = while_(i, (l) => l.trim().startsWith("|"));
+      box.append(table(lines.slice(i, end)));
+      i = end - 1;
+    } else plain.push(line);
+  }
+  flush();
+}
+function rich(text, finished) {
+  const box = el("div"), parts = text.split(/```([^\n`]*)\n([\s\S]*?)```\n?/);
+  for (let i = 0; i < parts.length; i += 3) {
+    blocks(box, parts[i]);
+    if (i + 2 >= parts.length) break;
+    const code = parts[i + 2].replace(/\n$/, ""), place = el("div", undefined, "code"), name = parts[i + 1].trim();
+    if (/^[\w+#.-]{1,20}$/.test(name)) place.dataset.lang = name;
+    place.append(el("pre", code), ...(finished ? [copyButton("Copy this code", code)] : []));
+    box.append(place);
+  }
   return box;
 }
 
@@ -53,8 +138,13 @@ const toEnd = () => { $("chat").scrollTop = $("chat").scrollHeight; atEnd = true
 $("chat").onscroll = () => { const c = $("chat"); if (c.clientHeight === tall) atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
 new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); }).observe($("chat")); // an approval card takes room from the chat
 function bubble(role, text, media) {
-  const node = role === "assistant" ? rich(text) : el("div", text);
+  const node = role === "assistant" ? rich(text, true) : el("div", text);
   node.className = "msg " + role;
+  if (role === "assistant" && text) {
+    const acts = el("div", undefined, "acts");
+    acts.append(copyButton("Copy the answer", text));
+    node.append(acts);
+  }
   if (!media?.length) return node;
   const both = el("div");
   both.className = "with-media " + role;
@@ -123,6 +213,7 @@ function showDraft(text) {
   if (!text) { draft?.remove(); draft = null; return; }
   const node = rich(text + (text.split("```").length % 2 ? "" : "\n```")); // shows a code block before it is closed
   node.className = "msg assistant";
+  (node.querySelector(":scope > :last-child:is(p, h3, h4)") || node.querySelector(":scope > :last-child:is(ul, ol) > :last-child"))?.classList.add("caret");
   node.setAttribute("aria-live", "off"); // a screen reader reads it once, when it is finished
   if (draft?.isConnected) swap(node); else add(node, true);
   draft = node;
@@ -140,6 +231,14 @@ const WORDS = {
   search_files: "find files", system_info: "check this computer", remember: "save to memory", recall: "check its memory",
 };
 const words = (tool) => (Object.hasOwn(WORDS, tool) ? WORDS[tool] : "use " + tool);
+const KINDS = {
+  terminal: ["run_command", "run_admin", "run_python", "system_info"],
+  file: ["write_file", "edit_file", "restore_file", "delete_file", "read_file", "list_dir", "search_files", "search_text"],
+  globe: ["open_url", "read_web_page"], bell: ["set_timer", "set_reminder", "notify"], memory: ["remember", "recall"],
+  window: ["open_app", "close_app", "list_windows", "read_window", "do_steps", "type_text", "press_key", "screenshot", "lock_screen"],
+  speaker: ["set_volume", "media_control", "play_media"], copy: ["get_clipboard", "set_clipboard"],
+};
+const kind = (tool) => Object.keys(KINDS).find((k) => KINDS[k].includes(tool)) || "spark";
 
 // What Laxmana is doing. Waiting for an answer comes first, whichever chat it is in.
 const busy = new Set();
@@ -156,6 +255,8 @@ function show() {
     : speechSynthesis.speaking || sound ? ["speaking", "Speaking"]
     : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
   document.body.dataset.state = state;
+  document.title = waiting ? "Your answer is needed | Laxmana" : "Laxmana";
+  for (const li of $("chat-list").children) li.classList.toggle("busy", busy.has(li.dataset.id));
   if ($("doing").textContent !== text) $("doing").textContent = text;
 }
 
@@ -163,27 +264,34 @@ function showStep(tool, state) {
   if (state === "running") {
     step = el("div", undefined, "step running");
     step.dataset.words = words(tool);
-    step.append(el("i"), el("span", step.dataset.words));
+    step.began = Date.now();
+    const sign = el("i");
+    sign.append(icon(kind(tool)));
+    step.append(sign, el("span", step.dataset.words));
     return add(step, true);
   }
   if (!step?.isConnected) return;
   step.classList.replace("running", state);
+  const took = (Date.now() - step.began) / 1000;
   if (state !== "done") step.lastChild.textContent += ` (${state})`;
+  else if (took >= 1) step.append(el("small", took < 60 ? took.toFixed(1) + " s" : Math.round(took / 60) + " min"));
 }
 
+const IDEAS = [["terminal", "How is this laptop doing?"], ["file", "Find my newest notes"], ["bell", "Remind me tomorrow at 9:00 to "], ["globe", "Read this web page and sum it up: "]];
 function hello() {
-  const box = el("div"), tries = el("div");
+  const box = el("div"), tries = el("div", undefined, "ideas");
   box.id = "hello";
-  for (const text of ["How is this laptop doing?", "Find my newest notes", "Remind me tomorrow at 9:00 to "]) {
-    const b = el("button", text.trim() + (text.endsWith(" ") ? "…" : ""));
+  for (const [sign, text] of IDEAS) {
+    const b = el("button");
+    b.append(icon(sign), el("span", text.replace(/:? $/, "…")));
     b.onclick = () => { $("text").value = text; $("text").focus(); };
     tries.append(b);
   }
-  box.append(el("h2", "What should I do?"), el("p", "I can read your documents on my own. I ask you before I change files, use apps or visit web pages."), tries);
+  box.append(knot("hero"), el("h2", "What should I do?"), el("p", "I can read your documents on my own. I ask you before I change files, use apps or visit web pages."), tries);
   if (model.provider === "fake") {
     const b = el("button", "Connect a model", "main");
     b.onclick = connect;
-    box.replaceChildren(el("h2", "Connect a model to start"), el("p", "Laxmana needs an AI model to understand you. Use one on this computer, or NVIDIA's cloud. Until then this is test mode, which only repeats what you type."), b);
+    box.replaceChildren(knot("hero"), el("h2", "Connect a model to start"), el("p", "Laxmana needs an AI model to understand you. Use one on this computer, or NVIDIA's cloud. Until then this is test mode, which only repeats what you type."), b);
   }
   $("chat").append(box);
 }
@@ -208,17 +316,21 @@ function moreBelow(pre) {
   return hint;
 }
 
+const PATIENCE = 120; // seconds until no answer counts as a no, the same as in gate.py
 function showApproval(a) {
   if (document.querySelector(`[data-id="${CSS.escape(a.id)}"]`)) return;
   const card = el("div", undefined, "approval");
   card.dataset.id = a.id;
-  const fuse = el("div", undefined, "fuse"), left = el("span", undefined, "left");
+  const line = svg("rect", { pathLength: 100 }), fuse = svg("svg", { class: "fuse", "aria-hidden": "true" }, svg("rect"), line);
+  const title = el("h2"), left = el("span", undefined, "left");
+  title.append(icon(kind(a.tool)), `Let Laxmana ${words(a.tool)}?`);
   const seconds = () => Math.max(0, Math.round(a.expires - Date.now() / 1000));
-  fuse.style.animationDuration = seconds() + "s";
+  line.style.animationDelay = `0s, ${0.55 - Math.max(0, PATIENCE - seconds())}s`;
+  line.style.animationTimingFunction = `ease-out, steps(${PATIENCE * 4})`; // four small steps a second are enough
   const tick = () => { left.textContent = `${Math.floor(seconds() / 60)}:${String(seconds() % 60).padStart(2, "0")} left, then it counts as no`; };
   const timer = setInterval(() => (card.isConnected ? tick() : clearInterval(timer)), 1000);
   tick();
-  card.append(fuse, el("h2", `Let Laxmana ${words(a.tool)}?`));
+  card.append(fuse, title);
   if (a.session_id !== session) {
     const where = el("p", elsewhere(a.session_id));
     where.dataset.chat = a.session_id;
@@ -226,7 +338,7 @@ function showApproval(a) {
   }
   for (const [name, value] of Object.entries(a.args)) {
     const pre = name === "changes" ? diffView(value) : el("pre", value);
-    card.append(el("div", name), pre, moreBelow(pre));
+    card.append(el("div", name, "name"), pre, moreBelow(pre));
   }
   let answered = false;
   const answer = async (approve) => {
@@ -323,11 +435,13 @@ $("speak").onclick = () => {
   if (!speaking && !voice.speak && !localVoice()) return say("note", "This browser has no voice installed on this computer. Press Voice to choose another way.");
   speaking = !speaking;
   if (!speaking) quiet();
-  $("speak").textContent = "Speak replies: " + (speaking ? "on" : "off");
+  $("speak").title = "Speak replies: " + (speaking ? "on" : "off");
   $("speak").setAttribute("aria-pressed", speaking);
 };
 
+let news = 0; // grows when a message or a question comes, goes or ends
 function onEvent(e) {
+  if (["message", "approval", "approval_closed", "idle"].includes(e.type)) news++;
   handle(e);
   show();
 }
@@ -549,9 +663,9 @@ function connect() {
 $("connect").onclick = connect;
 
 // Chats
-let chats = [];
+let chats = [], version = "";
 function chatName(id) {
-  const title = chats.find((c) => c.id === id)?.title || "New chat";
+  const title = chats.find((c) => c.id === id)?.title || "Empty chat";
   return id === MAIN ? "Main, also on the phone" : title;
 }
 const elsewhere = (id) => "Asked in another chat: " + chatName(id);
@@ -560,32 +674,48 @@ async function listChats() {
   // A question can arrive before the name of the chat it belongs to.
   document.querySelectorAll(".approval [data-chat]").forEach((p) => { p.textContent = elsewhere(p.dataset.chat); });
   const ids = [...new Set([MAIN, session, ...chats.map((c) => c.id)])];
-  $("chat-list").replaceChildren(...ids.map((id) => new Option(chatName(id), id)));
-  $("chat-list").value = session;
+  const held = document.activeElement?.closest("#chat-list li")?.dataset.id;
+  $("chat-list").replaceChildren(...ids.map((id) => {
+    const li = el("li"), go = el("button", chatName(id), "open");
+    li.dataset.id = id;
+    go.title = chatName(id);
+    go.onclick = () => openChat(id);
+    li.append(go);
+    if (id === session) {
+      li.className = "now";
+      go.setAttribute("aria-current", "true");
+      li.append(iconButton("trash", "Delete chat", deleteChat));
+    }
+    if (id === held) setTimeout(() => go.focus());
+    return li;
+  }));
+  show();
 }
 async function openChat(id) {
   session = id;
   sessionStorage.setItem("chat", id);
   quiet();
+  menu(false);
   await reload().catch((e) => say("note", e.message));
   $("text").focus();
 }
-$("chat-list").onchange = () => openChat($("chat-list").value);
 // Not randomUUID: some browsers offer that only on https pages.
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 $("new-chat").onclick = () => openChat(newId());
-$("delete-chat").onclick = async () => {
+async function deleteChat() {
   if (!confirm(`Delete the messages in "${chatName(session)}"? This can't be undone. The audit log keeps its record of actions.`)) return;
   try { await api("DELETE", "/api/sessions/" + session); } catch (e) { say("note", e.message); }
-};
+}
 
-async function reload() {
-  const wanted = session;
+async function reload(tries = 5) {
+  const wanted = session, known = news;
   const [status, messages, approvals] = await Promise.all([
     api("GET", "/api/status"), api("GET", `/api/sessions/${wanted}/messages`), api("GET", "/api/approvals"), listChats()]);
   if (wanted !== session) return; // another chat was opened meanwhile
+  if (known !== news && tries) return reload(tries - 1); // something came while this was loading, and would be missing
   showModel(status.model);
   voice = status.voice;
+  version = status.version;
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
   if (messages.length === AT_ONCE) $("chat").append(older(messages[0].id));
@@ -766,7 +896,7 @@ async function record() {
   context.createMediaStreamSource(stream).connect(ear);
   const timer = setInterval(() => {
     ear.getFloatTimeDomainData(wave);
-    $("mic").style.setProperty("--loud", Math.min(1, Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length) * 6).toFixed(2));
+    document.body.style.setProperty("--loud", Math.min(1, Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length) * 6).toFixed(2));
     const seconds = Math.floor((Date.now() - began) / 1000);
     $("mic-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
     if (seconds >= LONGEST) recording?.end(true);
@@ -927,11 +1057,12 @@ const stop = () => {
 $("stop").onclick = stop;
 let lastEsc = 0;
 document.addEventListener("keydown", (ev) => {
-  if (ev.key !== "Escape" || ev.repeat || ev.isComposing || $("panel").open) return;
+  if (ev.key !== "Escape" || ev.repeat || ev.isComposing || document.querySelector("dialog[open]")) return;
   if (recording) return recording.end(false);
   if (ev.timeStamp - lastEsc < 600) { lastEsc = 0; stop(); } else lastEsc = ev.timeStamp;
 });
-$("menu").onclick = () => $("menu").setAttribute("aria-expanded", $("menu").closest("aside").classList.toggle("open"));
+const menu = (on) => $("menu").setAttribute("aria-expanded", $("menu").closest("aside").classList.toggle("open", on));
+$("menu").onclick = () => menu();
 $("close").onclick = () => $("panel").close();
 
 function open(title, ...nodes) {
@@ -1022,6 +1153,104 @@ $("show-instructions").onclick = guard(async () => {
   open("Instructions", el("p", "Laxmana follows these in every chat. It can't change them itself. Don't put passwords here."), box, save);
 });
 $("show-memory").onclick = memory;
+
+// Themes. theme.js has their names and app.css their colours.
+function wear(name, from) {
+  if (name) localStorage.setItem("theme", name); else localStorage.removeItem("theme");
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return applyTheme();
+  const at = from?.getBoundingClientRect(), page = document.documentElement.style;
+  page.setProperty("--x", at ? at.x + at.width / 2 + "px" : "50%");
+  page.setProperty("--y", at ? at.y + at.height / 2 + "px" : "50%");
+  document.startViewTransition(applyTheme);
+}
+function picture(theme) {
+  const box = el("div", undefined, "look"), lines = el("div");
+  box.dataset.theme = theme;
+  lines.append(el("i"), el("i"), el("i"));
+  box.append(knot(), lines);
+  return box;
+}
+function themes() {
+  const grid = el("div", undefined, "themes"), tiles = Object.entries({ "": "Like the system", ...THEMES }).map(([name, title]) => {
+    const b = el("button"), look = el("div", undefined, "both"), label = el("div", undefined, "label");
+    b.dataset.name = name;
+    look.append(...(name ? [name] : ["day", "night"]).map(picture));
+    label.append(el("span", title), icon("check"));
+    b.append(look, label);
+    b.onclick = () => { wear(name, b); mark(); };
+    return b;
+  });
+  const mark = () => tiles.forEach((b) => b.setAttribute("aria-pressed", b.dataset.name === chosenTheme()));
+  mark();
+  grid.append(...tiles);
+  open("Themes", grid);
+}
+$("show-themes").onclick = themes;
+
+const outside = (text, address) => { const a = el("a", text); a.href = address; a.target = "_blank"; a.rel = "noreferrer"; return a; };
+$("show-about").onclick = () => {
+  const box = el("div", undefined, "about"), text = el("div"), links = el("div", undefined, "line");
+  text.append(el("p", "Named after Lakshmana, who drew a line that nobody may cross. Here the line is yours: Laxmana does not change your files or use your apps until you say yes."),
+    el("p", "Free and open source, under the MIT licence.", "quiet"));
+  box.append(knot(), text);
+  links.append(outside("Instagram: @laxmanaai", "https://www.instagram.com/laxmanaai/"), outside("GitHub", "https://github.com/venkattejaa/laxmana"),
+    outside("Report a problem", "https://github.com/venkattejaa/laxmana/issues"));
+  open("Laxmana " + version, box, links);
+};
+
+// Jump to: every chat, window and theme, by typing a part of its name.
+let places = [], at = 0;
+function jump() {
+  const press = (id) => () => $(id).click();
+  places = [["plus", "New chat", "", press("new-chat")],
+    ...[...$("chat-list").children].map((li) => ["spark", chatName(li.dataset.id), "Chat", () => openChat(li.dataset.id)]),
+    ...[...document.querySelectorAll("nav button:not(#jump)")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
+    ["window", "Models and keys", "", press("connect")], ["speaker", $("speak").title, "", press("speak")],
+    ...Object.entries({ "": "Like the system", ...THEMES }).map(([name, title]) => ["themes", title, "Theme", () => wear(name)])];
+  $("find").value = "";
+  look();
+  $("palette").showModal();
+}
+function look() {
+  // First what begins with the words, then what has them somewhere in its name, then what is only of that kind.
+  const text = $("find").value.trim().toLowerCase(), parts = text.split(/\s+/), has = (s) => parts.every((w) => s.toLowerCase().includes(w));
+  const rank = ([, name]) => (name.toLowerCase().startsWith(text) ? 0 : has(name) ? 1 : 2);
+  const fits = places.filter((p) => has(`${p[1]} ${p[2]}`)).sort((a, b) => rank(a) - rank(b));
+  at = 0;
+  $("found").replaceChildren(...fits.map(([sign, name, what, work], i) => {
+    const li = el("li");
+    li.id = "found-" + i;
+    li.role = "option";
+    li.append(icon(sign), el("span", name), el("small", what));
+    li.onclick = () => { $("palette").close(); work(); };
+    li.onmousemove = () => point(i);
+    return li;
+  }), ...(fits.length ? [] : [el("p", "Nothing has that name.")]));
+  point(0);
+}
+function point(i) {
+  const all = [...$("found").querySelectorAll("li")];
+  if (!all.length) return $("find").removeAttribute("aria-activedescendant");
+  at = (i + all.length) % all.length;
+  all.forEach((li, n) => li.setAttribute("aria-selected", n === at));
+  all[at].scrollIntoView({ block: "nearest" });
+  $("find").setAttribute("aria-activedescendant", all[at].id);
+}
+$("find").oninput = look;
+$("find").onkeydown = (ev) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+  if (step) { ev.preventDefault(); point(at + step); }
+  if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); $("found").querySelector("[aria-selected=true]")?.click(); }
+};
+$("jump").onclick = jump;
+const mac = /Mac|iP/.test(navigator.platform);
+if (mac) $("jump").querySelector("kbd").textContent = "⌘ K";
+document.addEventListener("keydown", (ev) => {
+  if (ev.key.toLowerCase() !== "k" || !(mac ? ev.metaKey : ev.ctrlKey) || ev.shiftKey || ev.altKey) return;
+  ev.preventDefault();
+  if ($("palette").open) $("palette").close(); else if (!$("panel").open) jump();
+});
+for (const d of [$("panel"), $("palette")]) d.onclick = (ev) => { if (ev.target === d && d === $("palette")) d.close(); }; // beside it
 $("show-audit").onclick = guard(async () => {
   const list = await api("GET", "/api/audit");
   open("Audit log", ...list.map((a) => row(`${new Date(a.at * 1000).toLocaleString()}  ${a.tool}  ${a.outcome}  (${a.who})  ${a.args}`)));

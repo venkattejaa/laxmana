@@ -196,7 +196,7 @@ def test_stop_keeps_what_was_written(page, laxmana, how):
     else:
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
-    expect(answers(page)).to_have_text("Half an ans [stopped]")
+    expect(answers(page).locator("p")).to_have_text(["Half an ans", "[stopped]"])
     expect(page.locator("#doing")).to_have_text("Ready")
 
 
@@ -244,9 +244,27 @@ def test_older_messages_come_without_moving_what_you_read(page, laxmana):
         assert abs(top.evaluate(place) - before) <= 1
     expect(page.locator(".msg").first).to_have_text("number 0")
     expect(page.get_by_role("button", name="Show older messages")).to_have_count(0)
-    page.locator("#chat-list").select_option("main")
+    page.locator("#chat-list .now .open").click()  # the same chat again, from its newest message
     send(page, "hi")
     expect(answers(page)).to_have_text("ok")
+
+
+def test_nothing_is_lost_that_comes_while_a_chat_loads(page, laxmana, ran):
+    laxmana.model.steps = [command("echo one"), "Done."]
+
+    def slow(route):
+        old = route.fetch()
+        laxmana.api("POST", "/api/chat", session_id="main", text="in between")
+        while not laxmana.api("GET", "/api/approvals"):
+            time.sleep(0.02)
+        time.sleep(0.3)  # the news reaches the page before the old list does
+        route.fulfill(response=old)
+    page.route("**/api/sessions/main/messages", slow, times=1)
+    page.locator("#chat-list .now .open").click()
+    expect(page.locator(".msg.user")).to_have_text("in between")
+    expect(page.locator(".approval pre")).to_have_text("echo one")
+    page.get_by_role("button", name="Deny").click()
+    expect(answers(page)).to_have_text("Done.")
 
 
 def test_a_request_shows_everything_and_a_no_is_a_no(page, laxmana, ran):
@@ -335,14 +353,15 @@ def test_new_chat_and_delete(page, laxmana):
     expect(page.locator("#hello")).to_be_visible()
     send(page, "second chat")
     expect(page.locator(".msg.user")).to_have_text("second chat")
-    expect(page.locator("#chat-list option")).to_have_text(["Main, also on the phone", "second chat"])
+    expect(page.locator("#chat-list .open")).to_have_text(["Main, also on the phone", "second chat"])
+    expect(page.locator("#chat-list [aria-current=true]")).to_have_text("second chat")
     page.once("dialog", lambda d: d.dismiss())
     page.get_by_role("button", name="Delete chat").click()
     expect(page.locator(".msg.user")).to_have_text("second chat")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Delete chat").click()
     expect(page.locator(".msg.user")).to_have_text("first chat")
-    expect(page.locator("#chat-list option")).to_have_count(1)
+    expect(page.locator("#chat-list .open")).to_have_count(1)
 
 
 def test_an_old_tab_asks_for_the_new_link(page, laxmana):

@@ -16,14 +16,14 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, connect, phones, pictures, providers, services, textfiles, vault, voice
+from . import __version__, config, connect, phones, pictures, providers, services, textfiles, vault, voice
 from .agent import Agent
 from .gate import Gate, visible
 from .router import Rests
 from .store import Store
 
 WEB = Path(__file__).parent / "web"
-PUBLIC = {("GET", "/"), ("GET", "/app.js"), ("GET", "/app.css"), ("POST", "/api/pair")}
+PUBLIC = {("GET", "/"), ("GET", "/app.js"), ("GET", "/theme.js"), ("GET", "/app.css"), ("POST", "/api/pair")}
 SESSION = r"^[\w\-]{1,64}$"
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 PAIR_SECONDS = 300
@@ -203,13 +203,17 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     async def script():
         return FileResponse(WEB / "app.js", media_type="text/javascript")
 
+    @app.get("/theme.js")
+    async def theme():
+        return FileResponse(WEB / "theme.js", media_type="text/javascript")
+
     @app.get("/app.css")
     async def style():
         return FileResponse(WEB / "app.css")
 
     @app.get("/api/status")
     async def status(request: Request):
-        return {"you": request.scope["identity"], "model": providers.describe(state.settings), "tools": sorted(state.gate.tools()),
+        return {"you": request.scope["identity"], "version": __version__, "model": providers.describe(state.settings), "tools": sorted(state.gate.tools()),
                 "phone_access": state.lan is not None, "busy": sorted(state.turns), "voice": voice.describe(state.settings)}
 
     def use(**changes) -> dict:
