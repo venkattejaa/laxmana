@@ -4,7 +4,17 @@
 
 The first release: a personal assistant for your computer that asks before every action that changes anything. It works with a model on your own computer or in NVIDIA's cloud.
 
-**It is early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run, and the phone app has run on an emulator, not yet on a real phone. [PLAN.md](https://github.com/venkattejaa/laxmana/blob/main/PLAN.md) has a table of what works where. What changed in the last days:
+**It is early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run, and the phone app has run on an emulator, not yet on a real phone. [PLAN.md](https://github.com/venkattejaa/laxmana/blob/main/PLAN.md) has a table of what works where.
+
+**What it does**
+
+- Finds, reads and summarises your documents, writes and changes files with undo, runs commands, opens apps and web pages, and sets reminders.
+- Shows the exact command, change or click first, and does it once, only after your yes.
+- Uses a model from Ollama, LM Studio and others on your own computer, or from NVIDIA's cloud. A test mode needs no model at all.
+- Has a page for your browser and an Android app (a test build) to chat and approve from.
+
+**What changed in the last days**
+
 
 - **Connect a model from the page** ([#1](https://github.com/venkattejaa/laxmana/issues/1)). Before, the menu only had names to choose from, with no place for a key. Now the **Model** button finds models already on your computer (Ollama, LM Studio, llama.cpp and others), and takes an NVIDIA key, checks it and lists NVIDIA's models. The key goes straight to the system's password store.
 - Clear messages instead of raw errors when a model server is off, a model is gone or a model can't use tools. Laxmana also starts in test mode, instead of not at all, when the saved model can't be used.
