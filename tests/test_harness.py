@@ -207,6 +207,9 @@ def test_the_newest_of_very_many_old_messages_stay():
 
 def test_telugu_counts_as_more_than_its_letters():
     assert context.size("దోస" * 100) >= 300 - 5 > context.size("abc" * 100)
+    # Measured: Qwen 4 and Nemotron 3.5 took about 2,900 and 1,960 tokens for every 3,000 bytes of these.
+    table, log = "48213.07,1.95,33310.62\n" * 125, "2026-03-09 11:42:07 INFO request 4821 took 73 ms\n" * 60
+    assert context.size(table) >= len(table) * 0.95 and context.size(log) >= len(log) * 0.65
 
 
 def test_long_work_fits_a_small_model(env):

@@ -10,8 +10,11 @@ EARLIER = "(My older messages in this chat, shortened. They were dealt with at t
 
 
 def size(messages) -> int:
-    """A careful guess at the number of tokens. Counts bytes, so Telugu and other scripts are not underestimated."""
-    return len(json.dumps(messages, ensure_ascii=False).encode()) // 3
+    """A careful guess at the number of tokens: a third of the bytes, so that Telugu and other scripts are not
+    underestimated, but a whole one for every digit and the mark after it. Measured with Qwen and Nemotron on
+    27 December 2026: a table of numbers takes three times as many tokens as its bytes suggest."""
+    text = json.dumps(messages, ensure_ascii=False)
+    return (len(text.encode()) + 2 * sum(map(len, re.findall(r"[0-9]+[.,:/-]?", text)))) // 3
 
 
 def _cut(text: str, limit: int) -> str:
@@ -35,10 +38,10 @@ def _shorten(message: dict, limit: int):
 
 def _earlier(said: list[str], limit: int) -> list[dict]:
     """What the user wrote in messages that the model no longer gets, as one short message. The newest matter most."""
-    lines, room = [], limit * 3
+    lines, room = [], limit
     for text in reversed(said):
         line = "- " + _cut(" ".join(text.split()), 300)
-        room -= len(line.encode()) + 1
+        room -= size(line) + 1
         if room < 0:
             break
         lines.append(line)
