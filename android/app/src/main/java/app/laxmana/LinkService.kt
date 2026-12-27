@@ -53,12 +53,14 @@ class LinkService : Service() {
                     onReady = {
                         Hub.reload(api)
                         Hub.status.value = "Connected"
+                        Hub.online.value = true
                         Hub.approvals.value.forEach(::alert)
                     },
                     onEvent = ::handle,
                 )
                 Hub.status.value = "Disconnected, retrying"
             } catch (e: ApiError) {
+                Hub.online.value = false
                 if (e.status == 401) {
                     Hub.status.value = "This phone was removed. Pair it again."
                     stopSelf()
@@ -68,6 +70,7 @@ class LinkService : Service() {
             } catch (e: Exception) {
                 Hub.status.value = "Can't reach the laptop, retrying"
             }
+            Hub.online.value = false
             try { Thread.sleep(5_000) } catch (e: InterruptedException) { break }
         }
     }
@@ -84,7 +87,7 @@ class LinkService : Service() {
 
     // The notification has no Allow button: you have to open the app and see the full command first.
     private fun alert(a: Approval) = manager.notify(a.id, 2,
-        build("approval", "Laxmana needs your approval", a.tool).setAutoCancel(true).build())
+        build("approval", "Laxmana needs your approval", "It wants to ${words(a.tool)}").setAutoCancel(true).build())
 
     private fun build(channel: String, title: String, text: String): Notification.Builder {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

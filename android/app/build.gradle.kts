@@ -12,14 +12,15 @@ android {
         minSdk = 30
         // From 37, Android asks for a separate local-network permission. Add that before raising this.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    packaging { dex { useLegacyPackaging = true } } // compressed, so the app file is small enough to send
 }
 
 dependencies {

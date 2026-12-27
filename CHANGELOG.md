@@ -1,5 +1,10 @@
 # Changelog
 
+## 27 December 2026
+
+- **Phone app 0.2:** the laptop page's new look and live ring, plain-word approval cards with coloured changes and a countdown,
+  a reminders list, and a question before unpairing. The file is 12 MB instead of 32. Not yet run on a phone.
+
 ## 24 December 2026
 
 - **New look for the laptop page.** A ring shows what Laxmana is doing: ready, thinking, working or speaking. When it needs your

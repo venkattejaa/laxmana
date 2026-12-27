@@ -9,10 +9,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,9 +26,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
@@ -35,20 +46,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)) // the header is always dark
         if (Hub.account.value == null) Hub.account.value = AccountStore(this).load()
         if (savedInstanceState == null) link = PairLink.parse(intent?.data)
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
-            MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            Look {
                 Surface(Modifier.fillMaxSize()) {
-                    Box(Modifier.safeDrawingPadding().imePadding().padding(16.dp)) {
-                        val account by Hub.account.collectAsState()
-                        val pending = link
-                        when {
-                            pending != null -> ConfirmPairing(pending)
-                            account == null -> PairHelp()
-                            else -> Chat()
+                    val account by Hub.account.collectAsState()
+                    val pending = link
+                    Column {
+                        Header(chatting = pending == null && account != null)
+                        Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(16.dp, 12.dp)) {
+                            when {
+                                pending != null -> ConfirmPairing(pending)
+                                account == null -> PairHelp()
+                                else -> Chat()
+                            }
                         }
                     }
                 }
@@ -84,7 +99,7 @@ class MainActivity : ComponentActivity() {
 
     /** Allowing needs your fingerprint, face or phone PIN. */
     private fun confirmAndAllow(a: Approval) {
-        BiometricPrompt.Builder(this).setTitle("Allow ${a.tool}?")
+        BiometricPrompt.Builder(this).setTitle("Let Laxmana ${words(a.tool)}?")
             .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
             .build()
             .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
@@ -97,6 +112,98 @@ class MainActivity : ComponentActivity() {
         stopService(Intent(this, LinkService::class.java))
         AccountStore(this).clear()
         Hub.reset()
+    }
+
+    @Composable
+    private fun Header(chatting: Boolean) {
+        val status by Hub.status.collectAsState()
+        val online by Hub.online.collectAsState()
+        val busy by Hub.busy.collectAsState()
+        val messages by Hub.messages.collectAsState()
+        val approvals by Hub.approvals.collectAsState()
+        val step = messages.lastOrNull { it.role == "step" && it.state == "running" }
+        val (doing, says) = when {
+            !chatting -> Doing.OFFLINE to "Not paired yet"
+            !online -> Doing.OFFLINE to status
+            approvals.isNotEmpty() -> Doing.WAITING to "Waiting for your answer"
+            step != null -> Doing.WORKING to "Working: ${step.text}"
+            busy -> Doing.THINKING to "Thinking"
+            else -> Doing.READY to "Ready"
+        }
+        var menu by remember { mutableStateOf(false) }
+        var reminders by remember { mutableStateOf(false) }
+        var unpairing by remember { mutableStateOf(false) }
+        val plain = ButtonDefaults.textButtonColors(contentColor = SideText)
+        Row(Modifier.fillMaxWidth().background(Side)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ring(doing, Modifier.size(52.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Laxmana", color = SideText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(says, color = when (doing) { Doing.WAITING -> Amber; Doing.OFFLINE -> Grey; else -> Light },
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            if (chatting) {
+                TextButton(onClick = { send("POST", "/api/sessions/${Hub.SESSION}/stop") }, colors = plain) { Text("Stop") }
+                Box {
+                    TextButton(onClick = { menu = true }, colors = plain) { Text("Menu") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Reminders") }, { menu = false; reminders = true })
+                        DropdownMenuItem({ Text("Unpair this phone") }, { menu = false; unpairing = true })
+                    }
+                }
+            }
+        }
+        if (reminders) Reminders { reminders = false }
+        if (unpairing) AlertDialog(
+            onDismissRequest = { unpairing = false },
+            title = { Text("Unpair this phone?") },
+            text = { Text("To use it again you will need to scan a new code on the laptop.") },
+            dismissButton = { TextButton(onClick = { unpairing = false }) { Text("Keep it") } },
+            confirmButton = { TextButton(onClick = { unpairing = false; unpair() }) { Text("Unpair") } })
+    }
+
+    private data class Reminder(val id: Int, val due: Long, val text: String)
+
+    @Composable
+    private fun Reminders(close: () -> Unit) {
+        var list by remember { mutableStateOf<List<Reminder>?>(null) }
+        var problem by remember { mutableStateOf("") }
+        fun load(remove: Int? = null) {
+            val api = Hub.api() ?: return
+            thread {
+                try {
+                    if (remove != null) api.call("DELETE", "/api/reminders/$remove")
+                    val found = JSONArray(api.call("GET", "/api/reminders"))
+                    val next = List(found.length()) { i -> found.getJSONObject(i).let {
+                        Reminder(it.getInt("id"), (it.getDouble("due") * 1000).toLong(), it.getString("message")) } }
+                    runOnUiThread { list = next; problem = "" }
+                } catch (e: Exception) {
+                    runOnUiThread { problem = e.message ?: "Could not reach the laptop" }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { load() }
+        val time = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+        AlertDialog(onDismissRequest = close, title = { Text("Reminders") },
+            confirmButton = { TextButton(onClick = close) { Text("Close") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
+                    else if (list == null) Text("Loading…")
+                    else if (list!!.isEmpty()) Text("Nothing waiting. Ask for one, such as \"remind me tomorrow at 9 to call home\".")
+                    list?.forEach { r ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                Text(r.text)
+                                Text(time.format(Date(r.due)), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { load(r.id) }) { Text("Cancel") }
+                        }
+                    }
+                }
+            })
     }
 
     @Composable
@@ -149,7 +256,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Chat() {
-        val status by Hub.status.collectAsState()
         val messages by Hub.messages.collectAsState()
         val approvals by Hub.approvals.collectAsState()
         val list = rememberLazyListState()
@@ -157,12 +263,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.lastIndex) }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { send("POST", "/api/sessions/${Hub.SESSION}/stop") }) { Text("Stop") }
-                TextButton(onClick = ::unpair) { Text("Unpair") }
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (messages.isEmpty()) item { Hello() }
                 items(messages) { Bubble(it) }
             }
             approvals.firstOrNull()?.let { ApprovalCard(it, approvals.size) }
@@ -177,34 +279,64 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun Hello() = Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("What should I do?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("I work on your laptop. I can read your documents on my own, and I ask you here before I change files, use apps or visit web pages.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    @Composable
     private fun Bubble(m: Message) {
-        if (m.role == "note") {
-            Text(m.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            return
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        when (m.role) {
+            "note" -> Text(m.text, style = MaterialTheme.typography.bodySmall, color = quiet)
+            "step" -> Text(when (m.state) { "running" -> "○  "; "done" -> "●  "; else -> "×  " } + m.text +
+                if (m.state == "failed" || m.state == "stopped") " (${m.state})" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (m.state == "failed") MaterialTheme.colorScheme.error else quiet)
+            "user" -> Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = MaterialTheme.shapes.large) { SelectionContainer { Text(m.text, Modifier.padding(16.dp, 10.dp)) } }
+            }
+            else -> SelectionContainer { Text(remember(m.text) { rich(m.text) }) }
         }
-        val mine = m.role == "user"
-        Box(Modifier.fillMaxWidth(), if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-            Surface(
-                color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.medium,
-            ) { SelectionContainer { Text(m.text, Modifier.padding(12.dp)) } }
+    }
+
+    /** Lines keep their + and -, so colour is never the only difference. */
+    private fun changes(text: String, added: Color, removed: Color) = buildAnnotatedString {
+        text.trimEnd('\n').split("\n").forEachIndexed { i, line ->
+            if (i > 0) append("\n")
+            val color = when (line.firstOrNull()) { '+' -> added; '-' -> removed; else -> Color.Unspecified }
+            withStyle(SpanStyle(color = color)) { append(line) }
         }
     }
 
     @Composable
     private fun ApprovalCard(a: Approval, waiting: Int) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        val colors = MaterialTheme.colorScheme
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(a.id) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+        val left = (a.expires - now / 1000.0).toInt()
+        Card(colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(2.dp, colors.tertiary)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Allow ${a.tool}?" + if (waiting > 1) " (1 of $waiting)" else "", style = MaterialTheme.typography.titleMedium)
+                Text("Let Laxmana ${words(a.tool)}?" + if (waiting > 1) " (1 of $waiting)" else "",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.tertiary)
                 Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                     a.args.forEach { (name, value) ->
                         Text(name, style = MaterialTheme.typography.labelMedium)
-                        Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                        val shown = if (name == "changes") changes(value, colors.primary, colors.tertiary) else buildAnnotatedString { append(value) }
+                        Surface(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), color = colors.surfaceVariant,
+                            contentColor = colors.onSurface, shape = MaterialTheme.shapes.small) {
+                            Text(shown, Modifier.padding(10.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { answer(a, false) }) { Text("Deny") }
                     Button(onClick = { confirmAndAllow(a) }) { Text("Allow once") }
+                    // Hidden if the two clocks clearly disagree.
+                    if (left in 0..600) Text("%d:%02d left".format(left / 60, left % 60), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
                 }
             }
         }

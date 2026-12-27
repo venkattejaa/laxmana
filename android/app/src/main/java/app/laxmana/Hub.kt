@@ -5,13 +5,15 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Message(val role: String, val text: String)
+/** state is only for steps: running, done, failed or stopped. */
+data class Message(val role: String, val text: String, val state: String = "")
 
-data class Approval(val id: String, val tool: String, val digest: String, val args: List<Pair<String, String>>) {
+data class Approval(val id: String, val tool: String, val digest: String, val expires: Double,
+                    val args: List<Pair<String, String>>) {
     companion object {
         fun from(o: JSONObject): Approval {
             val args = o.getJSONObject("args")
-            return Approval(o.getString("id"), o.getString("tool"), o.getString("digest"),
+            return Approval(o.getString("id"), o.getString("tool"), o.getString("digest"), o.getDouble("expires"),
                 args.keys().asSequence().map { it to args.getString(it) }.toList())
         }
     }
@@ -22,6 +24,8 @@ object Hub {
     const val SESSION = "main" // same chat as the laptop page
     val account = MutableStateFlow<Account?>(null)
     val status = MutableStateFlow("Not connected")
+    val online = MutableStateFlow(false)
+    val busy = MutableStateFlow(false)
     val messages = MutableStateFlow<List<Message>>(emptyList())
     val approvals = MutableStateFlow<List<Approval>>(emptyList())
 
@@ -29,13 +33,21 @@ object Hub {
 
     fun note(text: String) = messages.update { it + Message("note", text) }
 
+    /** Marks the newest step that is still running. */
+    private fun endStep(state: String) = messages.update { list ->
+        val i = list.indexOfLast { it.role == "step" && it.state == "running" }
+        if (i < 0) list else list.toMutableList().also { it[i] = it[i].copy(state = state) }
+    }
+
     fun reload(api: Api) {
+        val working = JSONObject(api.call("GET", "/api/status")).getJSONArray("busy")
         val chat = JSONArray(api.call("GET", "/api/sessions/$SESSION/messages"))
         val waiting = JSONArray(api.call("GET", "/api/approvals"))
         messages.value = List(chat.length()) { i ->
             chat.getJSONObject(i).let { Message(it.getString("role"), it.getString("content")) }
         }
         approvals.value = List(waiting.length()) { Approval.from(waiting.getJSONObject(it)) }
+        busy.value = (0 until working.length()).any { working.getString(it) == SESSION }
     }
 
     fun onEvent(e: JSONObject) {
@@ -47,8 +59,14 @@ object Hub {
             "approval_closed" -> approvals.update { list -> list.filter { it.id != e.getString("id") } }
             "notice" -> note(e.getString("detail"))
             else -> if (e.optString("session_id") == SESSION) when (e.getString("type")) {
-                "message" -> messages.update { it + Message(e.getString("role"), e.getString("content")) }
-                "tool" -> note("${e.getString("tool")}: ${e.getString("state")}")
+                "message" -> {
+                    if (e.getString("role") == "user") busy.value = true
+                    messages.update { it + Message(e.getString("role"), e.getString("content")) }
+                }
+                "tool" -> if (e.getString("state") == "running") {
+                    messages.update { it + Message("step", words(e.getString("tool")), "running") }
+                } else endStep(e.getString("state"))
+                "idle" -> { busy.value = false; endStep("stopped") }
                 "error" -> note(e.getString("detail"))
                 "chat_deleted" -> messages.value = emptyList()
             }
@@ -59,6 +77,8 @@ object Hub {
         account.value = null
         messages.value = emptyList()
         approvals.value = emptyList()
+        online.value = false
+        busy.value = false
         status.value = "Not connected"
     }
 }
