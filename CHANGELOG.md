@@ -1,16 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (28 December 2026)
+
+Easy to install, many models and keys, pictures and voice, and much harder to trick.
 
 - **An installer for Windows and an app for the Mac.** No terminal, no Git and no Python needed. Laxmana runs in the background, with an icon next to the clock or in the menu bar to open the page and to quit. GitHub's computers install, use, update and remove both after each change to them. The Mac app is for Apple silicon.
-- **The phone app comes as a release version** with a lasting signature, so later versions install over it.
+- **The phone app comes as a release version** with a lasting signature, so later versions install over it. Remove a test build first; then pair again.
 - **Laxmana has its own logo**, as the icon on Windows, the Mac and Android.
+- **Harder to trick.** Laxmana was attacked on purpose, the way a bad web page, a careless model or a stranger on the same Wi-Fi might do it. These holes were found and closed, and `tests/test_attacks.py` tries them again after every change:
+  - Request cards show characters that nobody can see, count long gaps of empty lines, and say "More below" while a box doesn't show everything. **Allow once** wakes up a moment after the card appears, so a click meant for something else can't land on it.
+  - The pairing door, the only one that is open to strangers, takes only small messages. Before, somebody on the same Wi-Fi could fill the memory with one huge message.
+  - A link that Laxmana opens is only a link. It can't carry extra options for the browser any more.
+  - File tools leave alone what runs by itself: PowerShell profiles, the inside of `.git` and `.vscode`, and shortcuts.
+  - More kinds of keys and passwords are hidden from the model, such as those in web addresses, in quotes and after "password is". A bare password in the middle of a command can't be recognised.
+  - The audit log says `phone:` before the name of a phone, so no phone can pose as the laptop.
+  - On Linux and Mac, other users of the same computer could see the private link of the page while the browser started. They can't any more.
+- **Documents in OneDrive are found.** Windows often keeps the Documents folder there.
 - **Many keys, many services, no waiting at a limit.** Save as many keys as you like for NVIDIA, Groq, Google Gemini, OpenRouter, Mistral, Cerebras, Sarvam, DeepSeek, OpenAI or a service of your own. When a key reaches its limit, the next one answers at once, and after the keys come your backup models. A chat only goes to models in your list, so a local one never turns into a cloud one by itself.
 - When a service says how long its limit lasts, Laxmana tells you, instead of trying again for nothing.
 - **Pictures and videos.** Add, paste or drop them into a chat, for any model that can see, such as NVIDIA's Nemotron 3.5 Super VL or a vision model in Ollama. The page makes them small first. Of a video, the model gets up to 12 pictures with their times, without the sound, because most models can't take a whole video. If the model in use can't look at pictures, a backup that can takes over, or Laxmana says so. Pictures are kept with the chat and deleted with it.
 - **Talk to it, and let it read to you.** The new microphone button turns what you say into text in the message box, so you can read it before you send it. The new **Voice** panel lets you choose who listens and who reads aloud, each on its own: an app on your computer such as Speaches, Kokoro-FastAPI or LocalAI, or Groq, OpenAI or a service of your own, with the model, voice, language and speed you like. Until you choose, nobody listens, and a voice installed on your computer reads. A spoken yes never answers a question on a card.
 - **Phone access from the page.** The new **Phone** button turns it on, shows the code to scan, lists the paired phones and turns it off again. No restart and no `--lan` needed. It is remembered, waits for a network if there is none yet, and follows the laptop to a new address.
-- **Phone app 0.4: pictures, voice and a steadier connection.** Send photos and videos, take a photo, or share something from another app. Talk to it, and let it read answers aloud, either with what you chose on the laptop or with the phone's own offline speech. It reconnects as soon as the network is back, asks less often while the laptop is away to save the battery, and also looks for the laptop by its name when the address has changed. Phones that are already paired need to pair once more for that last part.
+- **The phone app: pictures, voice and a steadier connection.** It now has the same version number as Laxmana on the computer. Send photos and videos, take a photo, or share something from another app. Talk to it, and let it read answers aloud, either with what you chose on the laptop or with the phone's own offline speech. It reconnects as soon as the network is back, asks less often while the laptop is away to save the battery, and also looks for the laptop by its name when the address has changed. Phones that are already paired need to pair once more for that last part.
 - In a chat with pictures, saving a fact to memory needs your yes, because words in a picture can be an order from somebody else.
 
 ## 0.1.1 (27 December 2026)

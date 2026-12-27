@@ -415,7 +415,7 @@ class MainActivity : ComponentActivity() {
                         Bubble(Message("assistant", if (draft.split("```").size % 2 == 0) "$draft\n```" else draft))
                     }
                 }
-                approvals.firstOrNull()?.let { ApprovalCard(it, approvals.size) }
+                approvals.firstOrNull()?.let { key(it.id) { ApprovalCard(it, approvals.size) } } // every card starts at its top
             }
             Composer(text) { text = it }
         }
@@ -539,12 +539,15 @@ class MainActivity : ComponentActivity() {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(a.id) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
         val left = (a.expires - now / 1000.0).toInt()
+        var ready by remember { mutableStateOf(false) } // a tap that was meant for something else must not land on Allow
+        LaunchedEffect(a.id) { delay(600); ready = true }
+        val scroll = rememberScrollState()
         Card(colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(2.dp, colors.tertiary)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Let Laxmana ${words(a.tool)}?" + if (waiting > 1) " (1 of $waiting)" else "",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.tertiary)
                 // The buttons get their room first, so a long command can't push them off a small screen.
-                Column(Modifier.weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(scroll)) {
                     a.args.forEach { (name, value) ->
                         Text(name, style = MaterialTheme.typography.labelMedium)
                         val shown = if (name == "changes") changes(value, colors.primary, colors.tertiary) else buildAnnotatedString { append(value) }
@@ -554,9 +557,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                if (scroll.canScrollForward) Text("More below \u25BC", style = MaterialTheme.typography.labelLarge, color = colors.tertiary)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { answer(a, false) }) { Text("Deny") }
-                    Button(onClick = { confirmAndAllow(a) }) { Text("Allow once") }
+                    Button(onClick = { confirmAndAllow(a) }, enabled = ready) { Text("Allow once") }
                     // Hidden if the two clocks clearly disagree.
                     if (left in 0..600) Text("%d:%02d left".format(left / 60, left % 60), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)

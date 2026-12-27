@@ -197,6 +197,17 @@ function diffView(text) {
   return pre;
 }
 
+// Says so while a box doesn't show everything, so that nobody allows a part they never saw.
+function moreBelow(pre) {
+  const hint = el("button", "More below ▼", "more");
+  hint.type = "button";
+  hint.onclick = () => pre.scrollBy({ top: pre.clientHeight * 0.9 });
+  const look = () => { hint.hidden = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4; };
+  pre.addEventListener("scroll", look);
+  new ResizeObserver(look).observe(pre);
+  return hint;
+}
+
 function showApproval(a) {
   if (document.querySelector(`[data-id="${CSS.escape(a.id)}"]`)) return;
   const card = el("div", undefined, "approval");
@@ -213,8 +224,13 @@ function showApproval(a) {
     where.dataset.chat = a.session_id;
     card.append(where);
   }
-  for (const [name, value] of Object.entries(a.args)) card.append(el("div", name), name === "changes" ? diffView(value) : el("pre", value));
+  for (const [name, value] of Object.entries(a.args)) {
+    const pre = name === "changes" ? diffView(value) : el("pre", value);
+    card.append(el("div", name), pre, moreBelow(pre));
+  }
+  let answered = false;
   const answer = async (approve) => {
+    answered = true;
     card.querySelectorAll("button").forEach((b) => (b.disabled = true));
     try { await api("POST", "/api/approvals/" + a.id, { digest: a.digest, approve }); }
     catch (e) { say("note", "Approval not accepted: " + e.message); }
@@ -224,6 +240,8 @@ function showApproval(a) {
   const no = el("button", "Deny"), yes = el("button", "Allow once", "main");
   no.onclick = () => answer(false);
   yes.onclick = () => answer(true);
+  yes.disabled = true; // for a moment, or a click that was meant for something else could land here
+  setTimeout(() => { yes.disabled = answered; }, 600);
   const answers = el("div", undefined, "answers");
   answers.append(no, yes, left);
   card.append(answers);
@@ -943,7 +961,7 @@ const phonePanel = guard(async () => {
     } catch (e) { button.disabled = false; place.append(problem(e.message)); }
   };
   const app = el("a", "How to get the app");
-  app.href = "https://github.com/venkattejaa/laxmana#build-the-android-app";
+  app.href = "https://github.com/venkattejaa/laxmana#get-laxmana";
   app.target = "_blank";
   app.rel = "noreferrer";
   if (!info.on) {

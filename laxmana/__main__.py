@@ -86,8 +86,15 @@ async def serve(args):
         print(f"LINK {link}", flush=True)
         when_input_ends(stop)
 
+    doorway = settings.data_dir / "open.html"
+
     async def show_page():
-        if not await asyncio.to_thread(webbrowser.open, link):
+        address = link
+        if os.name != "nt":  # there, every user of this computer can see how a browser was started, and so the link
+            doorway.touch(mode=0o600)
+            doorway.write_text(f'<!DOCTYPE html><title>Laxmana</title><meta http-equiv="refresh" content="0;url={link}">', encoding="utf-8")
+            address = doorway.resolve().as_uri()
+        if not await asyncio.to_thread(webbrowser.open, address):
             print("No browser could be started, so open the link yourself.", flush=True)
 
     background = [asyncio.create_task(state.gate.run_reminders())]
@@ -101,6 +108,8 @@ async def serve(args):
         for task in rest:
             task.cancel()
         await asyncio.gather(*rest, return_exceptions=True)
+        if doorway.exists():
+            doorway.write_text("Laxmana is not running.", encoding="utf-8")
         state.store.close()
 
 

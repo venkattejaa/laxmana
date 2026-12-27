@@ -273,6 +273,32 @@ def test_a_double_click_allows_one_action_once(page, laxmana, ran):
     assert ran == ["echo one"]
 
 
+def test_a_long_request_says_that_there_is_more(page, laxmana, ran):
+    laxmana.model.steps = [command("\n".join(f"echo {n}" for n in range(60)) + "\nformat C:"), command("echo short"), "ok"]
+    send(page, "do it")
+    more = page.get_by_role("button", name="More below")
+    expect(more).to_be_visible()
+    more.evaluate("async (b) => { for (let i = 0; i < 20 && !b.hidden; i++) { b.click(); await new Promise((r) => setTimeout(r, 50)); } }")
+    expect(more).to_be_hidden()
+    box = page.locator(".approval pre")
+    assert box.evaluate("b => b.scrollTop + b.clientHeight >= b.scrollHeight - 4"), "it goes away only at the end"
+    page.get_by_role("button", name="Deny").click()
+    expect(box).to_have_text("echo short")
+    expect(more).to_be_hidden()
+    page.get_by_role("button", name="Deny").click()
+
+
+def test_a_click_meant_for_something_else_allows_nothing(page, laxmana, ran):
+    page.evaluate("""() => new MutationObserver(() => document.querySelector(".approval .main")?.click())
+        .observe(document.querySelector("#approvals"), { childList: true })""")  # clicks the moment the card appears
+    laxmana.model.steps = [command("echo one"), "ok"]
+    send(page, "do it")
+    expect(page.locator(".approval pre")).to_have_text("echo one")
+    expect(page.get_by_role("button", name="Allow once")).to_be_enabled()
+    assert ran == [] and laxmana.api("GET", "/api/approvals")
+    page.get_by_role("button", name="Deny").click()
+
+
 def test_a_request_survives_a_reload_and_closes_when_answered_elsewhere(page, laxmana, ran):
     laxmana.model.steps = [command("echo one"), "Done."]
     send(page, "do it")

@@ -2,7 +2,9 @@
 
 import getpass
 import json
+import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,7 +14,16 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
 def documents_folder() -> Path:
-    """Linux can rename this folder (often in the user's language) and records where it is."""
+    """Windows often moves this folder into OneDrive. Linux can rename it, often in the user's language. Both record where it is."""
+    if sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+                found = Path(os.path.expandvars(winreg.QueryValueEx(key, "Personal")[0]))
+            if found.is_absolute() and not str(found).startswith("\\\\"):  # file tools never use network folders
+                return found
+        except OSError:
+            pass
     try:
         text = (Path.home() / ".config" / "user-dirs.dirs").read_text(encoding="utf-8")
         if m := re.search(r'^XDG_DOCUMENTS_DIR="\$HOME/([^"]+)"', text, re.M):

@@ -85,13 +85,13 @@ def use_the_server(folder: Path):
     with httpx.Client(base_url=page, headers={"Authorization": f"Bearer {token}"}, trust_env=False, timeout=30) as c:
         assert "Laxmana" in c.get("/").text and c.get("/app.js").status_code == c.get("/app.css").status_code == 200
         assert httpx.get(page + "api/status", trust_env=False).status_code == 401
-        assert c.post("/api/chat", json={"session_id": "main", "text": "run: echo it works"}).status_code == 202
+        assert c.post("/api/chat", json={"session_id": "main", "text": "run: echo it-works"}).status_code == 202
         asked = until(lambda: c.get("/api/approvals").json(), why="no question")[0]
-        assert "echo it works" in json.dumps(asked)
+        assert "echo it-works" in json.dumps(asked)
         assert c.post(f"/api/approvals/{asked['id']}", json={"digest": asked["digest"], "approve": True}).status_code == 200
         until(lambda: not c.get("/api/status").json()["busy"], why="it never finished")
         said = c.get("/api/sessions/main/messages").json()
-        assert "it works" in said[-1]["content"], said
+        assert "it-works" in said[-1]["content"], said
     step("asks before a command, and runs it after a yes")
     server.stdin.close()
     assert server.wait(20) == 0

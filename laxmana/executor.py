@@ -329,8 +329,8 @@ def close_app(args, settings, cancel):
 
 
 def open_url(args, settings, cancel):
-    if not re.match(r"https?://[^\s/]+", args["url"]):
-        return {"ok": False, "error": "only http and https links"}
+    if problem := web_pages.check_link(args):  # the browser is started with this text, so it must be a link and nothing more
+        return {"ok": False, "error": problem}
     return _open(args["url"])
 
 

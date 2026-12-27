@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import threading
 import time
@@ -56,7 +57,8 @@ TOOLS: dict[str, Tool] = {
     "delete_file": Tool("Move one file to Laxmana's trash.", {"path": 500}, executor.delete_file),
     "open_app": Tool("Open an installed app by name.", {"name": 100}, executor.open_app),
     "close_app": Tool("Ask a program to close, by process name.", {"process": 100}, executor.close_app),
-    "open_url": Tool("Open a web link in the laptop's browser.", {"url": 2000}, executor.open_url),
+    "open_url": Tool("Open a web link in the laptop's browser.", {"url": 2000}, executor.open_url,
+                     check=web_pages.check_link),
     "lock_screen": Tool("Lock the laptop.", {}, executor.lock_screen),
     "set_volume": Tool("Change the volume: 0 to 100, up, down, mute or unmute.", {"change": 10}, desktop.set_volume,
                        check=desktop.check_volume),
@@ -118,10 +120,16 @@ def tool_schemas(tools: dict[str, Tool]) -> list[dict]:
                        "required": [p for p in t.params if p not in t.optional]}}} for name, t in tools.items()]
 
 
+# Counted as letters or symbols by Unicode, but nobody can see them. U+FE0E and U+FE0F are left out: normal emoji have them.
+UNSEEN = {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0, *range(0x180B, 0x1810), *range(0xFE00, 0xFE0E), *range(0xE0100, 0xE01F0)}
+
+
 def visible(text: str) -> str:
-    """Show hidden and direction-changing characters, so the approval text can't mislead."""
-    return "".join(c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cn", "Zl", "Zp")
+    """Show hidden and direction-changing characters, so the approval text can't mislead. Many empty lines, which could push
+    the rest out of sight, become a note that counts them."""
+    text = "".join(c if c in "\n\t" or (unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cn", "Zl", "Zp") and ord(c) not in UNSEEN)
                    else f"<U+{ord(c):04X}>" for c in text)
+    return re.sub(r"\n(?:[^\S\n]*\n){5,}", lambda m: f"\n<{m.group().count(chr(10)) - 1} empty lines>\n", text)
 
 
 def check_args(tool: Tool, args) -> str | None:

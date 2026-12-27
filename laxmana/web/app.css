@@ -83,6 +83,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin
 .approval { border: 2px solid var(--warn); border-radius: 12px; padding: 16px; margin-bottom: 8px; position: relative; overflow: hidden; }
 .approval h2 { margin: 0 0 8px; font-size: 19px; line-height: 1.25; color: var(--warn); }
 .approval pre { max-height: 30vh; overflow: auto; }
+.approval .more { display: block; width: 100%; min-height: 0; margin: -10px 0 10px; padding: 4px; border: 0; border-radius: 0 0 6px 6px; background: var(--warn); color: var(--bg); font-size: 13px; }
+.approval .more[hidden] { display: none; }
 .approval .answers { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .approval .left { margin-left: auto; font-size: 14px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .approval .fuse { position: absolute; inset: 0 0 auto; height: 4px; background: var(--warn); transform-origin: left; }

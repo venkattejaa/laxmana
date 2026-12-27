@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The same version as the laptop. 0.2.0 becomes 200, and Android only installs a higher number over a lower one.
+val version = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)""").find(rootDir.resolve("../pyproject.toml").readText())!!.groupValues.drop(1)
+
 android {
     namespace = "app.laxmana"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -12,8 +15,8 @@ android {
         minSdk = 30
         // From 37, Android asks for a separate local-network permission. Add that before raising this.
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = version.fold(0) { sum, n -> sum * 100 + n.toInt() }
+        versionName = version.joinToString(".")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -27,6 +27,15 @@ def check_url(args) -> str | None:
     return None if ok else "url must be a normal http or https address"
 
 
+def check_link(args) -> str | None:
+    """For links that the browser opens. They may lead into the home network, for example to a router's page."""
+    ok = re.fullmatch(r"https?://[^\s/?#@\"<>\\^`{|}]+([/?#][^\s\"<>\\^`{|}]*)?", args["url"]) and args["url"].isprintable()
+    return None if ok else "url must be a normal http or https link, with special characters written like %20"
+
+
+NAT64 = ipaddress.ip_network("64:ff9b::/96")  # how some mobile networks reach an IPv4 address, which is in the last part
+
+
 def _public_ip(host: str, port: int) -> str:
     try:
         found = {i[4][0] for i in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
@@ -35,7 +44,9 @@ def _public_ip(host: str, port: int) -> str:
     for text in found:
         ip = ipaddress.ip_address(text.split("%")[0])
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global or ip.is_multicast:
+        if ip in NAT64:
+            ip = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
+        if not ip.is_global or ip.is_multicast or (ip.version == 6 and int(ip) < 2**32):
             raise Refused("that address is inside this computer or a private network")
     return sorted(found, key=lambda t: ":" in t)[0]  # IPv4 first
 

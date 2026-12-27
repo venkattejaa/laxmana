@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from . import config, connect, phones, pictures, providers, services, textfiles, vault, voice
 from .agent import Agent
-from .gate import Gate
+from .gate import Gate, visible
 from .router import Rests
 from .store import Store
 
@@ -29,6 +29,7 @@ CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 PAIR_SECONDS = 300
 NVIDIA_KEY = services.SERVICES["nvidia"].key
 MAX_BACKUPS = 20
+OWN_LIMIT = 1_000_000_000  # received() stops much earlier, and says what was too big
 
 
 class Bus:
@@ -187,7 +188,7 @@ class PairIn(BaseModel):
 
 
 def create_app(state: State, hosts: set[str]) -> FastAPI:
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, max_body_size=1_000_000)
     app.add_middleware(AuthMiddleware, state=state, hosts=hosts)
 
     def owner(request: Request):
@@ -440,7 +441,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
                 raise HTTPException(413, too_big)
         return bytes(data)
 
-    @app.post("/api/listen")
+    @app.post("/api/listen", max_body_size=OWN_LIMIT)
     async def listen(request: Request):
         """A WAV recording becomes text for the message box. It is not kept, and it is not sent as a message."""
         sound = await received(request, voice.LONGEST, "this recording is too long")
@@ -497,7 +498,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         state.turns[body.session_id] = asyncio.create_task(work())
         return {"started": True}
 
-    @app.post("/api/media")
+    @app.post("/api/media", max_body_size=OWN_LIMIT)
     async def add_media(request: Request, session_id: str = Query(pattern=SESSION), label: str = Query("Picture", min_length=1, max_length=120)):
         """One picture for the next message in this chat, as the body of the request."""
         data = await received(request, pictures.LARGEST, "this picture is too big")
@@ -565,7 +566,8 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
 
     @app.post("/api/approvals/{approval_id}")
     async def answer(approval_id: str, body: AnswerIn, request: Request):
-        result = state.gate.answer(approval_id, body.digest, body.approve, request.scope["identity"]["name"])
+        you = request.scope["identity"]
+        result = state.gate.answer(approval_id, body.digest, body.approve, you["name"] if you["owner"] else f"phone: {you['name']}")
         if result != "ok":
             raise HTTPException(410 if result == "gone" else 409, result)
         return {"ok": True}
@@ -606,7 +608,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         return {"link": link, "expires": state.pair_expires,
                 "qr": "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()}
 
-    @app.post("/api/pair")
+    @app.post("/api/pair", max_body_size=2000)  # the only door that is open to strangers
     async def pair(body: PairIn):
         state.pair_tries += 1
         good = (state.pair_code and time.time() < state.pair_expires and state.pair_tries <= 5
@@ -616,8 +618,9 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
                 state.pair_code = ""
             raise HTTPException(403, "wrong or expired code")
         state.pair_code = ""  # single use
-        state.bus.publish({"type": "paired", "name": body.name})
-        return {"token": state.store.add_device(body.name)}
+        name = visible(" ".join(body.name.split()))[:80] or "Phone"
+        state.bus.publish({"type": "paired", "name": name})
+        return {"token": state.store.add_device(name)}
 
     @app.get("/api/devices")
     async def devices(request: Request):

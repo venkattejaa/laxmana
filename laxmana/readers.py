@@ -82,7 +82,7 @@ def search_text(args, settings, store):
                 return {"ok": True, "matches": found, "complete": False}
             try:
                 path = paths.resolve(os.path.join(folder, name), settings)
-                if path.stat().st_size > 1_000_000:
+                if not path.is_file() or path.stat().st_size > 1_000_000:  # reading a pipe would never end
                     continue
                 raw = path.read_bytes()
             except (paths.Blocked, OSError):
