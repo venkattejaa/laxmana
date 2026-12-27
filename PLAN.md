@@ -74,7 +74,7 @@ inside Documents need no approval, so their contents can go too.
 ### What works where (27 December 2026)
 
 - **Tested**: used by hand on a real computer.
-- **Automatic**: the tests really run this on GitHub's Windows, Linux and Mac machines after every change
+- **Automatic**: the tests really run this on GitHub's Windows, Linux and Mac machines after every change to the code
   (`tests.yml`, `mac.yml` and `desktop.yml` in `.github/workflows`). Nobody has told us yet how it goes in everyday use.
 - **Written**: the code exists and passes against a pretend desktop in `tests/test_simulated.py`, but it has never run on
   that system. The pretend desktops are built from documentation, so they can share its mistakes and ours.

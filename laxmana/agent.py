@@ -108,7 +108,7 @@ class Agent:
         while True:
             if new := self._inbox.pop(session_id, None):
                 messages.append({"role": "user", "content": "\n\n".join(new)})
-                steps, repeats = 0, 0
+                steps, repeats, silent = 0, 0, 0
                 tried.clear()
                 failures.clear()
             if steps == MAX_STEPS:
@@ -124,12 +124,13 @@ class Agent:
                     break
                 silent += 1  # small models sometimes say nothing at all, and the next time they do
                 if silent == 2:
-                    answer = "The model gave an empty answer, twice. Send your message again, or choose another model."
+                    answer = "The model gave an empty answer, twice. Ask it to go on, or choose another model."
                     break
                 continue
             self._draft(session_id)
             if reply is None or not reply.calls:
                 continue  # a new message made it out of date
+            silent = 0
             messages.append({"role": "assistant", "content": reply.text, "tool_calls": [
                 {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}}
                 for c in reply.calls]})
