@@ -305,7 +305,9 @@ class MainActivity : ComponentActivity() {
                     Text("Free and open source, under the MIT licence.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     for ((name, address) in listOf("Instagram: @laxmanaai" to "https://www.instagram.com/laxmanaai/",
                         "GitHub" to "https://github.com/venkattejaa/laxmana", "Report a problem" to "https://github.com/venkattejaa/laxmana/issues"))
-                        OutlinedButton(onClick = { runCatching { web.openUri(address) }.onFailure { close(); Hub.note("This phone has no app for web pages.") } }) { Text(name) }
+                        OutlinedButton(onClick = {
+                            try { web.openUri(address) } catch (e: IllegalArgumentException) { close(); Hub.note("This phone has no app for web pages.") }
+                        }) { Text(name) }
                 }
             })
     }

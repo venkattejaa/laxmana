@@ -31,7 +31,7 @@ OFF_LIMITS = re.compile(
     r"keepass|keepassxc|lastpass|dashlane|nordpass|protonpass|proton pass|credentialuibroker|consent|"
     r"sechealthui|securityhealth.*|"
     r"code|code - insiders|code-insiders|code-oss|codium|zed|zed-editor|cursor|windsurf|vscodium|idea64|pycharm64|studio64|devenv)(\.exe)?")  # these have terminals inside
-OWN_PAGE = r"^laxmana\b"
+OWN_PAGE = r"^laxmana\b"  # every title of the page begins like this, which tests/test_page_look.py checks
 
 
 @dataclass

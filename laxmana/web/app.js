@@ -81,7 +81,7 @@ function blocks(box, text) {
   const lines = text.split("\n");
   let plain = [];
   const flush = () => {
-    for (const p of plain.join("\n").split(/\n[ \t]*\n/)) if (p.trim()) box.append(inline(el("p"), p.replace(/^\n+|\s+$/g, "")));
+    for (const p of plain.join("\n").split(/\n[ \t]*\n/)) if (p.trim()) box.append(inline(el("p"), p.replace(/^\n+/, "").trimEnd()));
     plain = [];
   };
   const while_ = (i, test) => { let end = i; while (end < lines.length && test(lines[end])) end++; return end; };
@@ -103,7 +103,7 @@ function blocks(box, text) {
       const end = while_(i, (l) => l.startsWith(">"));
       box.append(inline(el("blockquote"), lines.slice(i, end).map((l) => l.replace(/^> ?/, "")).join("\n")));
       i = end - 1;
-    } else if (/^\s*\|.*\|/.test(line) && /^[\s|:-]*-[\s|:-]*$/.test(lines[i + 1] || "")) {
+    } else if (/^\s*\|.*\|/.test(line) && /^[\s|:-]+$/.test(lines[i + 1] || "") && lines[i + 1].includes("-")) {
       flush();
       const end = while_(i, (l) => l.trim().startsWith("|"));
       box.append(table(lines.slice(i, end)));
@@ -255,7 +255,8 @@ function show() {
     : speechSynthesis.speaking || sound ? ["speaking", "Speaking"]
     : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
   document.body.dataset.state = state;
-  document.title = waiting ? "Your answer is needed | Laxmana" : "Laxmana";
+  // It must begin with "Laxmana": app_control.py knows this page by that, and never lets a model use it.
+  document.title = waiting ? "Laxmana: your answer is needed" : "Laxmana";
   for (const li of $("chat-list").children) li.classList.toggle("busy", busy.has(li.dataset.id));
   if ($("doing").textContent !== text) $("doing").textContent = text;
 }

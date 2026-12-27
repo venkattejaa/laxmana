@@ -205,7 +205,8 @@ private val CODE = Regex("```[^\\n`]*\\n([\\s\\S]*?)```\\n?")
 private val INLINE = Regex("`([^`\\n]+)`|\\*\\*([^*\\n]+)\\*\\*")
 private val HEADING = Regex("#{1,6} +(\\S.*)")
 private val BULLET = Regex("(\\s{0,12})[-*] +(\\S.*)")
-private val UNDER = Regex("[\\s|:-]*-[\\s|:-]*") // the line under the first row of a table
+/** The line under the first row of a table. */
+private fun under(line: String) = '-' in line && line.all { it in "|:-" || it.isWhitespace() }
 
 private fun AnnotatedString.Builder.inline(text: String) {
     var at = 0
@@ -255,7 +256,7 @@ fun pieces(text: String): List<Piece> {
         }
         var i = 0
         while (i < lines.size) {
-            if (lines[i].trimStart().startsWith("|") && i + 1 < lines.size && UNDER.matches(lines[i + 1])) {
+            if (lines[i].trimStart().startsWith("|") && i + 1 < lines.size && under(lines[i + 1])) {
                 flush()
                 var end = i
                 while (end < lines.size && lines[end].trimStart().startsWith("|")) end++

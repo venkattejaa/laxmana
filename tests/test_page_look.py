@@ -6,8 +6,10 @@ pytest.importorskip("playwright", reason="needs: uv run --group page pytest")
 from playwright.sync_api import expect  # noqa: E402
 
 import laxmana as package  # noqa: E402
+from laxmana import app_control  # noqa: E402
 from test_page import EVIL, Answer, answers, browser, command, laxmana, page, ran, send  # noqa: E402, F401
 
+OWN = "document.title"
 THEME = "document.documentElement.dataset.theme"
 
 
@@ -82,9 +84,34 @@ snake_case_name and 2 * 3 * 4 stay. [Click me](javascript:alert(1)) and https://
     expect(a.locator("em")).to_have_count(0)
 
 
+def test_no_state_of_the_page_makes_it_an_ordinary_window(page, laxmana, ran):
+    """A model may not use the page that has the Allow button. Only the title tells it apart from other windows."""
+    def off_limits():
+        title = page.evaluate(OWN)
+        return all(app_control.Window(1, 2, title + browser, "chrome.exe").off_limits for browser in ("", " - Google Chrome", " - Personal - Microsoft Edge"))
+    assert off_limits()
+    laxmana.model.steps = [Answer("thinking")]
+    send(page, "hi")
+    expect(page.locator("#doing")).to_have_text("Answering")
+    assert off_limits()
+    laxmana.model.steps = [command("echo one"), "ok"]
+    send(page, "Your answer | do it")
+    expect(page.locator(".approval")).to_be_visible()
+    assert page.evaluate(OWN) == "Laxmana: your answer is needed" and off_limits()
+    page.get_by_role("button", name="Deny").click()
+    expect(page.locator("#doing")).to_have_text("Ready")
+    laxmana.stop()
+    expect(page.locator("#doing")).to_have_text("Not connected")
+    assert off_limits()
+    laxmana.start()
+    expect(page.locator("#hello h2")).to_have_text("Open the new link")
+    assert off_limits()
+
+
 def test_a_huge_answer_does_not_stop_the_page(page, laxmana):
     """Shapes that make a careless pattern take minutes."""
-    laxmana.model.steps = ["*" * 30_000 + "\n" + "| " * 20_000 + "\n" + "**a" * 10_000 + "\n" + "- " * 20_000 + "\n" + " " * 30_000 + "x\n" + "`" * 30_001 + "\nthe end"]
+    laxmana.model.steps = ["*" * 30_000 + "\n" + "| " * 20_000 + "\n" + "**a" * 10_000 + "\n" + "- " * 20_000 + "\n" + " " * 30_000 + "x\n" + "`" * 30_001 + "\n| a |\n" + "- " * 60_000 + "x\n\n" + " " * 100_000 + "x\n"
+                           + "| a |\n|" + "-|" * 50_000 + "\nthe end"]
     send(page, "hi")
     expect(answers(page)).to_contain_text("the end", timeout=8_000)
 
