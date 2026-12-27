@@ -2,6 +2,10 @@
 
 import argparse
 import asyncio
+import contextlib
+import os
+import sys
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -12,13 +16,34 @@ from .phones import COMMON, BadAddress, Phones, lan_address, listen
 from .server import State, create_app
 
 
+def log_to(folder: Path):
+    """The installed app has no window for messages. They go to a file, next to the one from the time before."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        log = folder / "laxmana.log"
+        if log.exists():
+            log.replace(folder / "laxmana.old.log")
+        sys.stderr = open(log, "w", encoding="utf-8", buffering=1)
+
+
+def when_input_ends(stop):
+    """Laxmana.exe and Laxmana.app hold our input open. It ends when they want us to stop, and also if they crash."""
+    def wait():
+        with contextlib.suppress(OSError):
+            while os.read(0, 1024):
+                pass
+        stop()
+    threading.Thread(target=wait, daemon=True).start()
+
+
 async def serve(args):
     settings = config.load(args.data)
     if args.provider:
         settings.provider = args.provider
     if args.port:
         settings.port = args.port
-    taken, hosts = listen("127.0.0.1", settings.port, f"add --port {settings.port + 10}"), {"127.0.0.1", "localhost"}
+    other = f"set port in {settings.data_dir / 'config.json'}" if args.launcher else f"add --port {settings.port + 10}"
+    taken, hosts = listen("127.0.0.1", settings.port, other), {"127.0.0.1", "localhost"}
     state = State(settings, providers.FakeProvider())
     state.gate.private += services.all_keys(settings)
     try:
@@ -45,6 +70,11 @@ async def serve(args):
     link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
     print(f"  {link}", flush=True)
     print(f"Phone access: {phone_access}", flush=True)
+    if args.launcher:
+        def stop(loop=asyncio.get_running_loop()):
+            loop.call_soon_threadsafe(setattr, server, "should_exit", True)
+        print(f"LINK {link}", flush=True)
+        when_input_ends(stop)
 
     async def show_page():
         if not await asyncio.to_thread(webbrowser.open, link):
@@ -85,6 +115,7 @@ def main():
     s.add_argument("--provider", choices=config.PROVIDERS)
     s.add_argument("--port", type=int)
     s.add_argument("--data", type=Path)
+    s.add_argument("--launcher", action="store_true", help=argparse.SUPPRESS)  # for the installed app, see packaging/
     k = sub.add_parser("import-keys", help="copy API keys from an old .env into the system password store")
     k.add_argument("env_file", type=Path)
     k.add_argument("--data", type=Path)
@@ -92,11 +123,15 @@ def main():
     if args.cmd == "import-keys":
         import_keys(args.env_file, config.load(args.data))
         return
+    if args.launcher:
+        log_to(args.data or config.Settings().data_dir)
     try:
         asyncio.run(serve(args))
     except KeyboardInterrupt:
         pass
     except RuntimeError as e:
+        if args.launcher:
+            print("ERROR", str(e).replace("\n", " "), flush=True)
         raise SystemExit(str(e))
 
 

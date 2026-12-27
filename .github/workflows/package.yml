@@ -1,0 +1,48 @@
+# Builds the Windows installer and the Mac app, then installs, uses, updates and removes them. release.yml uses this too.
+name: package
+on:
+  push:
+    branches: ["**"]
+    paths: ["packaging/**", ".github/workflows/package.yml", "laxmana/__main__.py", "laxmana/config.py", "pyproject.toml", "uv.lock"]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:  # a newer push makes an unfinished run pointless
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - name: Inno Setup makes the installer
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+      - run: uv run --no-project --python 3.12 python packaging/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: laxmana-windows
+          path: dist/*
+          if-no-files-found: error
+      - run: uv run --frozen python packaging/try_it.py
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv run --no-project --python 3.12 python packaging/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: laxmana-mac
+          path: dist/*
+          if-no-files-found: error
+      - run: uv run --frozen python packaging/try_it.py

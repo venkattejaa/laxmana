@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>app.laxmana.mac</string>
+    <key>CFBundleName</key><string>Laxmana</string>
+    <key>CFBundleDisplayName</key><string>Laxmana</string>
+    <key>CFBundleExecutable</key><string>Laxmana</string>
+    <key>CFBundleIconFile</key><string>Laxmana</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>VERSION</string>
+    <key>CFBundleVersion</key><string>VERSION</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <!-- It lives in the menu bar and has no icon in the Dock. -->
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>Laxmana uses this for actions you allowed, such as closing an app.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Laxmana reads and changes files in Documents. It asks you before every change.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Laxmana uses the Desktop only if you added it, or in a command you allowed.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Laxmana uses Downloads only if you added it, or in a command you allowed.</string>
+</dict>
+</plist>

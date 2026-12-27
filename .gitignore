@@ -11,3 +11,8 @@ android/app/build/
 android/local.properties
 evals/results/
 API_KEYS_INVENTORY.md
+build/
+dist/
+*.jks
+*.keystore
+*.p12

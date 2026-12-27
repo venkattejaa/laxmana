@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import re
 import socket
+import subprocess
 import sys
 
 import httpx
@@ -20,7 +21,7 @@ def free_port():
 
 
 def options(tmp_path, port, **more):
-    return argparse.Namespace(**{"data": tmp_path, "provider": "fake", "port": port, "lan": None, "open": False, **more})
+    return argparse.Namespace(**{"data": tmp_path, "provider": "fake", "port": port, "lan": None, "open": False, "launcher": False, **more})
 
 
 def test_a_second_start_says_why_and_never_claims_to_run(tmp_path, free_port, capsys, monkeypatch):
@@ -70,3 +71,38 @@ def test_without_open_no_browser_is_started(tmp_path, free_port, monkeypatch):
         running.cancel()
         await asyncio.gather(running, return_exceptions=True)
     asyncio.run(go())
+
+
+def launched(tmp_path, port):
+    return subprocess.Popen([sys.executable, "-m", "laxmana", "serve", "--launcher", "--port", str(port), "--data", str(tmp_path)],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+
+
+def said(server, word):
+    for line in server.stdout:
+        if line.startswith(word + " "):
+            return line.strip().removeprefix(word + " ")
+    pytest.fail(f"it ended without {word}")
+
+
+def test_the_installed_app_starts_it_and_stops_it(tmp_path, free_port):
+    first = launched(tmp_path / "one", free_port)
+    try:
+        page, _, token = said(first, "LINK").partition("#")
+        r = httpx.get(page + "api/status", headers={"Authorization": f"Bearer {token}"}, trust_env=False)
+        assert r.status_code == 200
+
+        second = launched(tmp_path / "two", free_port)
+        problem = said(second, "ERROR")
+        assert f"Port {free_port} is already in use" in problem and "config.json" in problem
+        assert second.wait(10) == 1
+        second.communicate()
+
+        first.stdin.close()  # what the app does, and what happens if it crashes
+        assert first.wait(15) == 0
+    finally:
+        first.kill()
+        first.stdout.close()
+    with socket.create_server(("127.0.0.1", free_port)):
+        pass
+    assert token not in (tmp_path / "one" / "laxmana.log").read_text(encoding="utf-8")

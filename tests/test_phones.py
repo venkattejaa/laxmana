@@ -40,7 +40,7 @@ def home(tmp_path, monkeypatch):
 def run(tmp_path, capsys, use, lan=None):
     """Starts Laxmana as the command does, and calls use(laptop, connect)."""
     async def go():
-        options = argparse.Namespace(data=tmp_path, provider="fake", port=free_port(), lan=lan, open=False)
+        options = argparse.Namespace(data=tmp_path, provider="fake", port=free_port(), lan=lan, open=False, launcher=False)
         running, said = asyncio.create_task(start.serve(options)), ""
         while "Phone access" not in said:
             await asyncio.sleep(0.05)
