@@ -34,8 +34,7 @@ not_windows = pytest.mark.skipif(not (LINUX or MAC), reason="tried by hand on Wi
 not_mac = pytest.mark.skipif(MAC, reason="not built for macOS yet")
 linux_only = pytest.mark.skipif(not LINUX, reason="for Linux: not built for macOS yet, and changes nothing that can be seen on Windows")
 TELUGU = "నమస్తే Asha"
-TERMINAL = "secret terminal"
-NOTE = "laxmana-note" if LINUX else "laxmana-note.txt - Notepad"
+TERMINAL, NOTE = "secret terminal", "laxmana-note"  # parts of the titles of two windows
 
 
 def ask(*argv) -> str:
@@ -51,6 +50,8 @@ def explain() -> str:
             lines.append(f"xdotool search {more}: code {r.returncode}, {r.stderr.strip()!r}")
             lines += [f"  {w}: {ask('xdotool', 'getwindowname', w)!r}" for w in r.stdout.split()]
         lines.append("browser: " + ask("xdg-mime", "query", "default", "x-scheme-handler/http"))
+    elif not MAC:
+        lines += [f"window: {w.title!r} ({w.program})" for w in app_control.open_windows()]
     me = psutil.Process().username()
     lines += sorted({" ".join(p.info["cmdline"] or [p.info["name"]])[:200]
                      for p in psutil.process_iter(["name", "cmdline", "username"]) if p.info["username"] == me})
@@ -245,13 +246,18 @@ def test_media_keys(do, tmp_path):
         player.wait()
 
 
+def window(title) -> int:
+    """The Windows window with this in its title"""
+    return until(lambda: [w.handle for w in app_control.open_windows() if title in w.title])[0]
+
+
 def click(title):
-    """What the user does: brings the window with this exact title to the front"""
+    """What the user does: brings that window to the front"""
     if LINUX:
         ask("xdotool", "search", "--name", title, "windowactivate", "--sync")
         return
     user32, edges = ctypes.windll.user32, wintypes.RECT()
-    user32.GetWindowRect(until(lambda: user32.FindWindowW(None, title)), ctypes.byref(edges))
+    user32.GetWindowRect(wintypes.HWND(window(title)), ctypes.byref(edges))
     user32.SetCursorPos((edges.left + edges.right) // 2, (edges.top + edges.bottom) // 2)
     for button in (2, 4):  # down, up
         user32.mouse_event(button, 0, 0, 0, 0)
@@ -265,14 +271,13 @@ def notes(tmp_path):
     if LINUX:
         # cat instead of a shell, because a shell gives the window its own title
         started = [subprocess.Popen(["mousepad", str(file)]), subprocess.Popen(["xterm", "-T", TERMINAL, "-e", "cat"])]
-        for title in ("laxmana-note", TERMINAL):
+        for title in (NOTE, TERMINAL):
             until(lambda: ask("xdotool", "search", "--onlyvisible", "--name", title))
     else:
         started = [subprocess.Popen(["notepad.exe", str(file)]),
-                   subprocess.Popen(f'cmd.exe /k "title {TERMINAL}"', creationflags=subprocess.CREATE_NEW_CONSOLE)]
+                   subprocess.Popen(f'conhost.exe cmd.exe /k "title {TERMINAL}"')]
         for title, left in ((NOTE, 0), (TERMINAL, 500)):  # side by side, so that both can be clicked
-            window = until(lambda: ctypes.windll.user32.FindWindowW(None, title))
-            ctypes.windll.user32.MoveWindow(window, left, 0, 480, 400, True)
+            ctypes.windll.user32.MoveWindow(wintypes.HWND(window(title)), left, 0, 480, 400, True)
     time.sleep(1)
     click(TERMINAL)
     yield file
@@ -285,7 +290,7 @@ def user_clicks(title, seconds):
     """A moment later, unless that window is in front by then"""
     def work():
         time.sleep(seconds)
-        if (now := app_control.front_window()) is None or now.title != title:
+        if (now := app_control.front_window()) is None or title not in now.title:
             click(title)
     threading.Thread(target=work).start()
 
@@ -293,16 +298,16 @@ def user_clicks(title, seconds):
 @not_mac
 def test_typing_goes_only_to_the_chosen_window(do, notes):
     windows = do("list_windows")["windows"]
-    assert [w for w in windows if "laxmana-note" in w and w.endswith("(mousepad)" if LINUX else "(notepad.exe)")], windows
+    assert [w for w in windows if NOTE in w and w.endswith("(mousepad)" if LINUX else "(notepad.exe)")], windows
     assert not [w for w in windows if "secret" in w.lower()]
     assert "off limits" in do("type_text", window=TERMINAL, text="whoami")["error"]
 
     text = "Hello, Asha! 100% sure: $(whoami) <b>\"yes\"</b>\n-- two --\n\t" + TELUGU
     if not LINUX:  # Windows may not let a program bring another one to the front, and then the card asks for a click
         user_clicks(NOTE, 2)
-    result = do("type_text", window="laxmana-note", text=text)
+    result = do("type_text", window=NOTE, text=text)
     assert result == {"ok": True, "typed": len(text)}
-    result = do("press_key", window="laxmana-note", keys="ctrl+s")
+    result = do("press_key", window=NOTE, keys="ctrl+s")
     assert result["ok"], result
     until(notes.read_bytes)
     assert notes.read_text(encoding="utf-8").rstrip("\n") == text
@@ -312,5 +317,5 @@ def test_typing_goes_only_to_the_chosen_window(do, notes):
 def test_typing_stops_when_another_window_comes_to_the_front(do, notes):
     click(NOTE)
     user_clicks(TERMINAL, 3)
-    result = do("type_text", window="laxmana-note", text="0123456789" * 300)
+    result = do("type_text", window=NOTE, text="0123456789" * 300)
     assert not result["ok"] and "because the window changed" in result["error"], result
