@@ -69,6 +69,8 @@ class Phone:
                    "settings put global hide_error_dialogs 1; settings put global animator_duration_scale 0; "
                    "settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
         self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+        # The keyboard app also handles typed keys: it changes capitals, and loses letters while it is starting.
+        self.shell("for k in $(ime list -s); do ime disable $k; done")
         self.adb("install", "-r", "-g", apk, seconds=240)
         self.shell(f"locksettings set-pin {PIN}")
         self.shell("logcat -c")
@@ -112,6 +114,10 @@ class Phone:
     def key(self, name: str):
         self.shell(f"input keyevent KEYCODE_{name}")
 
+    def turn(self, sideways: bool):
+        self.shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(sideways)}")
+        time.sleep(2)
+
     def shows(self, text: str) -> bool:
         return any(n.text == text for n in self.nodes())
 
@@ -124,11 +130,15 @@ class Phone:
 
     def send(self, text: str):
         """Types a message in the chat and sends it."""
-        self.see("Send")
-        self.press(next(n for n in self.nodes() if n.kind == "EditText"))
-        self.type(text)
-        self.see(text)
-        self.tap("Send")
+        for _ in range(4):  # a slow emulator can lose a letter
+            self.see("Send")
+            self.press(next(n for n in self.nodes() if n.kind == "EditText"))
+            time.sleep(1)
+            self.type(text)
+            if self.shows(text):
+                return self.tap("Send")
+            self.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL")
+        raise Problem(f"could not type {text!r}. On the screen: {[n.text for n in self.nodes() if n.text]}")
 
     def open(self, link: str = ""):
         what = f"-a android.intent.action.VIEW -d {shlex.quote(link)} {APP}" if link else f"-n {APP}/.MainActivity"
@@ -239,13 +249,24 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.open(re.sub(r"f=[0-9a-f]{64}", "f=" + "0" * 64, link))
     phone.see("Pair with this laptop?")
     phone.tap("Pair")
-    phone.see("not the laptop you paired with", part=True)
+    phone.see("This is not the laptop you paired with")
     phone.tap("Cancel")
     phone.see("Pair with your laptop")
     need(laptop.call("GET", "/api/devices") == [], "it paired although the certificate was wrong")
 
+    step("says in plain words that it can't reach the laptop")
+    phone.open(re.sub(r"(%3A|:)\d+(?=&|$)", r"\g<1>9", link))  # nothing answers on port 9
+    phone.see("Pair with this laptop?")
+    phone.tap("Pair")
+    phone.see("Can't reach the laptop. Is Laxmana running there", part=True)
+    phone.tap("Cancel")
+
     step("pairs")
     phone.open(link)
+    phone.see("Pair with this laptop?")
+    phone.turn(sideways=True)
+    phone.see("Pair with this laptop?")
+    phone.turn(sideways=False)
     phone.see("Pair with this laptop?")
     phone.picture("pair")
     phone.tap("Pair")
@@ -290,12 +311,12 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.see("echo third")
     phone.tap("Allow once")
     phone.see("PIN", part=True)
-    for _ in range(3):  # the first one may only close the keyboard
+    for _ in range(3):
         phone.key("BACK")
         time.sleep(1)
         if not any("PIN" in n.text for n in phone.nodes()):
             break
-    phone.see("Not allowed:", part=True)  # the newest message, although the request and the keyboard take room
+    phone.see("Not allowed:", part=True)
     phone.tap("Deny")
     phone.see("echo third", part=True)
     end = time.time() + 20
@@ -303,12 +324,14 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
         time.sleep(0.5)
     need(laptop.outcomes("echo third") == [("refused: the user said no", name)], f"the record says {laptop.outcomes('echo third')}")
 
-    step("keeps the buttons on a small screen")
+    step("keeps the buttons and the newest message on a small screen")
     phone.shell("wm size 720x1280; wm density 360")  # 320 x 569, smaller than nearly every phone
-    phone.send("run: echo small " + "and long " * 40 + "end")
+    long = "echo small " + "and long " * 40 + "end"
+    phone.send("run: " + long)
     phone.see("Let Laxmana run a command?")
     phone.picture("small")
     phone.see("Allow once")
+    phone.see("run: " + long, seconds=10)  # the request takes room from the chat, which must stay at its end
     phone.tap("Deny")
     end = time.time() + 20
     while not laptop.outcomes("echo small") and time.time() < end:

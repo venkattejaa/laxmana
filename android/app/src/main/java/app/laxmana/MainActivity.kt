@@ -44,19 +44,19 @@ import java.util.Date
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
-    private var link by mutableStateOf<PairLink?>(null)
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)) // the header is always dark
         if (Hub.account.value == null) Hub.account.value = AccountStore(this).load()
-        if (savedInstanceState == null) link = PairLink.parse(intent?.data)
+        if (savedInstanceState == null) Hub.link.value = PairLink.parse(intent?.data)
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             Look {
                 Surface(Modifier.fillMaxSize()) {
                     val account by Hub.account.collectAsState()
+                    val link by Hub.link.collectAsState()
                     val pending = link
                     Column {
                         Header(chatting = pending == null && account != null)
@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        PairLink.parse(intent.data)?.let { link = it }
+        PairLink.parse(intent.data)?.let { Hub.link.value = it }
     }
 
     override fun onStart() {
@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 api.call(method, path, body)
                 runOnUiThread(onDone)
             } catch (e: Exception) {
-                Hub.note(e.message ?: "Could not reach the laptop")
+                Hub.note(inWords(e))
             }
         }
     }
@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
                         Reminder(it.getInt("id"), (it.getDouble("due") * 1000).toLong(), it.getString("message")) } }
                     runOnUiThread { list = next; problem = "" }
                 } catch (e: Exception) {
-                    runOnUiThread { problem = e.message ?: "Could not reach the laptop" }
+                    runOnUiThread { problem = inWords(e) }
                 }
             }
         }
@@ -220,7 +220,7 @@ class MainActivity : ComponentActivity() {
             Text("On the laptop, open Laxmana and choose Pair phone. Then scan the QR code with this phone's camera, or paste the link here.")
             OutlinedTextField(text, { text = it; bad = false }, Modifier.fillMaxWidth(), label = { Text("Pairing link") },
                 isError = bad, supportingText = { if (bad) Text("That isn't a Laxmana pairing link") })
-            Button(onClick = { link = PairLink.parse(Uri.parse(text.trim())); bad = link == null }) { Text("Continue") }
+            Button(onClick = { Hub.link.value = PairLink.parse(Uri.parse(text.trim())); bad = Hub.link.value == null }) { Text("Continue") }
         }
     }
 
@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
             Text("Only continue if you just scanned the code from your own laptop.")
             if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { link = null }, enabled = !busy) { Text("Cancel") }
+                OutlinedButton(onClick = { Hub.link.value = null }, enabled = !busy) { Text("Cancel") }
                 Button(enabled = !busy, onClick = {
                     busy = true
                     thread {
@@ -247,11 +247,11 @@ class MainActivity : ComponentActivity() {
                                 AccountStore(this@MainActivity).save(account)
                                 Hub.reset()
                                 Hub.account.value = account
-                                link = null
+                                Hub.link.value = null
                                 startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                             }
                         } catch (e: Exception) {
-                            runOnUiThread { message = e.message ?: "Pairing failed"; busy = false }
+                            runOnUiThread { message = inWords(e); busy = false }
                         }
                     }
                 }) { Text("Pair") }

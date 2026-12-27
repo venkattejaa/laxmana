@@ -13,6 +13,18 @@ import javax.net.ssl.X509TrustManager
 
 class ApiError(val status: Int, message: String) : IOException(message)
 
+/** What went wrong, in words that help. Android's own messages name Java classes and ports. */
+fun inWords(e: Throwable): String {
+    val certificate = generateSequence(e) { it.cause }.filterIsInstance<CertificateException>().lastOrNull()
+    return when {
+        e is ApiError -> e.message ?: "Error ${e.status}"
+        certificate != null -> certificate.message ?: "This is not the laptop you paired with"
+        e is IOException -> "Can't reach the laptop. Is Laxmana running there, and are both on the same Wi-Fi? " +
+            "If so, the laptop's firewall may be blocking it."
+        else -> "Something went wrong: ${e.message}"
+    }
+}
+
 /** Talks only to the laptop whose exact certificate was in the QR code. All calls block. */
 class Api(private val url: String, fingerprint: String, private val token: String?) {
 

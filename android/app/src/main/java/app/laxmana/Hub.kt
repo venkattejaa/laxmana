@@ -23,6 +23,7 @@ data class Approval(val id: String, val tool: String, val digest: String, val ex
 object Hub {
     const val SESSION = "main" // same chat as the laptop page
     val account = MutableStateFlow<Account?>(null)
+    val link = MutableStateFlow<PairLink?>(null) // the scanned code, until you answer. Kept here so turning the phone doesn't lose it
     val status = MutableStateFlow("Not connected")
     val online = MutableStateFlow(false)
     val busy = MutableStateFlow(false)
