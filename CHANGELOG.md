@@ -1,31 +1,25 @@
 # Changelog
 
-## 27 December 2026
+## 0.1.0 (27 December 2026)
 
-- **Connect a model from the page** ([#1](https://github.com/venkattejaa/laxmana/issues/1)). Before, the menu only had names to choose from, with no
-  place for a key. Now the **Model** button finds models already on your computer (Ollama, LM Studio, llama.cpp and others),
-  and takes an NVIDIA key, checks it and lists NVIDIA's models. The key goes straight to the system's password store.
-- Clear messages instead of raw errors when a model server is off, a model is gone or a model can't use tools. Laxmana also
-  starts in test mode, instead of not at all, when the saved model can't be used.
+The first release: a personal assistant for your computer that asks before every action that changes anything. It works with a model on your own computer or in NVIDIA's cloud.
+
+**It is early.** It is used and tested by hand on Windows 11. On Linux and macOS only the automatic tests have run, and the phone app has never run on a phone. [PLAN.md](https://github.com/venkattejaa/laxmana/blob/main/PLAN.md) has a table of what works where. What changed in the last days:
+
+- **Connect a model from the page** ([#1](https://github.com/venkattejaa/laxmana/issues/1)). Before, the menu only had names to choose from, with no place for a key. Now the **Model** button finds models already on your computer (Ollama, LM Studio, llama.cpp and others), and takes an NVIDIA key, checks it and lists NVIDIA's models. The key goes straight to the system's password store.
+- Clear messages instead of raw errors when a model server is off, a model is gone or a model can't use tools. Laxmana also starts in test mode, instead of not at all, when the saved model can't be used.
 - Chats with a model on your own computer no longer go through a proxy, if one is set.
-- **Local models get the room they really have.** Ollama gives a model only 4,096 tokens on most computers. Laxmana's tools alone
-  nearly fill that, so the model silently forgot them. Laxmana now asks the server for the real size, says so if it is too
-  small, and uses more when there is more, including longer answers.
+- **Local models get the room they really have.** Ollama gives a model only 4,096 tokens on most computers. Laxmana's tools alone nearly fill that, so the model silently forgot them. Laxmana now asks the server for the real size, says so if it is too small, and uses more when there is more, including longer answers.
 - Ollama's cloud models are no longer listed as running on this computer.
-- **Answers appear while they are written.** You no longer wait for the last word, which helps most with a slow model on your own
-  computer. Stop keeps what was already there. A call that arrives only half never runs, and a model's private thinking stays
-  hidden. With NVIDIA's model a 250-word answer started after 8 seconds instead of 14; short answers gain little, because it
-  thinks first. Tried with NVIDIA and a slow stand-in, not yet with a real local model. The phone still gets whole answers.
-- **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat
-  has read anything from outside, saving a fact asks you first and shows the exact words.
-- **An easier first try.** Test mode says how an action went in plain words instead of showing raw data, a missing file is
-  named, and the README has every step for Windows and Linux too.
+- **Answers appear while they are written.** You no longer wait for the last word, which helps most with a slow model on your own computer. Stop keeps what was already there. A call that arrives only half never runs, and a model's private thinking stays hidden. With NVIDIA's model a 250-word answer started after 8 seconds instead of 14; short answers gain little, because it thinks first. Tried with NVIDIA and a slow stand-in, not yet with a real local model. The phone still gets whole answers.
+- **Safer memory.** A web page or file could get an order saved as a "fact", which later chats would then see. Now, once a chat has read anything from outside, saving a fact asks you first and shows the exact words.
+- **An easier first try.** Test mode says how an action went in plain words instead of showing raw data, a missing file is named, and the README has every step for Windows and Linux too.
+- **`--open` opens the page in your browser,** so nobody has to copy the long link. Starting Laxmana a second time now says that it is already running. Before, it said "Laxmana is running" and printed a link that could not work. A wrong `--lan` address is explained too, instead of ending in a crash report.
 - After a restart, an old tab now says that you need the new link. Before, it said "Connecting…" forever.
 - A real NVIDIA model has now run everyday Laxmana for the first time. The README says what was tried.
-- [SECURITY.md](SECURITY.md) says how to report a security problem and what counts as one.
+- [SECURITY.md](https://github.com/venkattejaa/laxmana/blob/main/SECURITY.md) says how to report a security problem and what counts as one.
 - GitHub now builds the phone app after each change to it.
-- **Phone app 0.2:** the laptop page's new look and live ring, plain-word approval cards with coloured changes and a countdown,
-  a reminders list, and a question before unpairing. The file is 12 MB instead of 32. Not yet run on a phone.
+- **Phone app 0.2:** the laptop page's new look and live ring, plain-word approval cards with coloured changes and a countdown, a reminders list, and a question before unpairing. The file is 12 MB instead of 32. Not yet run on a phone.
 
 ## 24 December 2026
 

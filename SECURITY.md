@@ -6,7 +6,8 @@ Please [open an issue](https://github.com/venkattejaa/laxmana/issues/new) that s
 problem, **without the details**. We will then arrange a private way to talk. Never put a key, a pairing code or
 personal files in an issue.
 
-There are no releases yet, so fixes go to `main`. Please check that the problem is still there in it.
+Fixes go to `main` and into the next release. Older releases are not fixed, so please check that the problem is still there
+in `main`.
 
 ## What counts
 

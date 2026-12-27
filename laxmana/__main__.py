@@ -3,9 +3,11 @@
 import argparse
 import asyncio
 import datetime
+import errno
 import hashlib
 import ipaddress
 import socket
+import webbrowser
 from pathlib import Path
 
 import uvicorn
@@ -56,14 +58,29 @@ def certificate(folder: Path) -> tuple[Path, Path, str]:
     return crt, key, hashlib.sha256(der).hexdigest()
 
 
+def listen(host: str, port: int, instead: str) -> socket.socket:
+    """Takes the port before anything is printed, so a second Laxmana never says that it is running."""
+    try:
+        return socket.create_server((host, port))
+    except OSError as e:
+        if e.errno == errno.EADDRNOTAVAIL:
+            raise RuntimeError(f"{host} is not an address of this computer. Use --lan alone to let Laxmana find it.") from None
+        if e.errno == errno.EADDRINUSE:
+            raise RuntimeError(f"Port {port} is already in use. If Laxmana is running in another window, use its page, or stop "
+                               f"it there with Ctrl+C first. To use another port, {instead}.") from None
+        raise RuntimeError(f"Can't use port {port}: {e.strerror}. To use another port, {instead}.") from None
+
+
 async def serve(args):
     settings = config.load(args.data)
     if args.provider:
         settings.provider = args.provider
     if args.port:
         settings.port = args.port
+    sockets = [listen("127.0.0.1", settings.port, f"add --port {settings.port + 10}")]
     lan, hosts, tls = None, {"127.0.0.1", "localhost"}, {}
     if args.lan:
+        sockets.append(listen(args.lan, settings.lan_port, "set lan_port in data/config.json"))
         crt, key, fingerprint = certificate(settings.data_dir)
         lan = {"url": f"https://{args.lan}:{settings.lan_port}", "fingerprint": fingerprint}
         hosts.add(args.lan)
@@ -82,24 +99,31 @@ async def serve(args):
         servers.append(uvicorn.Server(uvicorn.Config(app, host=args.lan, port=settings.lan_port, **tls, **common)))
 
     print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
-    print(f"  http://127.0.0.1:{settings.port}/#{state.owner_token}", flush=True)
+    link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
+    print(f"  {link}", flush=True)
     print(f"Phone access: {lan['url'] if lan else 'off'}", flush=True)
 
-    async def run(server):
+    async def run(server, taken):
         try:
-            await server.serve()
+            await server.serve(sockets=[taken])
         finally:
             for other in servers:
                 other.should_exit = True
 
-    reminders = asyncio.create_task(state.gate.run_reminders())
+    async def show_page():
+        if not await asyncio.to_thread(webbrowser.open, link):
+            print("No browser could be started, so open the link yourself.", flush=True)
+
+    background = [asyncio.create_task(state.gate.run_reminders())]
+    if args.open:
+        background.append(asyncio.create_task(show_page()))
     try:
-        await asyncio.gather(*(run(s) for s in servers))
+        await asyncio.gather(*(run(*pair) for pair in zip(servers, sockets, strict=True)))
     finally:
-        reminders.cancel()
-        for task in [*state.turns.values(), *state.jobs]:
+        rest = [*background, *state.turns.values(), *state.jobs]
+        for task in rest:
             task.cancel()
-        await asyncio.gather(reminders, *state.turns.values(), *state.jobs, return_exceptions=True)
+        await asyncio.gather(*rest, return_exceptions=True)
         state.store.close()
 
 
@@ -107,6 +131,7 @@ def main():
     parser = argparse.ArgumentParser(prog="laxmana")
     sub = parser.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve", help="start the assistant")
+    s.add_argument("--open", action="store_true", help="open the page in your browser")
     s.add_argument("--lan", type=lan_address, nargs="?", const="auto",
                    help="also allow paired phones, on this address or the detected one (off by default)")
     s.add_argument("--provider", choices=config.PROVIDERS)

@@ -1,0 +1,29 @@
+# Pushing a tag such as v0.1.0 makes a GitHub release with that version's notes from CHANGELOG.md.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: The tag matches the version
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+      - run: pip install uv
+      - run: uv run --frozen pytest -q
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v title="## $version " 'index($0, title) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          printf '\n**New here?** Follow the [README](https://github.com/%s#readme). **Updating?** Stop Laxmana, run `git pull` and start it again.\n' "$GITHUB_REPOSITORY" >> notes.md
+          gh release create "$GITHUB_REF_NAME" --title "Laxmana $version" --notes-file notes.md

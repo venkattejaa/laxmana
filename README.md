@@ -51,13 +51,13 @@ Laxmana is new on the Mac, so expect rough edges and please report them. It need
    ```sh
    git clone https://github.com/venkattejaa/laxmana.git
    cd laxmana
-   uv run python -m laxmana serve
+   uv run python -m laxmana serve --open
    ```
 
    If your Mac offers to install the "command line developer tools" for `git`, accept, wait, and run it again. Or use
    **Code > Download ZIP** on this page and `cd` into the unpacked folder.
-3. Open the whole link it prints, including the part after `#`. That part is your key to the page, so don't share it.
-   It is new every time Laxmana starts.
+3. Your browser opens the page. If it doesn't, open the whole link that is printed, including the part after `#`. That
+   part is your key to the page and is new every time Laxmana starts, so don't share it.
 4. It starts in **test mode**, with no AI. Type these to see how it behaves:
 
    | Type this | What should happen |
@@ -103,12 +103,12 @@ the message you saw. Leave out the link from step 3 and any keys. Running `uv ru
    ```
    git clone https://github.com/venkattejaa/laxmana.git
    cd laxmana
-   uv run python -m laxmana serve
+   uv run python -m laxmana serve --open
    ```
 
 3. Go on with steps 3 to 5 above. The first start downloads Python packages. After that, test mode needs no internet.
 
-**To update later,** stop Laxmana, run `git pull` in its folder, start it again and open the new link. Your chats and settings stay.
+**To update later,** stop Laxmana, run `git pull` in its folder and start it again. Your chats and settings stay.
 
 ## Connect a model
 
