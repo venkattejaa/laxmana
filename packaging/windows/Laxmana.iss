@@ -49,6 +49,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\Laxmana.exe"; Description: "Start Laxmana"; Flags: nowait postinstall skipifsilent
+; Laxmana itself started this installer, so it comes back when the installer is done.
+Filename: "{app}\Laxmana.exe"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
 Filename: "{app}\Laxmana.exe"; Parameters: "--quit"; Flags: runhidden; RunOnceId: "quit"
@@ -58,6 +60,11 @@ Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\app"
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|no}') = 'yes';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;

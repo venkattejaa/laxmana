@@ -3,7 +3,9 @@
 import asyncio
 import base64
 import hashlib
+import importlib.util
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -176,7 +178,7 @@ def test_the_daily_look_can_be_turned_off(make, monkeypatch):
     assert github.asked == []
 
 
-def test_only_the_owner_reaches_it(server, make):
+def test_only_the_owner_reaches_it(server, make):  # noqa: F811
     state, app, client = server
     state.updates = make(GitHub())
     me, phone = bearer(state.owner_token), bearer(pair(state, client))
@@ -195,3 +197,41 @@ def test_only_the_owner_reaches_it(server, make):
     assert client.post("/api/update/install", json={"version": "99.0.0"}, headers=me).json()["installing"]
     assert len(state.updates.given) == 1
     assert not any("update" in name for name in state.gate.tools()), "the model must have no tool for this"
+
+
+def packaging(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).parent.parent / "packaging" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_what_the_maintainer_signs_is_what_laxmana_accepts(tmp_path, make, monkeypatch):
+    """From the files of a release to the installed file, with the real scripts and a key that is only for this test."""
+    (tmp_path / "laxmana-windows").mkdir()
+    (tmp_path / "laxmana-windows" / "Laxmana-99.0.0-Windows-Setup.exe").write_bytes(FILE)
+    (tmp_path / "laxmana-windows" / "notes.txt").write_text("not for anybody")
+    files = packaging("describe").describe(tmp_path)
+    assert list(files) == ["windows"]
+    sign = packaging("sign_release")
+    text = sign.signed(files, "99.0.0", MINE).encode()
+    assert updates.opened(text, sign.public(MINE)) == {"version": "99.0.0", "files": files}
+    name = files["windows"]["name"]
+    github = GitHub(manifest=text, extra={"assets": [{"name": n, "browser_download_url": f"https://github.com/x/{n}"} for n in (updates.SIGNED, name)]})
+    u = make(github)
+    install(u)
+    assert u.given[0].name == name and u.given[0].read_bytes() == FILE
+
+
+def test_the_key_for_updates_is_made_once_and_must_fit(monkeypatch):
+    sign, kept = packaging("sign_release"), {}
+    monkeypatch.setattr(sign.keyring, "get_password", lambda store, name: kept.get((store, name)))
+    monkeypatch.setattr(sign.keyring, "set_password", lambda store, name, value: kept.__setitem__((store, name), value))
+    with pytest.raises(SystemExit, match="no key for updates"):
+        sign.update_key()
+    sign.main(["--new-key"])
+    with pytest.raises(SystemExit, match="already"):
+        sign.main(["--new-key"])
+    with pytest.raises(SystemExit, match="not the one"):  # updates.py knows another one
+        sign.update_key()
+    assert len(kept) == 1

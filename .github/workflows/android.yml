@@ -1,6 +1,6 @@
 # Builds the phone app and uses it on an Android emulator: pairing, chat, a yes with the PIN, a no, and more.
 # It tries the release version, signed with a throwaway key. The same file without a signature is kept too: for a release it
-# is signed with the real key, which is not on GitHub (packaging/sign_android.py).
+# is signed with the real key, which is not on GitHub (packaging/sign_release.py).
 name: android
 on:
   push:

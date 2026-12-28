@@ -101,6 +101,7 @@ class Launcher : ApplicationContext {
       if (line == null) return;
       if (line.StartsWith("LINK ")) Later(delegate { Ready(line.Substring(5)); });
       if (line.StartsWith("ERROR ")) problem = line.Substring(6);
+      if (line.StartsWith("UPDATE ")) Later(delegate { Install(line.Substring(7)); });
     };
     try { server.Start(); } catch (Win32Exception e) { Fail("It could not start: " + e.Message + "\n\nPlease install Laxmana again."); return; }
     server.BeginOutputReadLine();
@@ -121,6 +122,18 @@ class Launcher : ApplicationContext {
     if (link == null) return;  // it opens as soon as it is ready
     try { Process.Start(link); } catch (Win32Exception) {
       MessageBox.Show("No browser could be started. Set a default browser in the Windows settings and try again.", "Laxmana");
+    }
+  }
+
+  // The server fetched and checked a newer version, because you pressed the button. The installer stops this one with --quit,
+  // replaces it and starts the new one. If it can't start, everything stays as it is.
+  void Install(string setup) {
+    string from = Path.GetFullPath(Path.Combine(data, "updates")) + Path.DirectorySeparatorChar;
+    if (ending || !Path.GetFullPath(setup).StartsWith(from, StringComparison.OrdinalIgnoreCase) || !setup.EndsWith(".exe")) return;
+    try {
+      Process.Start(new ProcessStartInfo(setup, "/SILENT /SP- /SUPPRESSMSGBOXES /NORESTART /UPDATE=yes") { UseShellExecute = false });
+    } catch (Win32Exception e) {
+      MessageBox.Show("The update could not start: " + e.Message + "\n\nNothing was changed.", "Laxmana");
     }
   }
 

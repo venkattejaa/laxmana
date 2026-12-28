@@ -1,5 +1,5 @@
 # Pushing a tag such as v0.1.0 builds everything and prepares a GitHub release with that version's notes from CHANGELOG.md.
-# It stays a draft until a person has added the signed phone app (packaging/sign_android.py) and looked at it.
+# It stays a draft until a person has added the two files that packaging/sign_release.py signs, and looked at it.
 name: release
 on:
   push:
@@ -49,10 +49,13 @@ jobs:
           printf '\n**New here?** The [README](https://github.com/%s#get-laxmana) says which file you need and what to expect the first time. **Updating?** Quit Laxmana and install the new version over the old one. From the source: stop it, run `git pull` and start it again.\n' "$GITHUB_REPOSITORY" >> notes.md
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Laxmana $version" --notes-file notes.md
           gh release upload "$GITHUB_REF_NAME" --clobber $(find files/laxmana-windows files/laxmana-mac -type f 2> /dev/null)
-      - name: Leave the phone app without a signature where packaging/sign_android.py fetches it
+      - name: Leave what has to be signed where packaging/sign_release.py fetches it
         run: |  # not a branch, so a clone does not get it
           sha256sum files/laxmana-android/laxmana-unsigned.apk
           blob=$(git hash-object -w files/laxmana-android/laxmana-unsigned.apk)
-          tree=$(printf '100644 blob %s\tlaxmana-unsigned.apk\n' "$blob" | git mktree)
+          python3 packaging/describe.py files > files.json
+          cat files.json
+          files=$(git hash-object -w files.json)
+          tree=$(printf '100644 blob %s\tfiles.json\n100644 blob %s\tlaxmana-unsigned.apk\n' "$files" "$blob" | git mktree)
           commit=$(git -c user.name=release -c user.email=release@localhost commit-tree "$tree" -m "Phone app without a signature, built from $GITHUB_SHA")
           git push --force origin "$commit:refs/unsigned/$GITHUB_REF_NAME"
