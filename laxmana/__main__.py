@@ -11,7 +11,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import config, providers, services, vault
+from . import config, providers, services, updates, vault
 from .phones import COMMON, BadAddress, Phones, lan_address, listen
 from .server import State, create_app
 
@@ -76,6 +76,8 @@ async def serve(args):
             phone_access = f"not possible now ({e}). It starts when there is a network"
             state.phones.follow()
 
+    state.updates = updates.Updates(settings.data_dir / "updates", state.bus.publish, settings.check_updates,
+                                    (lambda path: print(f"UPDATE {path}", flush=True)) if args.launcher else None)
     print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
     link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
     print(f"  {link}", flush=True)
@@ -97,7 +99,7 @@ async def serve(args):
         if not await asyncio.to_thread(webbrowser.open, address):
             print("No browser could be started, so open the link yourself.", flush=True)
 
-    background = [asyncio.create_task(state.gate.run_reminders())]
+    background = [asyncio.create_task(state.gate.run_reminders()), asyncio.create_task(state.updates.run())]
     if args.open:
         background.append(asyncio.create_task(show_page()))
     try:

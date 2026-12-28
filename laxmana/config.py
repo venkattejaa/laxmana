@@ -68,6 +68,7 @@ class Settings:
     local_context_tokens: int = 8192  # used only if the server on this computer doesn't say
     phone_access: bool = False  # turned on and off with the Phone button on the laptop page
     phone_address: str = ""  # empty means this computer's address on its main network, also when that changes
+    check_updates: bool = True  # ask GitHub once a day for the newest version, see updates.py
     port: int = 47800
     lan_port: int = 47801
 

@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, config, connect, phones, pictures, providers, services, textfiles, vault, voice
+from . import __version__, config, connect, phones, pictures, providers, services, textfiles, updates, vault, voice
 from .agent import Agent
 from .gate import Gate, visible
 from .router import Rests
@@ -101,6 +101,7 @@ class State:
     def __init__(self, settings, provider, lan: dict | None = None):
         self.settings, self.lan = settings, lan  # lan = {"url", "fingerprint", "name"} when phone access is on
         self.phones = None  # opens and closes phone access
+        self.updates = None  # looks for newer versions
         self.store = Store(settings.data_dir / "laxmana.db")
         self.bus = Bus()
         self.gate = Gate(settings, self.store, self.bus.publish)
@@ -180,6 +181,14 @@ class RestoreIn(BaseModel):
 class PhoneIn(BaseModel):
     on: bool
     address: str = Field(default="", max_length=15)
+
+
+class UpdateIn(BaseModel):
+    version: str = Field(max_length=20)
+
+
+class SwitchIn(BaseModel):
+    on: bool
 
 
 class PairIn(BaseModel):
@@ -666,6 +675,44 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         state.jobs.add(task)
         task.add_done_callback(state.jobs.discard)
         return {"asked": True}
+
+    def newest() -> updates.Updates:
+        if not state.updates:
+            raise HTTPException(409, "updates are not possible here")
+        return state.updates
+
+    @app.get("/api/update")
+    async def update(request: Request):
+        owner(request)
+        return newest().describe()
+
+    @app.post("/api/update/look")
+    async def look_for_update(request: Request):
+        owner(request)
+        try:
+            await newest().look()
+        except updates.NoUpdate as e:
+            raise HTTPException(409, str(e))
+        return newest().describe()
+
+    @app.post("/api/update/automatic")
+    async def look_every_day(body: SwitchIn, request: Request):
+        owner(request)
+        newest().wanted = state.settings.check_updates = body.on
+        config.save(state.settings, check_updates=body.on)
+        return newest().describe()
+
+    @app.post("/api/update/install")
+    async def install_update(body: UpdateIn, request: Request):
+        """Only the owner's button gets here, never the model. The page shows how far it is."""
+        owner(request)
+        if state.turns or state.gate.pending():
+            raise HTTPException(409, "wait for the current answer first")
+        try:
+            await newest().install(body.version)
+        except updates.NoUpdate as e:
+            raise HTTPException(409, str(e))
+        return newest().describe()
 
     @app.get("/api/reminders")
     async def reminders():
