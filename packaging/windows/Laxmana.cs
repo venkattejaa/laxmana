@@ -85,6 +85,7 @@ class Launcher : ApplicationContext {
     wait.IsBackground = true;
     wait.Start();
     Later(Start);
+    if (wanted) Later(delegate { if (HasWindow()) window.ComeForward(); });  // at once, although the server needs a few seconds
   }
 
   void Later(Action what) {
@@ -122,7 +123,6 @@ class Launcher : ApplicationContext {
     if (window != null) window.Go(link); else if (wanted) Open();
   }
 
-  // The window is there at once, although the server needs a few seconds.
   void Open() {
     wanted = true;
     if (HasWindow()) { window.ComeForward(); return; }
@@ -176,6 +176,7 @@ class Launcher : ApplicationContext {
   void Fail(string why) {
     ending = Program.app_failed = true;
     icon.Visible = false;
+    if (window != null) window.Dispose();
     MessageBox.Show(why, "Laxmana", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     ExitThread();
   }
