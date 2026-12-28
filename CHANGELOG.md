@@ -1,8 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (28 December 2026)
 
-A new look, on the laptop and the phone.
+Fixes for problems in 0.2.0, one of them about security, and a new look on the laptop and the phone. If you use 0.2.0, please update.
+
+**Fixed**
+
+- **Security, on Windows:** some browsers show two pages side by side, and name the window after only one of them. If the other one was
+  Laxmana's own page, a model could ask to work in that window, where the **Allow once** button is. It still needed your yes, for a card
+  that lists every step. Such a window is now off limits.
+- The first time Laxmana read a browser window on Windows, it saw the browser's own buttons but not the page.
+- On a slow computer, about one video in sixty gave the model a picture from another moment than the time under it.
+- A message or a request that came at the very moment a chat was being opened could stay invisible until the page was loaded again.
+
+**A new look**
 
 - **The logo is alive.** It breathes while Laxmana is ready, its loops move while it works or speaks, it grows with your voice, and the ring around it closes and turns amber while Laxmana waits for your answer. People who turned animations off see none of it. The words below it say the same.
 - **Eight themes**: Night watch, Daybreak, Forest, Rekha, Ocean, Holi, Palm leaf and High contrast. Until you choose one, it follows your system. The phone has the same ones. A test checks that every text can be read in every theme.
@@ -11,11 +22,6 @@ A new look, on the laptop and the phone.
 - **Ctrl+K** (Command+K on a Mac) jumps to any chat, window or theme. It can't answer a request.
 - Chats are a list at the side, and Stop is only there while there is something to stop.
 - **About** shows the version, the story behind the name, and where to find us: [@laxmanaai](https://www.instagram.com/laxmanaai/) on Instagram, and GitHub.
-- Fixed: a message or a request that came at the very moment a chat was being opened could stay invisible until the page was loaded again.
-- **Harder to trick:** some browsers show two pages side by side, and name the window after only one of them. If the other one was Laxmana's
-  own page, a model could ask to work in that window, where the **Allow once** button is. Such a window is now off limits.
-- Fixed: the first time Laxmana read a browser window, it saw the browser's own buttons but not the page.
-- Fixed: of about one video in sixty, on a slow computer, the model got a picture from another moment than the time under it.
 
 ## 0.2.0 (28 December 2026)
 
