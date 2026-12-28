@@ -97,7 +97,7 @@ def test_the_usual_size_is_too_small_and_the_user_hears_why(ollama, desk):
 def test_answers_appear_while_they_are_written_and_a_no_counts(ollama, desk):
     ollama(8192)
     desk.choose()
-    assert "paris" in desk.say("What is the capital of France? Answer in one short sentence.").lower()
+    assert "paris" in desk.say("What is the capital of France, and what is it known for? Answer in two sentences.").lower()
     assert desk.state.agent.provider.room == 8192 - 1024
     assert len([e for e in desk.events if e["type"] == "draft" and e["content"]]) > 1
 

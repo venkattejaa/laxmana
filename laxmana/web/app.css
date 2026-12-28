@@ -406,8 +406,9 @@ progress { display: block; width: 100%; height: 10px; margin: 14px 0; accent-col
   .w1 { animation-delay: .09s; }
   .w2 { animation-delay: .18s; }
   .w3 { animation-delay: .27s; }
-  :is([data-state=thinking], [data-state=working]) .current { stroke-opacity: .5; animation: run 3s linear infinite; }
-  [data-state=working] .current { animation-duration: 1.7s; }
+  /* 20 steps a second. Smoother would take a whole processor core where there is no graphics card, and there the model needs it. */
+  :is([data-state=thinking], [data-state=working]) .current { stroke-opacity: .5; animation: run 3s steps(60) infinite; }
+  [data-state=working] .current { animation: run 1.7s steps(34) infinite; }
   [data-state=speaking] #ribbon { animation: beat 1.5s ease-in-out infinite; }
   body:not([data-state=ready], [data-state=offline]) #doing::before { animation: blink 1.3s ease-in-out infinite; }
   #chat-list li.busy .open::after { animation: blink 1.3s ease-in-out infinite; }
