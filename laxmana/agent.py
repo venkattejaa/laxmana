@@ -20,6 +20,13 @@ PROMISE = re.compile(r"(?i)\b(?:let me|i['\u2019]?ll|i will|i['\u2019]?m going t
 BLOCK = re.compile(r"(?m)^[ \t]*(?:```(?:json|text|plaintext|output|console)?[ \t]*|\{[ \t]*)$")
 DO_IT = {"role": "user", "content": "<background>\nYou said what you will do, but you did not call a tool, so nothing happened, and a result that you "
                                     "write yourself is made up. Call the tool now. If you need no tool, give the whole answer.\n</background>"}
+# And sometimes they forget what they can do: "I don't have access to your todo list."
+CAN_NOT = re.compile(r"(?i)\b(?:(?:do not|don['\u2019]?t) (?:currently |actually )?have (?:direct |any )?(?:access|information|a way|the ability)"
+                     r"|(?:can(?:no|['\u2019])?t|unable to|not able to|no way to|no) (?:directly |currently )?(?:access|see|look at|view|read|check|open))\b[^.!?\n]{0,60}"
+                     r"\b(?:your|this (?:computer|laptop)|(?:local|the) files?)\b")
+YOU_CAN = {"role": "user", "content": "<background>\nYou have not looked yet. You can look at this computer with your tools: search_files finds files "
+                                      "by a word of their name, search_text finds text in them, and read_file reads one. Look now, then answer. If this can't "
+                                      "be on this computer, say so.\n</background>"}
 
 SYSTEM = """You are Laxmana, {owner}'s personal assistant, running on their computer ({system}; commands use {shell}).
 Today is {today}.
@@ -180,10 +187,11 @@ class Agent:
             if reply and not reply.calls and not self._inbox.get(session_id):
                 if reply.text.strip():
                     answer = reply.text.strip()
-                    if not reminded and (only_promised(answer) or not used and made_up(answer)):
+                    more = DO_IT if only_promised(answer) or not used and made_up(answer) else YOU_CAN if not used and CAN_NOT.search(answer) else None
+                    if more and not reminded:
                         reminded = True
                         self._draft(session_id)
-                        messages += [{"role": "assistant", "content": answer}, DO_IT]
+                        messages += [{"role": "assistant", "content": answer}, more]
                         continue
                     break
                 silent += 1  # small models sometimes say nothing at all, and the next time they do

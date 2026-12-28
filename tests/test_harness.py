@@ -358,6 +358,27 @@ def test_a_result_that_no_tool_gave_is_not_an_answer(env):
     assert talk(p, "and now?") == [INVENTED]
 
 
+@pytest.mark.parametrize("answer,gives_up", [
+    ("I don't have access to your todo list. Would you like me to help you create one?", True),  # a GLM model, word for word
+    ("I don't have access to your personal todo list or any task management applications you might be using.", True),
+    ("I can\u2019t see your notes.", True), ("I'm unable to directly access your Documents folder.", True), ("I cannot read files on this computer.", True),
+    ("I don't have access to external web services or real-time information. The capital of Australia is Canberra.", False),
+    ("Your list has milk on it.", False), ("I can read it for you.", False), ("I can't do that. What is your plan?", False)])
+def test_giving_up_without_a_look(answer, gives_up):
+    assert bool(agent.CAN_NOT.search(answer)) is gives_up
+
+
+def test_who_gives_up_without_a_look_is_told_once_what_it_can_do(env):
+    talk, *_ = env
+    no = "I don't have access to your todo list."
+    p = Script(no, call("search_files", query="todo"), "Milk.")
+    assert talk(p, "what is on my todo list?") == ["Milk."] and "search_files" in p.seen[1][-1]["content"]
+    p = Script(no, no)  # not for ever
+    assert talk(p, "what is on my todo list?") == [no] and len(p.seen) == 2
+    p = Script(call("search_files", query="todo"), no)  # it did look
+    assert talk(p, "what is on my todo list?") == [no] and len(p.seen) == 2
+
+
 def test_the_computer_is_measured_before_the_model_answers(env, monkeypatch):
     talk, _, events, *_ = env
     monkeypatch.setitem(gate.TOOLS, "system_info", dataclasses.replace(gate.TOOLS["system_info"], run=lambda *_: {"ok": True, "processor": "i5-14450HX"}))
