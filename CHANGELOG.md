@@ -12,6 +12,8 @@ A new look, on the laptop and the phone.
 - Chats are a list at the side, and Stop is only there while there is something to stop.
 - **About** shows the version, the story behind the name, and where to find us: [@laxmanaai](https://www.instagram.com/laxmanaai/) on Instagram, and GitHub.
 - Fixed: a message or a request that came at the very moment a chat was being opened could stay invisible until the page was loaded again.
+- **Harder to trick:** some browsers show two pages side by side, and name the window after only one of them. If the other one was Laxmana's
+  own page, a model could ask to work in that window, where the **Allow once** button is. Such a window is now off limits.
 
 ## 0.2.0 (28 December 2026)
 

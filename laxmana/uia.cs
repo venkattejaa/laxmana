@@ -92,11 +92,20 @@ public static class LaxmanaUia {
   static readonly HashSet<string> Shown = new HashSet<string>(("Button CheckBox ComboBox Edit Hyperlink ListItem MenuItem " +
     "RadioButton Slider Spinner SplitButton TabItem TreeItem Document DataItem Text HeaderItem").Split(' '));
 
+  static Regex blocked;
+  /// A browser can show two pages side by side, and then names the window after only one of them. So each page counts.
+  /// The button that says yes counts too, whatever the page is called.
+  static bool ShowsBlocked(List<Item> items) {
+    return items.Any(i => i.Type == "Document" && blocked.IsMatch(i.Name) || i.Type == "Button" && i.Name.Trim().ToLowerInvariant() == "allow once");
+  }
+  const string OffLimits = "the window now shows something off limits";
+
   static string Cut(string s, int n) { return s.Length <= n ? s : s.Substring(0, n) + "..."; }
 
   static List<string> Describe(AutomationElement root) {
     var items = Collect(root);
     if (items.Count < 8) { Thread.Sleep(1000); items = Collect(root); }  // browsers build this on first request
+    if (ShowsBlocked(items)) throw new Exception(OffLimits);
     var lines = new List<string>();
     foreach (var i in items) {
       if (!Shown.Contains(i.Type) || (i.Name == "" && i.Id == "")) continue;
@@ -205,12 +214,12 @@ public static class LaxmanaUia {
     var window = new IntPtr(Convert.ToInt64(ask["handle"]));
     uint wantPid = Convert.ToUInt32(ask["pid"]);
     target = window; targetPid = wantPid;
-    var blocked = new Regex((string)ask["blocked_title"], RegexOptions.IgnoreCase);
+    blocked = new Regex((string)ask["blocked_title"], RegexOptions.IgnoreCase);
     Func<string> windowProblem = () => {
       uint pid; GetWindowThreadProcessId(window, out pid);
       if (!IsWindow(window) || pid != wantPid) return "the window was closed";
       var title = new StringBuilder(512); GetWindowText(window, title, 512);
-      return blocked.IsMatch(title.ToString()) ? "the window now shows something off limits" : null;
+      return blocked.IsMatch(title.ToString()) ? OffLimits : null;
     };
 
     GetAsyncKeyState(0x1B);  // forget an Esc pressed before this started
@@ -223,11 +232,14 @@ public static class LaxmanaUia {
       if (problem != null) { Out(Map("step", number, "error", problem)); break; }
       List<Item> found = null;
       for (int tries = 0; tries < 10; tries++) {  // the last step may still be changing the window
-        found = Collect(AutomationElement.FromHandle(window)).Where(i => i.Name == field("name") && i.Type == field("type")
+        var all = Collect(AutomationElement.FromHandle(window));
+        if (ShowsBlocked(all)) { problem = OffLimits; break; }
+        found = all.Where(i => i.Name == field("name") && i.Type == field("type")
           && (!step.ContainsKey("id") || i.Id == field("id"))).ToList();
         if (found.Count > 0) break;
         Thread.Sleep(300);
       }
+      if (problem != null) { Out(Map("step", number, "error", problem)); break; }
       if (found.Count != 1) {
         Out(Map("step", number, "error", found.Count == 0 ? "that control was not found" : found.Count + " controls match; add the id"));
         break;

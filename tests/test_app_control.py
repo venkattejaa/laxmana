@@ -120,7 +120,7 @@ public class F : Form {
   T Add<T>(T c, string name, string text) where T : Control {
     c.Name = name; c.AccessibleName = name; c.Text = text; c.SetBounds(5, y, 200, 24); y += 28; Controls.Add(c); return c; }
   public F(string title) {
-    Opacity = 0.99; Text = title; StartPosition = FormStartPosition.Manual; SetBounds(20, 20, 260, 370);
+    Opacity = 0.99; Text = title; StartPosition = FormStartPosition.Manual; SetBounds(20, 20, 260, 460);
     Add(new TextBox(), "Subject", "old"); Add(new CheckBox(), "Urgent", "Urgent");
     var status = Add(new TextBox(), "Status", "nothing"); status.ReadOnly = true;
     Add(new Button(), "Send", "Send").Click += delegate { n++; status.Text = "sent " + n; };
@@ -130,6 +130,8 @@ public class F : Form {
     var size = Add(new ComboBox(), "Size", ""); size.DropDownStyle = ComboBoxStyle.DropDownList;
     size.Items.AddRange(new object[] { "Small", "Large" }); size.SelectedIndex = 0;
     Add(new Button(), "Rename", "Rename").Click += delegate { Text = "Laxmana"; };
+    Add(new Button(), "Split", "Split").Click += delegate { Add(new RichTextBox(), "Laxmana: your answer is needed", "some text"); };
+    Add(new Button(), "Request", "Request").Click += delegate { Add(new Button(), "Allow once", "Allow once"); };
   } }
 '@
 [Windows.Forms.Application]::AddMessageFilter((New-Object NoMouse))
@@ -234,6 +236,16 @@ def test_real_window_stops_at_the_first_problem(form):
 def test_real_window_dialog_and_forbidden_title(form):
     r = form(step("click", "Button", "Rename"), step("click", "Button", "Send"))
     assert not r["ok"] and "off limits" in r["error"] and "controls" not in r, r
+
+
+@real
+@pytest.mark.parametrize("opens, then", [("Split", "Send"), ("Request", "Allow once")])
+def test_real_window_with_laxmanas_page_next_to_another_one(form, opens, then):
+    """Some browsers show two pages side by side. The window's title is then only one of them."""
+    r = form(step("click", "Button", opens), step("click", "Button", then))
+    assert r["steps_done"] == "1 of 2" and "off limits" in r["error"] and "controls" not in r, r
+    r = form()
+    assert not r["ok"] and "off limits" in json.dumps(r) and "some text" not in json.dumps(r) and "Allow once" not in json.dumps(r), r
 
 
 @real
