@@ -84,6 +84,8 @@ def test_the_first_start_after_an_update_is_noticed_once(tmp_path):
     for old, seen in (("0.0.9", "0.0.9"), (__version__, ""), ("99.0.0", ""), ("<b>0.0.1</b>", ""), ("", "")):
         file.write_text(old, encoding="utf-8")
         assert updates.version_before(file) == seen and updates.version_before(file) == ""
+    file.unlink()  # 0.3.1 and older did not write it
+    assert updates.version_before(file, used=True) == "an older version" and updates.version_before(file, used=True) == ""
     file.write_bytes(b"\xff\xfe\x00")
     assert updates.version_before(file) == "" and file.read_text("utf-8") == __version__
 

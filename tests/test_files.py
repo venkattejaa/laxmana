@@ -53,6 +53,24 @@ def test_a_new_file_shows_all_its_text(desk):
     assert desk.cards[0]["args"] == {"path": "sub/new.txt", "content": "hello", "about": "Creates a new file."}
 
 
+def test_reading_and_writing_mean_the_same_file(desk):
+    (desk.root / "a.txt").write_text("old", encoding="utf-8")
+    assert desk.do("read_file", path="docs/a.txt")["text"] == "old"
+    assert desk.do("edit_file", path="docs/a.txt", old="old", new="new")["ok"]
+    assert desk.do("write_file", path="Docs/plans/new.txt", content="hello")["ok"]
+    assert desk.do("read_file", path="plans/new.txt")["text"] == "hello"
+    assert sorted(p.relative_to(desk.root).as_posix() for p in desk.root.rglob("*")) == ["a.txt", "plans", "plans/new.txt"]
+    assert [json.loads(c["args"])["path"] if isinstance(c["args"], str) else c["args"]["path"] for c in desk.cards] == [
+        str(desk.root / "a.txt"), str(desk.root / "plans" / "new.txt")]  # the card says where it really goes
+    assert desk.do("write_file", path="plans/new.txt", content="again")["ok"] and "plans/new.txt" in str(desk.cards[-1]["args"])
+    desk.meanwhile = lambda: (desk.root / "docs").mkdir()  # a folder that appears meanwhile changes nothing about it
+    assert desk.do("write_file", path="docs/b.txt", content="b")["ok"] and (desk.root / "b.txt").read_text() == "b"
+    desk.meanwhile = None
+    (desk.root / "docs").rmdir()
+    for path in ("docs/..", "docs/../..", "docs/../data/t.db", "docs/locked/x.txt"):
+        assert not desk.do("write_file", path=path, content="x")["ok"]
+
+
 def test_edit_changes_one_place_and_keeps_line_breaks_and_encoding(desk):
     f = desk.root / "a.txt"
     f.write_bytes("ఒకటి\r\ntwo\r\nthree\r\n".encode("utf-16"))

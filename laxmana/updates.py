@@ -44,9 +44,10 @@ def newer(version: str) -> bool:
     return numbers(version) > numbers(__version__)
 
 
-def version_before(file: Path) -> str:
-    """The version that ran here last time, if it was an older one. The file then holds this version."""
-    before = ""
+def version_before(file: Path, used: bool = False) -> str:
+    """The version that ran here last time, if it was an older one. The file then holds this version. used: Laxmana has worked here
+    before. Until 0.3.1 there was no such file."""
+    before = "an older version" if used and not file.exists() else ""
     with contextlib.suppress(OSError, ValueError):  # the first start, or somebody changed the file
         said = file.read_text(encoding="utf-8").strip()
         before = said if numbers(__version__) > numbers(said) else ""

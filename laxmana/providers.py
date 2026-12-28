@@ -378,7 +378,8 @@ class _Stuck(Exception):
     """It repeats itself."""
 
 
-UNSTUCK = {"repeat_penalty": 1.1}  # llama.cpp, LM Studio and Ollama know this
+# Less like the first try, and dearer to repeat. No server knows all of these, and what one doesn't know it ignores.
+UNSTUCK = {"temperature": 0.8, "repeat_penalty": 1.1, "frequency_penalty": 0.3}
 LOOP = 1200  # letters
 
 

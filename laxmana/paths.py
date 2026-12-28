@@ -69,6 +69,26 @@ def allowed(settings) -> str:
     return ", ".join(names)
 
 
+def _from_a_root(text: str, settings) -> str:
+    """"Documents/x" means the allowed folder called Documents, unless the first allowed folder has a Documents in it. One rule for
+    reading and writing, or the two would mean different files."""
+    first, *rest = Path(text).parts or (".",)
+    if not os.path.lexists(os.path.join(settings.roots[0], first)):
+        for root in settings.roots:
+            if root.name.lower() == first.lower():
+                return os.path.join(root, *rest)
+    return os.path.join(settings.roots[0], text)
+
+
+def exact(raw: str, settings) -> str:
+    """For the card that asks the user, and for what runs after a yes. "Documents/x" can be understood in two ways, so it gets its whole path."""
+    text = os.path.expanduser(raw.strip())
+    if not text or "\0" in text or os.path.isabs(text):
+        return raw
+    found = _from_a_root(text, settings)
+    return raw if found == os.path.join(settings.roots[0], text) else os.path.normpath(found)
+
+
 def resolve(raw: str, settings, write: bool = False) -> Path:
     """Return the real path, following links, or raise Blocked."""
     text = os.path.expanduser(raw.strip())
@@ -77,7 +97,7 @@ def resolve(raw: str, settings, write: bool = False) -> Path:
     if sys.platform == "win32":
         _check_windows_tricks(text)
     if not os.path.isabs(text):
-        text = os.path.join(settings.roots[0], text)
+        text = _from_a_root(text, settings)
     path = Path(os.path.realpath(text))
 
     if not any(_inside(path, root) for root in settings.roots):

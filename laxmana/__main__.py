@@ -66,6 +66,7 @@ async def serve(args):
         settings.port = args.port
     other = f"set port in {settings.data_dir / 'config.json'}" if args.launcher else f"add --port {settings.port + 10}"
     taken, hosts = listen("127.0.0.1", settings.port, other), {"127.0.0.1", "localhost"}
+    used = (settings.data_dir / "laxmana.db").exists()
     state = State(settings, providers.FakeProvider())
     state.gate.private += services.all_keys(settings)
     try:
@@ -93,7 +94,7 @@ async def serve(args):
         await state.engine.stop()  # a program that runs can't be replaced
         print(f"UPDATE {path}", flush=True)
     state.updates = updates.Updates(settings.data_dir / "updates", state.bus.publish, settings.check_updates, hand_over if args.launcher else None)
-    state.updates.before = updates.version_before(settings.data_dir / "version.txt")
+    state.updates.before = updates.version_before(settings.data_dir / "version.txt", used)
     print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
     link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
     print(f"  {link}", flush=True)

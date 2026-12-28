@@ -90,6 +90,13 @@ def test_links_do_not_lead_round_in_circles_or_outside(find, docs):
     assert find("plan") == {"ok": True, "folders": [], "files": [], "complete": True}
 
 
+def test_a_list_that_was_cut_is_not_called_complete(find, docs):
+    for n in range(120):
+        (docs / "photos" / f"goa {n}.jpg").write_text("x", encoding="utf-8")
+    out = find("goa beach pictures")
+    assert len(out["files"]) == 100 and not out["complete"] and "only some" in out["note"]
+
+
 def test_what_is_near_is_found_before_the_time_is_up(find, docs, monkeypatch):
     for n in range(40):
         (docs / "a big project" / f"{n}" / "x").mkdir(parents=True)

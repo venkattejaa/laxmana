@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from . import app_control, custom, desktop, executor, readers, textfiles, web_pages
-from .paths import Blocked, redact, resolve
+from .paths import Blocked, exact, redact, resolve
 
 MAX_RESULT = 12_000  # one piece of text
 MAX_TOTAL = 24_000  # one whole result
@@ -21,6 +21,7 @@ NEW_MESSAGE = "not done: the user sent a new message instead"
 # These never show the model text from a file, page, window or program. Any other tool might, your own included.
 NO_OUTSIDE_TEXT = {"remember", "recall", "notify", "set_timer", "set_reminder", "set_volume", "media_control", "set_clipboard", "lock_screen",
                    "screenshot"}
+WRITES = ("write_file", "edit_file", "restore_file", "delete_file")
 MEMORY_NOTE = ("This chat has seen files, pictures, pages, windows or programs, so the idea to save this may have come from there. "
                "Allow it only if it is true and you want it kept.")
 REFUSED = (SAID_NO, NO_ANSWER) = "the user said no", "nobody approved in time"
@@ -303,6 +304,8 @@ class Gate:
             self.store.audit(session_id, name, "", "refused: bad arguments", "")
             return {"ok": False, "error": problem}
 
+        if name in WRITES:
+            args = {**args, "path": exact(args["path"], self.settings)}
         if tool.prepare or tool.preview:
             try:
                 if tool.prepare:
@@ -325,7 +328,7 @@ class Gate:
         log_args = self._for_log(args)
         who = "auto"
         try:
-            if name in ("write_file", "edit_file", "restore_file", "delete_file"):
+            if name in WRITES:
                 resolve(args["path"], self.settings, write=True)  # refuse before bothering the user
             if approve:
                 refused = NEW_MESSAGE

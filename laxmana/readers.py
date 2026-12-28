@@ -22,7 +22,7 @@ PART = 11_000  # characters of a file per call; the gate would cut the middle ou
 
 
 def read_file(args, settings, store):
-    path = _place(args["path"], settings)
+    path = paths.resolve(args["path"], settings)
     if not path.is_file():
         return {"ok": False, "error": f"{path.name} is a folder, not a file" if path.is_dir() else
                 f"there is no file called {path.name}"}
@@ -53,19 +53,9 @@ def read_file(args, settings, store):
     return out
 
 
-def _place(raw: str, settings) -> Path:
-    """What the model means by a path. "Documents" is the allowed folder with this name, unless there is one inside it too."""
-    path, (first, *rest) = paths.resolve(raw, settings), (Path(raw.strip()).parts or (".",))
-    if not path.exists():
-        for root in settings.roots:
-            if root.name.lower() == first.lower() and (again := paths.resolve(str(root.joinpath(*rest)), settings)).exists():
-                return again
-    return path
-
-
 def _folder(args, settings) -> Path:
     raw = args.get("path") or str(settings.roots[0])
-    path = _place(raw, settings)
+    path = paths.resolve(raw, settings)
     if not path.is_dir():
         what = "is a file, not a folder" if path.exists() else "does not exist"
         raise NoFolder(f"{raw} {what}. These folders can be used: {paths.allowed(settings)}")
@@ -140,7 +130,9 @@ def search_files(args, settings, store):
         if (best == whole and len(folders) + len(files) >= 100) or time.monotonic() > stop:
             complete = False
             break
-    out = {"ok": True, "folders": folders[:50], "files": files[:100 - len(folders[:50])], "complete": complete}
+    some, rest = folders[:50], files[:100 - len(folders[:50])]
+    whole_list = len(some) == len(folders) and len(rest) == len(files)
+    out = {"ok": True, "folders": some, "files": rest, "complete": complete and whole_list}
     if (folders or files) and best < whole:
         out["note"] = "no name has all these words, so these have only some of them"
     return out
