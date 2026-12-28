@@ -434,6 +434,7 @@ def test_a_request_is_not_hidden_by_an_open_window(page, laxmana, ran):
     expect(page.locator(".approval")).to_be_focused()
     page.get_by_role("button", name="Allow once").click()
     expect(page.locator(".approval")).to_have_count(0)
+    expect(answers(page)).to_have_text("ok")  # the card goes before the command runs
     assert ran == ["echo one"]
     page.get_by_role("button", name="Settings").click()
     expect(page.locator("#panel textarea")).to_have_value("Half a sentence")
@@ -444,6 +445,7 @@ def test_a_request_is_not_hidden_by_an_open_window(page, laxmana, ran):
         body: JSON.stringify({ session_id: "main", text: "do it" }) })""")
     notice.click()
     page.get_by_role("button", name="Deny").click()
+    expect(answers(page)).to_have_text(["ok", "ok"])
     assert ran == ["echo one"]
 
 
