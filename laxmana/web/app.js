@@ -606,7 +606,7 @@ function fillBuiltin() {
           all.append(button("Add as backup", () => setBackups([...(model.backups || []), choice], card)));
         }
         all.append(button(m.own ? "Forget" : "Delete", async () => {
-          if (!m.own && !confirm(`Delete ${m.name} from this computer? You can download it again.`)) return;
+          if (!m.own && !await sure(`Delete ${m.name}?`, `This frees ${gb(m.size)} on this computer. You can download it again.`)) return;
           try { await api("DELETE", "/api/builtin/" + m.id); } catch (e) { card.append(problem(e.message)); }
         }));
       } else if (m.own) {
@@ -868,8 +868,9 @@ async function openChat(id) {
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 $("new-chat").onclick = () => openChat(newId());
 async function deleteChat() {
-  if (!confirm(`Delete the messages in "${chatName(session)}"? This can't be undone. The audit log keeps its record of actions.`)) return;
-  try { await api("DELETE", "/api/sessions/" + session); } catch (e) { say("note", e.message); }
+  const which = session;
+  if (!await sure(`Delete the messages in "${chatName(which)}"?`, "This can't be undone. The audit log keeps its record of actions.")) return;
+  try { await api("DELETE", "/api/sessions/" + which); } catch (e) { say("note", e.message); }
 }
 
 async function reload(tries = 5) {
@@ -1250,12 +1251,22 @@ function open(title, ...nodes) {
   if (!$("panel").open) $("panel").showModal();
   $(tab).scrollIntoView({ block: "nearest", inline: "nearest" });
 }
+// Asks before something is deleted. Everything but the button itself means no.
+function sure(title, text) {
+  const d = $("sure");
+  $("sure-title").textContent = title;
+  $("sure-text").textContent = text;
+  d.returnValue = "";
+  d.showModal();
+  return new Promise((done) => d.addEventListener("close", () => done(d.returnValue === "yes"), { once: true }));
+}
+$("sure-yes").onclick = () => $("sure").close("yes");
+$("sure-no").onclick = () => $("sure").close();
 $("settings").onclick = () => { if (kept) { kept = false; $("panel").showModal(); } else $(tab).click(); };
 document.querySelectorAll(".asks").forEach((b) => {
   b.onclick = () => {
     kept = $("panel").open;
-    $("panel").close();
-    $("palette").close();
+    for (const d of ["sure", "panel", "palette"]) $(d).close();
     const card = document.querySelector(".approval");
     card?.scrollIntoView({ block: "nearest" });
     card?.focus();
@@ -1488,9 +1499,12 @@ if (mac) $("jump").title = "Jump to (⌘ K)";
 document.addEventListener("keydown", (ev) => {
   if (ev.key.toLowerCase() !== "k" || !(mac ? ev.metaKey : ev.ctrlKey) || ev.shiftKey || ev.altKey) return;
   ev.preventDefault();
-  if ($("palette").open) $("palette").close(); else if (!$("panel").open) jump();
+  if ($("palette").open) $("palette").close(); else if (!$("panel").open && !$("sure").open) jump();
 });
-for (const d of [$("panel"), $("palette")]) d.onclick = (ev) => { if (ev.target === d && d === $("palette")) d.close(); }; // beside it
+for (const d of [$("palette"), $("sure")]) d.addEventListener("click", (ev) => { // beside it
+  const r = d.getBoundingClientRect();
+  if (ev.target === d && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom)) d.close();
+});
 $("show-audit").onclick = guard(async () => {
   const list = await api("GET", "/api/audit");
   open("Audit log", ...list.map((a) => row(`${new Date(a.at * 1000).toLocaleString()}  ${a.tool}  ${a.outcome}  (${a.who})  ${a.args}`)));
