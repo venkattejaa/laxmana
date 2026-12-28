@@ -2,6 +2,8 @@
 gate.py may use them. Three more files may do exactly one thing each, and only for the owner's own buttons."""
 
 import ast
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -43,3 +45,11 @@ def test_no_tool_and_no_phone_can_download_a_model_start_one_or_update(name):
 def test_old_password_is_never_imported():
     from laxmana import services
     assert not any(services.owner_of(n) for n in ("SUDO_PASSWORD", "SUDO_PASS", "NVIDIA_NIM_KEY_1_PASS", "PASSWORD"))
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+@pytest.mark.parametrize("path", sorted((SRC / "web").glob("*.js")), ids=lambda p: p.name)
+def test_the_page_can_be_read(path):
+    """Two things with one name stopped the whole page. test_page.py notices that too, but it takes minutes."""
+    r = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
