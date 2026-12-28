@@ -2,15 +2,13 @@
 //!
 //! One approval covers all searches, and the card shows them. The model that writes the answer has no tools, so a page can't make it do anything.
 
-use std::sync::LazyLock;
-
 use futures_util::future::join_all;
-use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::gate::{NEW_MESSAGE, start};
 use crate::ledger::Ledger;
 use crate::model::{Ask, Message, Trouble, context};
+use crate::proof::{self, NUMBER, Words};
 use crate::route::{Depth, subject};
 use crate::tools::pages::passages;
 use crate::work::Turn;
@@ -19,7 +17,6 @@ const READ: usize = 4; // pages
 pub const SOURCES: &str = "\n\nSources:\n";
 /// When the text itself does not say which page is behind which fact.
 pub const FOUND: &str = "\n\nFound on (the text does not say which page each fact is from):\n";
-static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]").expect("a fixed pattern"));
 
 pub enum End {
     Answer(String),
@@ -87,27 +84,28 @@ fn writing(question: &str, goal: &str, pages: &[Page], deep: bool, today: &str, 
     ]
 }
 
-/// Adds the sources that the text names, and takes out numbers that do not exist.
-fn with_sources(text: &str, pages: &[Page]) -> String {
-    // A list of sources that the model wrote anyway.
+/// Without a list of sources that the model wrote anyway.
+fn without_list(text: &str) -> &str {
     let cut = ["\nSources:", "\n**Sources", "\n## Sources", "\n### Sources", "\nReferences:", "\n## References"].iter().filter_map(|m| text.rfind(m)).filter(|i| text.len() - i < 1500).min().unwrap_or(text.len());
-    let mut used: Vec<usize> = vec![];
-    let text = NUMBER.replace_all(text[..cut].trim_end(), |m: &regex::Captures| {
-        let good: Vec<usize> = m[1].split(',').filter_map(|n| n.trim().parse().ok()).filter(|n| (1..=pages.len()).contains(n)).collect();
-        for n in &good {
-            if !used.contains(n) {
-                used.push(*n);
-            }
-        }
-        good.iter().map(|n| format!("[{n}]")).collect::<String>()
-    }).into_owned();
+    text[..cut].trim_end()
+}
+
+/// Adds the pages that the text names.
+fn with_sources(text: &str, pages: &[Page]) -> String {
+    let mut used: Vec<usize> = NUMBER.captures_iter(text).filter_map(|m| m[1].parse().ok()).filter(|n| (1..=pages.len()).contains(n)).collect();
     used.sort_unstable();
+    used.dedup();
     let named = !used.is_empty();
     if !named {
         used = (1..=pages.len().min(5)).collect();
     }
     let lines: Vec<String> = used.iter().map(|n| format!("[{n}] {} - {}", start(&pages[n - 1].title, 100), pages[n - 1].url)).collect();
     format!("{text}{}{}", if named { SOURCES } else { FOUND }, lines.join("\n"))
+}
+
+/// What the tool gets for one page. It takes only a short text to look for.
+fn reading(url: &str, question: &str) -> Value {
+    json!({"url": url, "find": start(question, 200)})
 }
 
 pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> Result<End, Trouble> {
@@ -149,7 +147,7 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     let little = pages.iter().map(|p| p.text.len()).sum::<usize>() < 1500;
     if deep || little {
         let reads = pages.iter().take(READ).map(|p| {
-            let (args, session) = (json!({"url": p.url, "find": question}), &session);
+            let (args, session) = (reading(&p.url, &question), &session);
             async move {
                 let mut ledger = Ledger::default();
                 let r = assistant.gate.run(session, "read_web_page", &args, &mut ledger).await;
@@ -182,13 +180,17 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     }
 
     let messages = writing(&question, goal, &pages, deep, &today, &owner, &had);
-    let (mut answer, mut unsure) = (String::new(), String::new());
+    let words: Vec<Words> = pages.iter().map(|p| Words::of(&format!("{} {} {}", p.title, p.url, p.text))).collect();
+    let (mut answer, mut best) = (String::new(), None::<proof::Checked>);
     for again in [false, true] {
         let mut m = messages.clone();
         if again {
             m.push(Message::assistant(answer.clone()));
-            m.push(Message::user(if unsure.is_empty() { "<background>\nThe search is done, and the pages are above. Write the whole answer now.\n</background>" } else {
-                "<background>\nWrite this answer again, with the number of its page after each fact, like [1]. Compare each fact with the page, and take out what no page says.\n</background>"
+            m.push(Message::user(match &best {
+                None => "<background>\nThe search is done, and the pages are above. Write the whole answer now.\n</background>".to_owned(),
+                Some(b) if b.wrong.is_empty() => "<background>\nWrite this answer again, with the number of its page after each fact, like [1]. Compare each fact with the page, and take out what no page says.\n</background>".to_owned(),
+                Some(b) => format!("<background>\nThe pages do not say this, but your answer names them for it:\n{}\nWrite the answer again with only what the pages say. Do not write from memory: it is old.\n</background>",
+                    b.wrong.iter().take(8).map(|w| format!("- {}", start(w, 160))).collect::<Vec<_>>().join("\n")),
             }));
         }
         answer = match turn.think(Ask { turn: 1, show: &turn.show(), ..Ask::of(&m) }).await {
@@ -198,15 +200,20 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
             Some(Err(t)) => return Err(t),
         };
         if !answer.is_empty() && !crate::check::only_promises(&answer) {
-            if again || !deep || NUMBER.is_match(&answer) {
-                return Ok(End::Answer(with_sources(&answer, &pages)));
+            let new = proof::check(&proof::once(without_list(&answer)), &words);
+            let done = !new.bad() && (!deep || new.right > 0); // small models that give no numbers also mix up what the pages say
+            if best.as_ref().is_none_or(|b| new.right * (b.right + b.wrong.len()).max(1) >= b.right * (new.right + new.wrong.len()).max(1)) {
+                best = Some(new);
             }
-            unsure = answer.clone(); // small models that give no numbers also mix up what the pages say
+            if done {
+                break;
+            }
         }
         turn.draft("");
     }
-    if !unsure.is_empty() {
-        return Ok(End::Answer(with_sources(&unsure, &pages)));
+    if let Some(b) = best {
+        let note = if b.wrong.is_empty() || b.right == 0 { "" } else { "\n\nWhat has no number is not on the pages I read, so check it before you use it." };
+        return Ok(End::Answer(with_sources(&(b.text + note), &pages)));
     }
     // The model gave nothing useful, but the search did.
     let list: Vec<String> = pages.iter().take(5).enumerate().map(|(i, p)| format!("[{}] {}\n{}", i + 1, p.title, start(&p.text.split_whitespace().collect::<Vec<_>>().join(" "), 300))).collect();
@@ -233,9 +240,18 @@ mod tests {
     }
 
     #[test]
+    fn a_page_can_be_read_with_any_question() {
+        let tool = crate::tools::find("read_web_page").unwrap();
+        for q in ["short".to_owned(), "a long question ".repeat(100), "తెలుగు ప్రశ్న ".repeat(100)] {
+            assert!(tool.arguments(&reading("https://a.example/", &q)).is_ok(), "{q}");
+        }
+    }
+
+    #[test]
     fn sources_come_from_the_program() {
-        let t = with_sources("One [1]. Two [3, 9]. Three [7].\n\nSources:\n[1] https://made.up/x", &pages());
-        assert_eq!(t, "One [1]. Two [3]. Three .\n\nSources:\n[1] T1 - https://p1.example/\n[3] T3 - https://p3.example/");
+        assert_eq!(without_list("One [1].\n\nSources:\n[1] https://made.up/x"), "One [1].");
+        let t = with_sources("One [1]. Two [3].", &pages());
+        assert_eq!(t, "One [1]. Two [3].\n\nSources:\n[1] T1 - https://p1.example/\n[3] T3 - https://p3.example/");
         assert!(with_sources("No numbers.", &pages()).contains("Found on (the text does not say which page each fact is from):\n[1] T1"));
     }
 }

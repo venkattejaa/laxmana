@@ -10,6 +10,7 @@ pub mod gate;
 pub mod ledger;
 pub mod model;
 pub mod pictures;
+pub mod proof;
 pub mod research;
 pub mod route;
 pub mod safe;
