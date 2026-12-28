@@ -4,6 +4,7 @@ pub mod bus;
 pub mod config;
 pub mod gate;
 pub mod ledger;
+pub mod model;
 pub mod safe;
 pub mod store;
 pub mod tools;
