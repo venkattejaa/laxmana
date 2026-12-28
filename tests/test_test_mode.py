@@ -39,4 +39,7 @@ def test_a_file_that_is_not_there_is_named(tmp_path):
     (tmp_path / "trips").mkdir()
     missing = readers.read_file({"path": str(tmp_path / "notes.txt")}, settings, None)
     assert said(missing) == "Not done: there is no file called notes.txt."
-    assert "trips is a folder" in readers.read_file({"path": str(tmp_path / "trips")}, settings, None)["error"]
+    folder = {"path": str(tmp_path / "trips")}
+    assert said(readers.read_file(folder, settings, None)) == "It is a folder, and it is empty."
+    (tmp_path / "trips" / "goa.txt").write_text("sun")
+    assert said(readers.read_file(folder, settings, None)) == "It is a folder with:\ngoa.txt"

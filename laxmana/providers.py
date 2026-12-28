@@ -69,6 +69,8 @@ def _in_words(content: str) -> str:
             head = "The command ran" if result["ok"] else f"The command failed (code {result['exit_code']})"
         printed = "\n".join(p for p in (result.get("stdout"), result.get("stderr")) if p)
         return f"{head} and printed:\n{printed}" if printed else f"{head} and printed nothing."
+    if result.get("ok") and "items" in result:
+        return "It is a folder" + (" with:\n" + "\n".join(result["items"]) if result["items"] else ", and it is empty.")
     if result.get("ok"):
         part = f"\n\n(Lines {result['lines']}.)" if "lines" in result else ""
         return (result.get("text") or "The file is empty.") + part
