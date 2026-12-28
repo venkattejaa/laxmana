@@ -175,11 +175,13 @@ pub struct Turn<'a> {
     last_answer: String,
     changed_before: bool,
     facts_seen: bool,
+    /// What the request before this one was about.
+    before: Vec<Kind>,
 }
 
 impl<'a> Turn<'a> {
     fn new(assistant: &'a Assistant, session: &'a str, line: &'a Line) -> Turn<'a> {
-        Turn { assistant, session, line, model: assistant.model(), ledger: Ledger::default(), messages: vec![], turn: 0, kinds: vec![], said: vec![], asked: String::new(), last_answer: String::new(), changed_before: false, facts_seen: false }
+        Turn { assistant, session, line, model: assistant.model(), ledger: Ledger::default(), messages: vec![], turn: 0, kinds: vec![], said: vec![], asked: String::new(), last_answer: String::new(), changed_before: false, facts_seen: false, before: vec![] }
     }
 
     pub fn said(&self) -> Vec<String> {
@@ -236,14 +238,18 @@ impl<'a> Turn<'a> {
     async fn run(mut self) -> Result<(String, Vec<String>), String> {
         let answer = match self.whole().await {
             Ok(text) => text,
-            Err(Trouble::Other(why)) if !self.ledger.did().is_empty() => why, // what was done has to be in the chat
+            Err(t) if !self.ledger.did().is_empty() => t.to_string(), // what was done has to be in the chat
             Err(t) => return Err(t.to_string()),
         };
         Ok((answer, self.ledger.did()))
     }
 
     async fn whole(&mut self) -> Result<String, Trouble> {
-        self.model.room().await?; // a model on this computer is started here
+        if let Err(why) = self.model.room().await { // a model on this computer is started here
+            // The messages are in the chat, and the next one brings them along. In the inbox they would start the model again and again.
+            lock(&self.line.inbox).clear();
+            return Err(why);
+        }
         loop { // once for the message, and again for each one that comes meanwhile
             let search = self.listen().await?;
             if let Some((goal, depth, must)) = search {
@@ -282,6 +288,7 @@ impl<'a> Turn<'a> {
         self.said.extend(new.iter().map(|n| n.text.clone()));
         self.asked = text.clone();
         let before = store.before(self.session).map_err(bad)?;
+        self.before = before.kinds.iter().filter_map(|k| Kind::from(k)).collect();
         let media: Vec<Media> = new.into_iter().flat_map(|n| n.media).collect();
         let pictures = self.pictures(&media, true);
 
@@ -376,7 +383,7 @@ impl<'a> Turn<'a> {
                 text += &format!("- {} {}: {}{why}\n", a.tool, start(&a.args, 120), a.outcome);
             }
         }
-        if route::about_itself(&self.asked) {
+        if route.kinds == [Kind::Talk] && route::about_itself(&self.asked) {
             if actions.is_empty() {
                 text += "No tool was used in this chat before.\n";
             }
@@ -442,7 +449,7 @@ impl<'a> Turn<'a> {
                 return Ok(None);
             }
             if steps == MOST_STEPS || repeats >= MOST_REPEATS {
-                let why = if repeats >= MOST_REPEATS { "I stopped because I kept repeating a step that did not work.".to_owned() } else { format!("I stopped after {MOST_STEPS} steps without finishing.") };
+                let why = if repeats >= MOST_REPEATS { "I stopped because I kept repeating the same step.".to_owned() } else { format!("I stopped after {MOST_STEPS} steps without finishing.") };
                 let mut m = self.messages.clone();
                 m.push(Message::user(LAST_WORD));
                 let text = match self.think(Ask { turn: self.turn, show: &self.show(), ..Ask::of(&m) }).await {
@@ -482,7 +489,7 @@ impl<'a> Turn<'a> {
                             }
                         }
                         if self.kinds == [Kind::Talk] && fault != check::Fault::Again {
-                            self.kinds = vec![Kind::Files, Kind::Web]; // it had no tools for what it wanted to do
+                            self.kinds = if self.before.is_empty() { vec![Kind::Files, Kind::Web] } else { self.before.clone() }; // it had no tools for what it wanted to do
                         }
                         self.messages.push(Message::assistant(text));
                         self.messages.push(Message::user(fault.hint(&self.ledger)));
@@ -530,7 +537,7 @@ impl<'a> Turn<'a> {
     fn honest(&self, text: &str, last: bool) -> Result<String, check::Fault> {
         let mut text = text.to_owned();
         let goal = self.assistant.gate.world.goal(self.session);
-        if let Some(fault) = check::look(&text, &Case { asked: &self.asked, goal: &goal, tools: self.kinds != [Kind::Talk], before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before }) {
+        if let Some(fault) = check::look(&text, &Case { asked: &self.asked, goal: &goal, tools: !self.model.strong() && self.kinds != [Kind::Talk], before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before }) {
             if !last {
                 return Err(fault);
             }

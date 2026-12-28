@@ -42,7 +42,9 @@ static CAN_NOT: LazyLock<Regex> = LazyLock::new(|| re(concat!(
     r"(?i)\b(?:(?:do not|don['\u{2019}]?t) (?:currently |actually )?have (?:direct |any |the )?(?:access|information|a way|ability|permission)",
     r"|(?:can(?:no|['\u{2019}])?t|unable to|not able to|no way to|no) (?:directly |currently )?(?:access|see|look at|view|read|check|open|browse|search))\b[^.!?\n]{0,60}",
     r"\b(?:your|this (?:computer|laptop)|(?:local|the) files?|the (?:internet|web)|real[- ]time)\b")));
-static TO_DO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:save|create|make|write|put|add|delete|remove|move|rename|copy|change|replace|open|launch|close|play|set|remind|run|lock|mute|turn)\b"));
+static TO_DO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:save|create|make|write|put|add|move|rename|copy|change|replace|open|launch|close|play|set|remind|run|lock|mute|turn)\b"));
+/// "How do I make dosa?" wants an answer, not an action.
+static QUESTION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\W*(?:(?:hey|hi|bro|ok|please|so|and|but|laxmana|can you tell me|tell me)\W+)*(?:how|what|why|which|when|who|where|is|are|does|did|should|explain)\b"));
 static ASKS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:would you like|do you want|want me to|shall i|should i|may i|can i|where (?:would|should|do|shall)|which folder|ready to|confirm|go ahead|proceed)\b"));
 static LINK: LazyLock<Regex> = LazyLock::new(|| re(r#"https?://[^\s<>"'\])}|]+"#));
 static SENTENCES: LazyLock<Regex> = LazyLock::new(|| re(r"[^.!?\u{2026}\n]+[.!?\u{2026}]*"));
@@ -73,7 +75,7 @@ pub struct Case<'a> {
     pub asked: &'a str,
     /// The whole request, also when the message only says "go ahead".
     pub goal: &'a str,
-    /// The model had tools for this kind of request.
+    /// It is a small model, and it had tools for this kind of request.
     pub tools: bool,
     /// The answer before this one.
     pub before: &'a str,
@@ -101,7 +103,7 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
         return Some(Fault::Blind);
     }
     let end = crate::gate::end(answer.trim(), 200);
-    if case.tools && end.ends_with('?') && answer.len() < 1500 && ASKS.is_match(end) && TO_DO.is_match(case.goal) && l.did().is_empty() && l.trouble().is_none() {
+    if case.tools && end.ends_with('?') && answer.len() < 1500 && ASKS.is_match(end) && TO_DO.is_match(case.goal) && !QUESTION.is_match(case.goal) && l.did().is_empty() && l.trouble().is_none() {
         return Some(Fault::Asks);
     }
     let wants_it_again = ["again", "repeat"].iter().any(|w| case.asked.to_lowercase().contains(w));
@@ -226,6 +228,7 @@ mod tests {
         assert_eq!(look("A poem about rain. Would you like me to change it?", &case("write a poem about rain", false, &nothing)), None);
         assert_eq!(look("There are two. Which one do you mean, a.txt or b.txt?", &case("delete the report", true, &read)), None);
         assert_eq!(look("It is not there. Should I look in another folder?", &case("delete the report", true, &failed)), None);
+        assert_eq!(look("Soak rice and urad dal, grind them and let the batter stand overnight. Would you like me to write a shopping list?", &case("how do I make dosa?", true, &nothing)), None);
         assert!(Fault::Asks.truth(&read).is_none());
     }
 

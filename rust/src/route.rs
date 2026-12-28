@@ -52,7 +52,7 @@ patterns! {
     OFFER = r"(?i)\b(would you like me to|do you want me to|shall i|should i|want me to|may i|can i go ahead)\b";
     TALK = r"^(?:(?:please|pls|hey|bro|can you|could you|laxmana)\W+)*(?:translate|explain|define|(?:write|compose|tell|give|make up)(?: me)?(?: an?| some| the| \w+)? ?.{0,30}\b(?:poem|story|joke|song|essay|sentences?|paragraph|names?|ideas?|examples?|riddle|captions?|quotes?)|what do you think|\d+ ?[-+*/x] ?\d+)\b";
     NO_TALK = r"\b(save|saved|files?|folders?|send|notepad|open|desktop|my)\b";
-    ITSELF = r"\b(?:are|r) (?:you|u) (?:str\w+gl\w+|stuck|broken|ok|okay|working|dumb|able|having (?:trouble|problems?))\b|\bwhy (?:did|didn't|are|aren't|can't|don't|do|won't|couldn't) (?:you|u)\b|\byour tools?\b|\bwhat (?:else )?can you do\b|\bwhat tools do you have\b|\b(?:who|what) are you\b";
+    ITSELF = r"\b(?:are|r) (?:you|u) (?:str\w+gl\w+|stuck|broken|ok|okay|dumb|having (?:trouble|problems?)|(?:un)?able to use (?:your|the) tools?)\b|^(?:(?:hey|bro|but|and|so|then|laxmana)\W+)*why (?:did|didn't|are|aren't|can't|couldn't) (?:you|u)\b|\b(?:do|does|did|are|is|can't|don't) .{0,20}\byour tools?\b.{0,20}\b(?:work\w*|broken|use|failing|fail)\b|\bwhat tools do you have\b|^\W*(?:(?:hey|bro|so|laxmana)\W+)*(?:what (?:else )?can you do|who are you|what are you)\W*$";
     DEEP = r"\b(research|in[- ]depth|detailed|deep dive|deeply|everything about|all (the )?info|gather\w*|compare|comparison|report|survey|overview|pros and cons)\b";
     LET_IT = r"^\W*(?:(?:please|can you|could you|hey|bro|laxmana)\W+)*(?:open|play|watch|listen|put on)\b";
     POLITE = r"^(?:(?:hey|hi|hello|ok|okay|yes|bro|please|pls|laxmana|so|and|now|then|just|can|could|would|will|you|u|i|want|need|to|do|a|some|me|help|with|give|tell|find|out|search|look|up|google|research|gather|check|for|on|about|regarding|the|web|internet|online|info|information|into|in)\b[\s,.!:]*)+";
@@ -264,7 +264,7 @@ mod tests {
         ] {
             assert_eq!(first(said), kinds, "{said}");
         }
-        for unclear in ["What is the capital of France?", "what is node.js", "tell me about yourself", "make it shorter", "tell me in short what happened", "write a poem and save it"] {
+        for unclear in ["What is the capital of France?", "what is node.js", "tell me about yourself", "make it shorter", "use your tools and find my resume", "why don't you just save them", "are you able to find my resume", "what can you do with eggs", "tell me in short what happened", "write a poem and save it"] {
             assert!(clear(unclear, &none(), "").is_none(), "{unclear}");
         }
     }

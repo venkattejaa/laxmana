@@ -33,7 +33,9 @@ static PREPARED: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     // Safe: this runs once, before any test reads these.
     unsafe {
         std::env::set_var("LAXMANA_TEST_NOTEPAD", &notepad);
-        if !live() {
+        if std::env::var_os("LAXMANA_TEST_MODEL").is_some() && !live() { // a real model has to have something real to read
+            std::env::set_var("LAXMANA_TEST_SEARCH", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/pages.json"));
+        } else if !live() {
             std::env::set_var("LAXMANA_TEST_SEARCH", dir.path().join("search.json"));
         }
         std::env::set_var("LAXMANA_TEST_NO_OPEN", "1");
@@ -296,7 +298,7 @@ async fn the_same_failing_step_ends() {
     let again = || call("read_file", json!({"path": "nothing.txt"}));
     let mut p = place(vec![again(), again(), again(), again(), again(), text("I could not find nothing.txt.")]);
     let (m, _) = p.say("read nothing.txt", true).await;
-    assert!(m.content.starts_with("I could not find nothing.txt.") && m.content.contains("kept repeating a step"), "{}", m.content);
+    assert!(m.content.starts_with("I could not find nothing.txt.") && m.content.contains("kept repeating the same step"), "{}", m.content);
 }
 
 #[tokio::test]
@@ -315,6 +317,60 @@ async fn a_new_message_takes_over() {
     assert!(p.seen.iter().any(|e| e["type"] == "approval_closed"));
     assert!(p.told(0).contains("the user sent a new message instead"));
     assert_eq!(p.seen.iter().filter(|e| e["type"] == "idle").count(), 1);
+}
+
+/// Can't be started: too little memory, for example.
+struct Broken(std::sync::atomic::AtomicUsize);
+impl Model for Broken {
+    fn strong(&self) -> bool {
+        false
+    }
+    fn room(&self) -> BoxFuture<'_, Result<usize, Trouble>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        async { Err(Trouble::Down("There is not enough free memory.".into())) }.boxed()
+    }
+    fn ask<'a>(&'a self, _: Ask<'a>) -> BoxFuture<'a, Result<Reply, Trouble>> {
+        async { Err(Trouble::Down("never started".into())) }.boxed()
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_does_not_start_is_tried_once() {
+    let mut p = place(vec![text("Hello.")]);
+    let broken = Arc::new(Broken(Default::default()));
+    p.a.set_model(broken.clone());
+    p.a.hear(MAIN, "hi", vec![]).unwrap();
+    while p.event().await["type"] != "idle" {
+        assert!(p.seen.len() < 20, "it tries again and again");
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((broken.0.load(std::sync::atomic::Ordering::SeqCst), p.seen.iter().filter(|e| e["type"] == "error").count()), (1, 1));
+    assert!(!p.a.busy(MAIN));
+    p.a.set_model(p.model.clone());
+    let (m, _) = p.say("hi again", true).await;
+    assert!(m.content == "Hello." && p.told(0).contains("hi\n"), "the first message is still in the chat");
+}
+
+/// Works once, and is gone after that.
+struct Once(Script);
+impl Model for Once {
+    fn strong(&self) -> bool {
+        true
+    }
+    fn room(&self) -> BoxFuture<'_, Result<usize, Trouble>> {
+        self.0.room()
+    }
+    fn ask<'a>(&'a self, ask: Ask<'a>) -> BoxFuture<'a, Result<Reply, Trouble>> {
+        async move { self.0.ask(ask).await.map_err(|_| Trouble::Down("The connection kept dropping.".into())) }.boxed()
+    }
+}
+
+#[tokio::test]
+async fn what_was_done_stays_known_when_the_model_is_gone() {
+    let mut p = place(vec![]);
+    p.a.set_model(Arc::new(Once(Script::new(vec![call("write_file", json!({"path": "a.txt", "content": "one"}))]))));
+    let (m, _) = p.say("write the file a.txt", true).await;
+    assert!(m.did.len() == 1 && m.content.contains("The connection kept dropping."), "{m:?}");
 }
 
 /// Writes a little and then never ends.
@@ -442,7 +498,7 @@ async fn real_research() {
     for said in ["hey can you research on llms", "you did say what llm is but i meant research means gathering all info and making it useful to develop something new", "go ahead", "search naa"] {
         let (m, cards) = talk(&mut p, said).await;
         assert!(cards.len() == 1 && cards[0]["tool"] == "web_search", "{said}: {cards:?}");
-        assert!(m.content.contains("https://p1.invalid/llm") && m.content.len() > 200, "{said}: {}", m.content);
+        assert!(m.content.contains("https://www.example.") && m.content.len() > 200, "{said}: {}", m.content);
     }
     let (m, cards) = talk(&mut p, "are you strugling to use your tools?").await;
     assert!(!m.content.is_empty() && m.content.len() < 900 && cards.is_empty(), "{cards:?}");
