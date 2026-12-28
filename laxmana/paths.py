@@ -101,7 +101,9 @@ def resolve(raw: str, settings, write: bool = False) -> Path:
     path = Path(os.path.realpath(text))
 
     if not any(_inside(path, root) for root in settings.roots):
-        raise Blocked(f"outside the folders Laxmana may use, which are: {allowed(settings)}")
+        name = re.split(r"[\\/]", text.rstrip("\\/"))[-1]
+        raise Blocked(f"outside the folders Laxmana may use, which are: {allowed(settings)}"
+                      + (f". To put it into the first of these, give the path as: {name}" if write and name.strip(".~") else ""))
     if is_secret(path) or is_secret(Path(os.path.normpath(text))):
         raise Blocked("this looks like a secrets file")
     if _inside(path, settings.data_dir):

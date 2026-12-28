@@ -104,3 +104,26 @@ def test_what_is_near_is_found_before_the_time_is_up(find, docs, monkeypatch):
     monkeypatch.setattr(time, "monotonic", lambda: next(clock))
     out = find("tesseract")
     assert out["folders"] == ["tesseract"] and not out["complete"]
+
+
+def test_reading_a_folder_shows_what_is_in_it(docs):
+    """A GLM model asked read_file for the folder, got only "is a folder, not a file", and gave up."""
+    s = Settings(data_dir=docs.parent / "data", roots=[docs], protected=[])
+    out = readers.read_file({"path": "Documents/tesseract"}, s, None)
+    assert out["ok"] and out["items"] == ["README.md", "src/"] and "read_file" in out["note"]
+    assert readers.read_file({"path": str(docs)}, s, None)["items"] == ["code/", "node_modules/", "notes/", "photos/", "tesseract/"]  # no .env
+    assert not readers.read_file({"path": "tesseract/none.md"}, s, None)["ok"]
+
+
+def test_a_path_outside_comes_with_the_right_one(docs):
+    """A very small model kept trying folders that it invented, for a file whose name was enough."""
+    s = Settings(data_dir=docs.parent / "data", roots=[docs], protected=[])
+    outside = str(docs.parent / "hello.txt")
+    with pytest.raises(paths.Blocked, match="give the path as: hello.txt$"):
+        paths.resolve(outside, s, write=True)
+    with pytest.raises(paths.Blocked) as e:
+        paths.resolve(outside, s)
+    assert "give the path as" not in str(e.value)
+    with pytest.raises(paths.Blocked) as e:
+        paths.resolve("..", s, write=True)
+    assert "give the path as" not in str(e.value)

@@ -2,6 +2,10 @@
 
 ## 0.3.3 (not released yet)
 
+- **GLM models work now.** After a call for a tool, a GLM model writes a sign that means "now tell me the result". Some GLM files, such as
+  GLM-4.6V-Flash-abliterated, don't say that the answer ends there. So the model went on, invented the result itself, and repeated that
+  for minutes. Laxmana now finds the sign in the file and stops there.
+- When a model tries to read a folder as if it were a file, it gets the names in the folder, and so finds its way.
 - **"How is this laptop doing?"** Laxmana now measures this itself before the model answers, and gives it the real numbers: processor, memory,
   disk, battery and the biggest programs. Before, a small model could invent them, or think for minutes and say nothing.
 - A model that writes "Let me check:" and then makes up a result, without using a tool, is told to really look.

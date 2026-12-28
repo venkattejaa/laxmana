@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import struct
 import subprocess
 import sys
 import time
@@ -15,7 +16,7 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from laxmana import context, engine, models, providers
+from laxmana import context, engine, gguf, models, providers
 from laxmana.config import Settings
 from laxmana.engine import Engine, NoEngine
 from laxmana.pictures import Picture
@@ -85,6 +86,56 @@ def test_how_it_is_started(run, monkeypatch):
     assert env["LLAMA_API_KEY"] == now.key and len(now.key) > 30
     assert not {"LLAMA_ARG_TOOLS", "LLAMA_ARG_HOST", "HF_TOKEN", "NVIDIA_NIM_KEY_1"} & set(env)
     assert private == ["owner", now.key]  # so no tool can show it to a model
+
+
+def text(value):
+    return struct.pack("<Q", len(value.encode())) + value.encode()
+
+
+def head(words=("hello", "<|user|>", "<|observation|>", "bye"), template="{{ '<|observation|>' }}", more=(), pairs=None):
+    """The start of a model file, with a few settings of each kind."""
+    settings = [text("general.name") + struct.pack("<I", 8) + text("A model"),
+                text("general.sampling.temp") + struct.pack("<If", 6, 0.8),
+                text("tokenizer.ggml.token_type") + struct.pack("<IIQ", 9, 5, 4) + struct.pack("<4i", 1, 3, 3, 1),
+                text("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, len(words)) + b"".join(text(w) for w in words),
+                text("tokenizer.ggml.merges") + struct.pack("<IIQ", 9, 8, 2) + text("h e") + text("<|observation|>"),
+                text("tokenizer.ggml.eot_token_id") + struct.pack("<II", 4, 1),
+                *(text(name) + struct.pack("<II", 4, value) for name, value in more),
+                text("tokenizer.chat_template") + struct.pack("<I", 8) + text(template)]
+    return b"GGUF" + struct.pack("<IQQ", 3, 0, len(settings) if pairs is None else pairs) + b"".join(settings)
+
+
+@pytest.mark.parametrize("start, sign", [
+    (head(), 2),
+    (head(more=[("tokenizer.ggml.eom_token_id", 2)]), None),  # the file says it itself
+    (head(words=("hello", "<|im_end|>")), None),  # another family of models, such as Qwen
+    (head(template="{{ messages }}"), None),
+    (head()[:-40], None), (head()[:60], None), (b"GGUF", None), (b"", None), (b"GGUF" + b"\xff" * 5000, None),  # broken files
+    (head(pairs=2**63), None), (head(pairs=1000), None),
+    (b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + text("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 2**40), None),
+    (b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + text("x") + struct.pack("<IIQ", 9, 9, 3), None),  # a list of lists, which nobody uses
+])
+def test_the_stop_sign_that_a_file_forgot(tmp_path, start, sign):
+    """Without it, a GLM model went on after its call for a tool, and invented the processor and the battery of the user's laptop."""
+    (tmp_path / "m.gguf").write_bytes(start)
+    began = time.monotonic()
+    assert gguf.forgotten_sign(tmp_path / "m.gguf") == sign
+    assert time.monotonic() - began < 1
+    assert gguf.forgotten_sign(tmp_path / "none.gguf") is None
+
+
+def test_llama_cpp_is_told_about_the_stop_sign(run, monkeypatch):
+    signs = {"glm": 151338, "other": None}
+    monkeypatch.setattr(gguf, "forgotten_sign", lambda path: signs[path.stem])
+
+    async def work(e, make):
+        for name in signs:
+            make(name)
+            await e.ready(name)
+    run(work)
+    args = run.seen("glm")["argv"]
+    assert args[args.index("--override-kv") + 1] == "tokenizer.ggml.eom_token_id=int:151338"
+    assert "--override-kv" not in run.seen("other")["argv"]
 
 
 def test_the_key_is_new_each_time_and_the_old_one_is_forgotten(run):

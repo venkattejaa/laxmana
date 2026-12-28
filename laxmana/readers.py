@@ -25,9 +25,10 @@ PART = 11_000  # characters of a file per call; the gate would cut the middle ou
 
 def read_file(args, settings, store):
     path = paths.resolve(args["path"], settings)
+    if path.is_dir():  # a small model often asks for a folder this way, and then does not know how to go on
+        return {**list_dir({"path": args["path"]}, settings, store), "note": f"{path.name} is a folder. These are the names in it. Read one of its files with read_file."}
     if not path.is_file():
-        return {"ok": False, "error": f"{path.name} is a folder, not a file" if path.is_dir() else
-                f"there is no file called {path.name}"}
+        return {"ok": False, "error": f"there is no file called {path.name}"}
     start = args.get("start") or "1"
     if not start.isdecimal() or int(start) < 1:
         return {"ok": False, "error": "start must be a line number"}

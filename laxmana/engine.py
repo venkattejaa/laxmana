@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 import psutil
 
+from . import gguf
 from .config import PROJECT_DIR
 
 PROGRAM = PROJECT_DIR / "llama" / ("llama-server.exe" if sys.platform == "win32" else "llama-server")
@@ -49,11 +50,12 @@ class Running:
     sees: bool  # it can look at pictures
 
 
-def argv(command: list[str], model: Path, eyes: Path | None, port: int) -> list[str]:
-    """Everything that matters is said here, because some of llama.cpp's own choices don't suit an app like this."""
+def argv(command: list[str], model: Path, eyes: Path | None, port: int, sign: int | None = None) -> list[str]:
+    """Everything that matters is said here, because some of llama.cpp's own choices don't suit an app like this. sign: gguf.py."""
     return [*command, "--model", str(model), *(["--mmproj", str(eyes)] if eyes else ["--no-mmproj"]),
             "--host", "127.0.0.1", "--port", str(port), "--cors-origins", "localhost", "--no-ui", "--no-slots", "--offline",
-            "--ctx-size", str(ROOM), "--parallel", "1", "--cache-ram", str(CACHE), "--reasoning", "off"]
+            "--ctx-size", str(ROOM), "--parallel", "1", "--cache-ram", str(CACHE), "--reasoning", "off",
+            *(["--override-kv", f"tokenizer.ggml.eom_token_id=int:{sign}"] if sign is not None else [])]
 
 
 def surroundings(key: str = "") -> dict:
@@ -178,6 +180,7 @@ class Engine:
         if not self.there:
             raise NoEngine("This copy of Laxmana came without llama.cpp. The installers have it. If you start Laxmana from the source, "
                            "run once: uv run python packaging/llama.py")
+        sign = await asyncio.to_thread(gguf.forgotten_sign, model)
         port, key = _free_port(), secrets.token_urlsafe(32)
         if self.key in self.private:
             self.private.remove(self.key)
@@ -185,7 +188,7 @@ class Engine:
         self.private.append(key)
         extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
         with self.log.open("wb") as log:
-            self.proc = subprocess.Popen(argv(self.command, model, eyes, port), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            self.proc = subprocess.Popen(argv(self.command, model, eyes, port, sign), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                          cwd=Path(self.command[0]).parent, env=surroundings(key), **extra)
         _ends_with_us(self.proc)
         self._remember()
