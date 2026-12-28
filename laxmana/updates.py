@@ -21,7 +21,7 @@ from . import __version__
 
 FEED = "https://api.github.com/repos/venkattejaa/laxmana/releases/latest"
 PAGE = "https://github.com/venkattejaa/laxmana/releases/latest"
-KEY = ""  # who may sign, as base64. sign_release.py --new-key prints it. Without one, nothing can be installed from here
+KEY = "X7pFihmROeLYoXbagDUtOoBlFuvkrwU+yB1LgmL3gaM="  # who may sign. The other half is only on the maintainer's computer (packaging/sign_release.py)
 SIGNED = "laxmana-update.json"
 SYSTEM = {"win32": "windows", "darwin": "mac"}.get(sys.platform, "")
 FIRST, AGAIN = 20, 24 * 3600  # seconds after the start, and from then on
