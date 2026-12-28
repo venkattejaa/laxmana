@@ -36,6 +36,19 @@ def when_input_ends(stop):
     threading.Thread(target=wait, daemon=True).start()
 
 
+async def tell_launcher(state: State):
+    """Laxmana.exe and Laxmana.app say it when a request waits, because their window may be closed."""
+    queue, said = asyncio.Queue(maxsize=200), 0
+    state.bus.queues[queue] = False
+    try:
+        while (event := await queue.get()) is not None:
+            if event["type"] in ("approval", "approval_closed") and (now := len(state.gate.pending())) != said:
+                said = now
+                print(f"WAITING {now}", flush=True)
+    finally:
+        state.bus.queues.pop(queue, None)
+
+
 class _Server(uvicorn.Server):
     bus = None
 
@@ -102,6 +115,8 @@ async def serve(args):
     background = [asyncio.create_task(state.gate.run_reminders()), asyncio.create_task(state.updates.run())]
     if args.open:
         background.append(asyncio.create_task(show_page()))
+    if args.launcher:
+        background.append(asyncio.create_task(tell_launcher(state)))
     try:
         await server.serve(sockets=[taken])
     finally:

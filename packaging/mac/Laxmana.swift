@@ -1,13 +1,17 @@
-// Laxmana.app: starts the server inside this app, puts an icon in the menu bar and opens the page.
-// It holds the private link in memory only.
+// Laxmana.app: starts the server inside this app, puts an icon in the menu bar and shows the page in a window of its own.
+// It holds the private link in memory only. No other program's extensions can see or press anything in this window.
 import AppKit
+import WebKit
 
-final class Launcher: NSObject, NSApplicationDelegate {
+final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private let server = Process()
     private let input = Pipe()
     private let output = Pipe()
     private var item: NSStatusItem?
     private var openItem: NSMenuItem?
+    private var window: NSWindow?
+    private var page: WKWebView?
+    private var titles: NSKeyValueObservation?
     private var link: URL?
     private var problem: String?
     private var wanted = !CommandLine.arguments.contains("--background")
@@ -35,7 +39,26 @@ final class Launcher: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit Laxmana", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         (self.item, openItem) = (item, open)
+        NSApp.mainMenu = mainMenu()
         start()
+    }
+
+    /// Without these entries, Command+C, Command+V and Command+W would do nothing in the window.
+    private func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func add(_ title: String, _ entries: [(String, Selector, String)]) {
+            let menu = NSMenu(title: title)
+            for (name, action, key) in entries { menu.addItem(withTitle: name, action: action, keyEquivalent: key) }
+            let top = NSMenuItem()
+            top.submenu = menu
+            bar.addItem(top)
+        }
+        add("Laxmana", [("Hide Laxmana", #selector(NSApplication.hide(_:)), "h"), ("Quit Laxmana", #selector(NSApplication.terminate(_:)), "q")])
+        add("Edit", [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"), ("Cut", #selector(NSText.cut(_:)), "x"),
+                     ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"),
+                     ("Select All", #selector(NSText.selectAll(_:)), "a")])
+        add("Window", [("Close", #selector(NSWindow.performClose(_:)), "w"), ("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")])
+        return bar
     }
 
     /// Clicking the app again while it runs.
@@ -79,15 +102,154 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 if wanted { show() }
             } else if text.hasPrefix("ERROR ") {
                 problem = String(text.dropFirst(6))
+            } else if text.hasPrefix("WAITING ") {
+                waiting(text != "WAITING 0")
+            } else if text.hasPrefix("UPDATE ") {
+                install(URL(fileURLWithPath: String(text.dropFirst(7))))
             }
         }
     }
 
+    // MARK: The window
+
     @objc private func show() {
         wanted = true
         guard let link else { return }  // it opens as soon as it is ready
-        if !NSWorkspace.shared.open(link) { tell("No browser could be started. Choose a default browser in System Settings and try again.") }
+        if window == nil { make(link) }
+        NSApp.setActivationPolicy(.regular)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
+
+    private func make(_ link: URL) {
+        let setup = WKWebViewConfiguration()
+        setup.applicationNameForUserAgent = "Laxmana"
+        // So that the page can leave room for the three buttons in the corner.
+        setup.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.window = 'mac'",
+                                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let page = WKWebView(frame: .zero, configuration: setup)
+        page.navigationDelegate = self
+        page.uiDelegate = self
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "Laxmana"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 420, height: 480)
+        window.contentView = page
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("Laxmana")
+        // The title always starts with "Laxmana". That keeps the model's own tools away from this window.
+        titles = page.observe(\.title) { [weak window] page, _ in window?.title = (page.title ?? "").hasPrefix("Laxmana") ? page.title! : "Laxmana" }
+        (self.page, self.window) = (page, window)
+        page.load(URLRequest(url: link))
+    }
+
+    /// Closing only hides it. Laxmana goes on in the menu bar.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+        return false
+    }
+
+    private func waiting(_ yes: Bool) {
+        item?.button?.contentTintColor = yes ? .systemOrange : nil
+        item?.button?.toolTip = yes ? "Laxmana needs your answer" : "Laxmana is running"
+        if yes, !(window?.isKeyWindow ?? false) {
+            show()
+            NSApp.requestUserAttention(.criticalRequest)
+        }
+    }
+
+    private func isOurs(_ url: URL?) -> Bool {
+        guard let url, let link else { return false }
+        return url.scheme == link.scheme && url.host == link.host && url.port == link.port
+    }
+
+    private func openOutside(_ url: URL?) {
+        if let url, ["https", "http"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+    }
+
+    /// Only Laxmana's own page is ever shown here. Everything else opens in the browser.
+    func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if isOurs(action.request.url) && action.targetFrame?.isMainFrame ?? false { return decisionHandler(.allow) }
+        if action.navigationType == .linkActivated { openOutside(action.request.url) }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ page: WKWebView, createWebViewWith setup: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if !isOurs(action.request.url) { openOutside(action.request.url) }
+        return nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ page: WKWebView) {
+        if let link { page.load(URLRequest(url: link)) }
+    }
+
+    func webView(_ page: WKWebView, runJavaScriptConfirmPanelWithMessage text: String, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        completionHandler(alert.runModal() == .alertFirstButtonReturn)
+    }
+
+    func webView(_ page: WKWebView, runOpenPanelWith wants: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = wants.allowsMultipleSelection
+        panel.begin { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
+
+    /// macOS itself asks once whether Laxmana may use the microphone.
+    func webView(_ page: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let ours = frame.isMainFrame && origin.host == link?.host && origin.port == link?.port ?? -1
+        decisionHandler(ours && type == .microphone ? .grant : .deny)
+    }
+
+    // MARK: Updates
+
+    /// The server fetched and checked a newer version, because you pressed the button. A small script puts it in the place of this
+    /// one as soon as this one has ended, and starts it. If anything goes wrong before that, everything stays as it is.
+    private func install(_ image: URL) {
+        let app = Bundle.main.bundleURL
+        guard !ending, image.path.hasPrefix(data.appendingPathComponent("updates").path + "/"), image.pathExtension == "dmg" else { return }
+        guard FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path), !app.path.contains("/AppTranslocation/") else {
+            NSWorkspace.shared.open(image)
+            return tell("Laxmana can't replace itself where it is now. Quit it, and drag the new one from the window that just opened into Applications.")
+        }
+        let script = """
+        there=$(mktemp -d); new="$2.new"; old="$2.old"
+        hdiutil attach -quiet -nobrowse -readonly -mountpoint "$there" "$1" || exit 1
+        rm -rf "$new" "$old"; ditto "$there/Laxmana.app" "$new"; copied=$?
+        hdiutil detach -quiet -force "$there"
+        [ $copied = 0 ] && codesign --verify --deep --strict "$new" || { rm -rf "$new"; exit 1; }
+        echo ready
+        while kill -0 "$3" 2> /dev/null; do sleep 0.2; done
+        mv "$2" "$old" && mv "$new" "$2" || { [ -e "$2" ] || mv "$old" "$2"; }
+        rm -rf "$old" "$new"
+        open "$2"
+        """
+        let helper = Process(), said = Pipe()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", script, "sh", image.path, app.path, String(ProcessInfo.processInfo.processIdentifier)]
+        helper.standardOutput = said
+        said.fileHandleForReading.readabilityHandler = { handle in
+            let text = String(decoding: handle.availableData, as: UTF8.self)
+            handle.readabilityHandler = nil
+            DispatchQueue.main.async {
+                if text.hasPrefix("ready") { NSApp.terminate(nil) } else { self.tell("The update did not work. Nothing was changed.") }
+            }
+        }
+        do { try helper.run() } catch { tell("The update could not start: \(error.localizedDescription)\n\nNothing was changed.") }
+    }
+
+    // MARK: The end
 
     private func ended() {
         if ending {

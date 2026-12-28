@@ -13,10 +13,11 @@
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-    <!-- It lives in the menu bar and has no icon in the Dock. -->
+    <!-- It lives in the menu bar. While its window is open, it has an icon in the Dock too. -->
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>Laxmana uses this for actions you allowed, such as closing an app.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Laxmana listens only while you press the microphone button.</string>
     <key>NSDocumentsFolderUsageDescription</key><string>Laxmana reads and changes files in Documents. It asks you before every change.</string>
     <key>NSDesktopFolderUsageDescription</key><string>Laxmana uses the Desktop only if you added it, or in a command you allowed.</string>
     <key>NSDownloadsFolderUsageDescription</key><string>Laxmana uses Downloads only if you added it, or in a command you allowed.</string>

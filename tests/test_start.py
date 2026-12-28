@@ -120,3 +120,24 @@ def test_the_installed_app_starts_it_and_stops_it(tmp_path, free_port):
     with socket.create_server(("127.0.0.1", free_port)):
         pass
     assert (tmp_path / "one" / "laxmana.log").read_text(encoding="utf-8") == "", "an open page makes no trouble"
+
+
+def test_the_installed_app_hears_when_a_request_waits(tmp_path, free_port):
+    """Its window may be closed, and a request that nobody sees counts as no after two minutes."""
+    server = launched(tmp_path, free_port)
+    try:
+        page, _, token = said(server, "LINK").partition("#")
+        with httpx.Client(base_url=page, headers={"Authorization": f"Bearer {token}"}, trust_env=False) as c:
+            for answer in (False, True):
+                assert c.post("/api/chat", json={"session_id": "main", "text": "run: echo hello"}).status_code == 202
+                assert said(server, "WAITING") == "1"
+                asked = c.get("/api/approvals").json()[0]
+                assert c.post(f"/api/approvals/{asked['id']}", json={"digest": asked["digest"], "approve": answer}).status_code == 200
+                assert said(server, "WAITING") == "0"
+                while c.get("/api/status").json()["busy"]:
+                    pass
+        server.stdin.close()
+        assert server.wait(15) == 0
+    finally:
+        server.kill()
+        server.stdout.close()
