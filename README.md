@@ -153,8 +153,9 @@ soon as it is here. There are three to choose from in **Settings > Models**, all
 | Qwen 3.5 4B | 3.4 GB | Graphics cards with 6 GB or more, and Macs with 16 GB |
 | Qwen 3.5 9B | 6.6 GB | Graphics cards with 12 GB or more, and Macs with 24 GB |
 
-- It uses the graphics card of NVIDIA, AMD or Intel, or the one in your Mac. Without one it works too, but slower: the
-  model then needs up to a few minutes to read Laxmana's rules when it is loaded, before the first answer.
+- It uses the graphics card of NVIDIA, AMD or Intel, or the one in your Mac. Without one it works too, but it
+  first has to read Laxmana's rules each time it is loaded. On GitHub's computers, which have none, that took 24 seconds with
+  the 2B model, 52 with the 4B and 96 with the 9B. The next answer came after 2 to 6 seconds.
 - The files come from [huggingface.co](https://huggingface.co/unsloth), only when you press the button, and are used only if they are
   exactly the ones Laxmana expects. A download that broke goes on where it stopped.
 - After 15 minutes without a question the model leaves the memory completely. The next question loads it again.

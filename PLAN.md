@@ -91,6 +91,8 @@ inside Documents need no approval, so their contents can go too.
 | Running and stopping commands | Tested | Automatic | Automatic |
 | Everyday chats with an NVIDIA model | Tested, ten chats | Not tried | Not tried |
 | Find and use a model in Ollama | Not tried | Automatic, with a small model | Not tried |
+| The model inside Laxmana, without a graphics card | Automatic, with a small model | Automatic, with all three | Only started, never asked anything |
+| The model inside Laxmana, on a graphics card | Not tried | Not tried | Not tried |
 | Everyday chats with a local model | Not tried | Not tried | Not tried |
 | Pictures and videos in a chat | Automatic, with a stand-in model | Automatic, with a small model in Ollama | Automatic, with a stand-in model |
 | Pictures and speech in the phone app | Automatic on an emulator, with stand-ins for the model and the speech service |||
