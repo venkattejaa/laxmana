@@ -1408,7 +1408,9 @@ $("show-about").onclick = () => {
 let update = null;
 async function askUpdate() {
   try { update = await api("GET", "/api/update"); } catch { update = null; }
-  $("newer").hidden = !update?.newest;
+  const changed = update?.before && localStorage.getItem("news") !== update.now; // the first time after an update
+  $("newer").hidden = !update?.newest && !changed;
+  if (changed) $("newer").textContent = "What's new in " + update.now;
   if (update?.newest) $("newer").textContent = update.percent !== null ? `Updating, ${update.percent} %` : "Update to " + update.newest;
   fillUpdates();
 }
@@ -1432,6 +1434,11 @@ function fillUpdates(wrong = "") {
     nodes.push(el("p", `Getting Laxmana ${u.newest}. You can go on working until it is here.`), bar);
   } else {
     nodes.push(el("p", u.newest ? `Laxmana ${u.newest} is out. You have ${u.now}.` : `You have ${u.now}. Laxmana knows of no newer version.`));
+    if (u.before && !u.newest) {
+      const line = el("p", `It was ${u.before} before. `);
+      line.append(outside("See what's new", "https://github.com/venkattejaa/laxmana/releases/tag/v" + u.now));
+      nodes.push(line);
+    }
     if (u.newest && u.notes) { const notes = rich(u.notes, false); notes.className = "news assistant"; nodes.push(notes); }
     const line = el("div", undefined, "line"), look = el("button", "Look now"), label = el("label", undefined, "line"), daily = el("input");
     if (u.can_install) { const go = el("button", "Update now", "main"); go.onclick = send("install", { version: u.newest }, go); line.append(go); }
@@ -1447,7 +1454,11 @@ function fillUpdates(wrong = "") {
   if (wrong || u.problem) nodes.push(problem(wrong || u.problem));
   box.replaceChildren(...nodes);
 }
-$("newer").onclick = () => $("show-about").click();
+$("newer").onclick = () => {
+  if (update) localStorage.setItem("news", update.now);
+  $("show-about").click();
+  askUpdate();
+};
 
 // Jump to: every chat, window and theme, by typing a part of its name.
 let places = [], at = 0;

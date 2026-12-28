@@ -43,6 +43,17 @@ def newer(version: str) -> bool:
     return numbers(version) > numbers(__version__)
 
 
+def version_before(file: Path) -> str:
+    """The version that ran here last time, if it was an older one. The file then holds this version."""
+    before = ""
+    with contextlib.suppress(OSError, ValueError):  # the first start, or somebody changed the file
+        said = file.read_text(encoding="utf-8").strip()
+        before = said if numbers(__version__) > numbers(said) else ""
+    with contextlib.suppress(OSError):
+        file.write_text(__version__, encoding="utf-8")
+    return before
+
+
 def opened(text: bytes, key: str) -> dict:
     """What was signed: {"version", "files": {"windows": {"name", "size", "sha256"}, …}}. Everything in it is checked here."""
     try:
@@ -68,14 +79,14 @@ class Updates:
         """await hand_over(path) lets Laxmana.exe or Laxmana.app install the file. Without it (started from the source) there is only the news."""
         self.folder, self.publish, self.wanted, self.hand_over = folder, publish, wanted, hand_over
         self.client = client or (lambda: httpx.AsyncClient(follow_redirects=True, timeout=30, headers={"User-Agent": "Laxmana"}))
-        self.version = self.notes = self.problem = ""
+        self.version = self.notes = self.problem = self.before = ""  # before: the one that ran until the last update
         self.assets: dict[str, str] = {}
         self.done: int | None = None  # percent, while it is fetched
         self.ready = False  # handed over
         self.lock = asyncio.Lock()
 
     def describe(self) -> dict:
-        return {"now": __version__, "newest": self.version, "notes": self.notes, "page": PAGE, "automatic": self.wanted, "problem": self.problem,
+        return {"now": __version__, "before": self.before, "newest": self.version, "notes": self.notes, "page": PAGE, "automatic": self.wanted, "problem": self.problem,
                 "can_install": bool(self.version and self.hand_over and KEY and SYSTEM and SIGNED in self.assets),
                 "percent": self.done, "installing": self.ready}
 

@@ -93,6 +93,7 @@ async def serve(args):
         await state.engine.stop()  # a program that runs can't be replaced
         print(f"UPDATE {path}", flush=True)
     state.updates = updates.Updates(settings.data_dir / "updates", state.bus.publish, settings.check_updates, hand_over if args.launcher else None)
+    state.updates.before = updates.version_before(settings.data_dir / "version.txt")
     print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
     link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
     print(f"  {link}", flush=True)

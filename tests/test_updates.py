@@ -78,6 +78,16 @@ def test_versions_are_compared_as_numbers():
             updates.numbers(bad)
 
 
+def test_the_first_start_after_an_update_is_noticed_once(tmp_path):
+    file = tmp_path / "version.txt"
+    assert updates.version_before(file) == "" and file.read_text("utf-8") == __version__  # a new computer has no news
+    for old, seen in (("0.0.9", "0.0.9"), (__version__, ""), ("99.0.0", ""), ("<b>0.0.1</b>", ""), ("", "")):
+        file.write_text(old, encoding="utf-8")
+        assert updates.version_before(file) == seen and updates.version_before(file) == ""
+    file.write_bytes(b"\xff\xfe\x00")
+    assert updates.version_before(file) == "" and file.read_text("utf-8") == __version__
+
+
 def test_a_newer_version_is_announced_and_installed(make):
     github = GitHub()
     u = make(github)

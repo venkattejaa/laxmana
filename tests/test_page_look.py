@@ -213,6 +213,23 @@ def test_an_update_is_announced_and_only_the_button_installs_it(page, laxmana):
     page.locator("#newer").click()
     expect(place.get_by_role("alert")).to_have_text(new.problem)
 
+
+def test_after_an_update_it_shows_what_is_new_once(page, laxmana):
+    from laxmana.updates import Updates
+    laxmana.state.updates = Updates(laxmana.settings.data_dir / "updates", lambda e: None)
+    laxmana.state.updates.before = "0.0.9"
+    page.reload()
+    new = page.locator("#newer")
+    expect(new).to_have_text(f"What's new in {package.__version__}")
+    new.click()
+    expect(page.locator("#updates")).to_contain_text("It was 0.0.9 before.")
+    expect(page.locator("#updates a")).to_have_attribute("href", f"https://github.com/venkattejaa/laxmana/releases/tag/v{package.__version__}")
+    expect(new).to_be_hidden()
+    page.reload()
+    expect(page.locator("#doing")).to_have_text("Ready")
+    expect(new).to_be_hidden()
+
+
 def test_nothing_moves_while_nothing_happens(page):
     """The ribbon fills half the window. Drawing it all the time would keep the graphics card busy."""
     moving = "document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName || a.transitionProperty)"
