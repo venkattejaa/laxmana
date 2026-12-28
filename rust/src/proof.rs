@@ -105,15 +105,15 @@ fn parts(text: &str) -> (Vec<&str>, Vec<&str>) {
     (hard, soft)
 }
 
-/// Whether the page has the words of this fact somewhere.
-fn says(page: &Words, piece: &str) -> bool {
+/// Whether the page has the words of this fact somewhere. In another language, only the names and numbers are the same.
+fn says(page: &Words, piece: &str, foreign: bool) -> bool {
     let ((hard, soft), page) = (parts(piece), &page.page);
     if page.count(&hard) * 2 < hard.len() {
         return false;
     }
-    let latin = piece.chars().filter(|c| c.is_alphabetic()).all(|c| c < '\u{250}'); // an answer in Telugu has only names and numbers in common
+    let latin = piece.chars().filter(|c| c.is_alphabetic()).all(|c| c < '\u{250}');
     let found = page.count(&soft);
-    !latin || soft.len() < 4 || found * 4 >= soft.len() || found >= 2 && found * 8 >= soft.len()
+    foreign || !latin || soft.len() < 4 || found * 4 >= soft.len() || found >= 2 && found * 8 >= soft.len()
 }
 
 /// The page that clearly says this: all names and numbers, and most of the other words, in two sentences.
@@ -173,6 +173,22 @@ pub struct Checked {
     pub right: usize,
     /// The facts that no page says, or not the page that was named.
     pub wrong: Vec<String>,
+    /// The answer is in another language than the pages, so less can be compared.
+    pub foreign: bool,
+}
+
+/// "One [1][2][2][5][6]." has more numbers than anyone reads.
+fn few(line: &str) -> String {
+    static MANY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:\[\d+\]){2,}").expect("a pattern"));
+    MANY.replace_all(line, |m: &Captures| {
+        let mut out: Vec<&str> = vec![];
+        for n in m[0].split_inclusive(']') {
+            if !out.contains(&n) && out.len() < 3 {
+                out.push(n);
+            }
+        }
+        out.concat()
+    }).into_owned()
 }
 
 impl Checked {
@@ -197,6 +213,8 @@ impl Checked {
 pub fn check(text: &str, pages: &[Words], asked: &str) -> Checked {
     let asked = Set::of(asked);
     let (mut right, mut wrong, mut unknown) = (0, vec![], false);
+    let soft = parts(text).1;
+    let foreign = soft.len() >= 12 && soft.iter().filter(|w| pages.iter().any(|p| p.page.has(w))).count() * 4 < soft.len();
     let mut lines = vec![];
     for line in text.lines() {
         let title = heading(line).is_some();
@@ -220,9 +238,9 @@ pub fn check(text: &str, pages: &[Words], asked: &str) -> Checked {
                 if named.is_empty() {
                     return GONE.into();
                 }
-                let mut good: Vec<usize> = named.into_iter().filter(|n| !unknown && says(&pages[n - 1], piece)).collect();
+                let mut good: Vec<usize> = named.into_iter().filter(|n| !unknown && says(&pages[n - 1], piece, foreign)).collect();
                 if good.is_empty() && !unknown { // perhaps the right fact with the number of another page
-                    let same = |p: &Words| { let hard = parts(piece).0; !hard.is_empty() && p.page.count(&hard) == hard.len() && says(p, piece) };
+                    let same = |p: &Words| { let hard = parts(piece).0; !hard.is_empty() && p.page.count(&hard) == hard.len() && says(p, piece, foreign) };
                     good.extend(page_of(piece, pages).or_else(|| (1..=pages.len()).find(|n| same(&pages[n - 1]))));
                 }
                 if good.is_empty() {
@@ -257,9 +275,9 @@ pub fn check(text: &str, pages: &[Words], asked: &str) -> Checked {
             }
             out
         };
-        lines.push((new, if wrong.len() > before.1 && right == before.0 { Mark::MadeUp } else { Mark::Fine }));
+        lines.push((few(&new), if wrong.len() > before.1 && right == before.0 { Mark::MadeUp } else { Mark::Fine }));
     }
-    Checked { lines, right, wrong }
+    Checked { lines, right, wrong, foreign }
 }
 
 fn indent(line: &str) -> usize {
@@ -392,11 +410,15 @@ mod tests {
         assert_eq!(sentences("1. Go there. It is **good.** e.g. now!"), ["1. Go there.", " It is **good.** e.g.", " now!"]);
     }
 
+    fn whole_pages() -> Vec<Words> {
+        let list: serde_json::Value = serde_json::from_str(include_str!("../tests/pages.json")).unwrap();
+        list.as_array().unwrap().iter().map(|p| Words::of(&format!("{} {}", p["title"], p["text"].as_str().unwrap()))).collect()
+    }
+
     /// Both are from Qwen 3.5 2B, about the pages in tests/pages.json. The first one read them, the second one wrote from memory.
     #[test]
     fn real_answers() {
-        let list: serde_json::Value = serde_json::from_str(include_str!("../tests/pages.json")).unwrap();
-        let pages: Vec<Words> = list.as_array().unwrap().iter().map(|p| Words::of(&format!("{} {}", p["title"], p["text"].as_str().unwrap()))).collect();
+        let pages = whole_pages();
         let good = check("### **Training and Optimization**\nFine-tuning adapts a model to a specific task. **Full fine-tuning** changes all parameters and requires several big graphics cards, whereas **LoRA** and **QLoRA** train only small extra matrices, needing less memory. \
 **QLoRA** specifically loads the model in **4 bits**, allowing a 7 billion parameter model to be adapted on a single card with **8 to 12 GB** of memory [3].\n### **Local Deployment**\nOpen models like Qwen, Llama, Gemma, and Mistral can run on normal computers using tools like **llama.cpp** and formats like **.gguf**. \
 Quantization stores parameters with **4 bits** instead of 16, making a 9 billion parameter model about **four times smaller** and costing little quality.\n### **Costs and Hardware**\nTraining a leading model costs **tens to hundreds of millions of dollars**, mostly for graphics cards and electricity. \
@@ -411,6 +433,15 @@ Running a model costs money for every token, with output tokens costing **three 
 ### **What You Can Do Next**\n*   **Mitigate Hallucinations:** Implement a verification step where the system checks the answers of the model.", &pages, "");
         println!("{}\n{} right, {:#?}\n-----\n{}", memory.text(), memory.right, memory.wrong, memory.true_text());
         assert!(memory.bad() && memory.right == 0 && !["250", "128K", "256K", "512", "Llama"].iter().any(|w| memory.true_text().contains(w)));
+    }
+
+    #[test]
+    fn answers_in_another_language() {
+        let spanish = "Los modelos de lenguaje aprenden primero prediciendo palabras en muchos textos [1]. Despues reciben ejemplos de conversaciones para seguir instrucciones [1]. Google tiene quinientos millones de usuarios nuevos cada semana [2].";
+        let c = check(spanish, &whole_pages(), "");
+        assert!(c.foreign && c.wrong.len() <= 1, "{:?}", c.wrong);
+        assert!(!check("Large models are changing quickly, and companies everywhere are spending money on training language models with graphics cards for many different tasks.", &whole_pages(), "").foreign);
+        assert_eq!((few("One [1][2][2][5][6]. Two [3]."), few("a[0] b [1, 2]")), ("One [1][2][5]. Two [3].".to_owned(), "a[0] b [1, 2]".to_owned()));
     }
 
     #[test]

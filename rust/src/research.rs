@@ -214,7 +214,8 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
         }
         turn.draft("");
     }
-    if let Some(b) = best.filter(|b| !b.bad() || b.right >= if deep { 5 } else { 1 }) {
+    // A research in which nothing is clearly from a page is only general talk.
+    if let Some(b) = best.filter(|b| !b.bad() && (!deep || b.right > 0 || b.foreign) || b.right >= if deep { 5 } else { 1 }) {
         let text = if b.bad() { b.true_text() } else { b.text() };
         let note = if b.wrong.is_empty() || b.bad() { "" } else { "\n\nWhat has no number is not on the pages I read, so check it before you use it." };
         return Ok(End::Answer(with_sources(&(text + note), &pages)));
