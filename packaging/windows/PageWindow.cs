@@ -66,6 +66,15 @@ class PageWindow : Form {
       // WebView2 asks the user itself about the microphone. The page needs nothing else.
       if (a.PermissionKind != CoreWebView2PermissionKind.Microphone || !IsOurs(a.Uri)) a.State = CoreWebView2PermissionState.Deny;
     };
+    // An app, not a browser: "Save as", "Print" and "Refresh" don't belong in its menu.
+    core.ContextMenuRequested += delegate(object o, CoreWebView2ContextMenuRequestedEventArgs a) {
+      if (a.ContextMenuTarget.IsEditable) return;
+      for (int n = a.MenuItems.Count - 1; n >= 0; n--) {
+        string name = a.MenuItems[n].Name;
+        if (!name.StartsWith("copy") && name != "saveImageAs" && name != "selectAll") a.MenuItems.RemoveAt(n);
+      }
+      if (a.MenuItems.Count == 0) a.Handled = true;
+    };
     // The title always starts with "Laxmana". That keeps the model's own tools away from this window.
     core.DocumentTitleChanged += delegate { Text = core.DocumentTitle.StartsWith("Laxmana") ? core.DocumentTitle : "Laxmana"; };
     core.NavigationCompleted += delegate(object o, CoreWebView2NavigationCompletedEventArgs a) { Arrived(a); };
