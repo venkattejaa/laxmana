@@ -117,7 +117,9 @@ impl Server {
                     more = json!({"temperature": 0.8, "frequency_penalty": 0.4, "repeat_penalty": 1.15}).as_object().cloned().unwrap_or_default();
                 }
                 End::Cut { circles: true, .. } => return Err(Trouble::Other(format!("{} got stuck and said the same thing again and again, twice. Ask in other words, or press the Model button to choose another model.", self.model))),
-                End::Cut { thinking: true, .. } if tries < 3 && !self.habits().no_thoughts => self.learn(|h| h.no_thoughts = true),
+                // A small question, such as what a message is about, needs no thoughts. That says nothing about the big ones.
+                End::Cut { thinking: true, .. } if ask.most.is_some() && tries == 1 => more = json!({"reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": false}}).as_object().cloned().unwrap_or_default(),
+                End::Cut { thinking: true, .. } if ask.most.is_none() && tries < 3 && !self.habits().no_thoughts => self.learn(|h| h.no_thoughts = true),
                 End::Cut { thinking, .. } => return Err(Trouble::Other(format!(
                     "{} used all its room for one answer{} and did not finish. Ask for a smaller part, or press the Model button to choose another model.", self.model, if thinking { ", by thinking," } else { "" }))),
             }

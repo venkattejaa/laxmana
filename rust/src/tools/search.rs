@@ -111,6 +111,10 @@ pub async fn all(queries: &[String], goal: &str, key: Option<&str>, most: usize)
         let found: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
         return Ok(list(&found, |r| r["text"].as_str().unwrap_or_default().to_owned()));
     }
+    all_live(queries, goal, key, most).await
+}
+
+pub async fn all_live(queries: &[String], goal: &str, key: Option<&str>, most: usize) -> Result<Vec<Found>, String> {
     let answers = join_all(queries.iter().map(|q| one(q, goal, key))).await;
     let trouble: Vec<String> = answers.iter().filter_map(|a| a.as_ref().err().cloned()).collect();
     let found = mix(answers.into_iter().flatten().collect(), most);

@@ -340,3 +340,136 @@ async fn trouble_with_the_model_is_said() {
     }
     while p.event().await["type"] != "idle" {}
 }
+
+// ---------------------------------------------------------------- with a real model
+//
+// These need a running model server: LAXMANA_TEST_MODEL=http://127.0.0.1:8080/v1 cargo test --lib real_ -- --ignored --nocapture --test-threads 1
+
+fn real() -> Arc<dyn Model> {
+    let url = std::env::var("LAXMANA_TEST_MODEL").expect("LAXMANA_TEST_MODEL: the address of a model server");
+    let mut s = crate::model::http::Server::new("The model", &url, None, "test");
+    (s.room, s.answer) = (8192, 1500);
+    Arc::new(s)
+}
+
+fn real_place() -> Place {
+    let p = place(vec![]);
+    p.a.set_model(real());
+    p
+}
+
+async fn talk(p: &mut Place, said: &str) -> (Message, Vec<Value>) {
+    let start = std::time::Instant::now();
+    p.a.hear(MAIN, said, vec![]).unwrap();
+    let mut cards = vec![];
+    let end = tokio::time::timeout(Duration::from_secs(900), async {
+        while let Some(e) = p.events.recv().await {
+            match e["type"].as_str().unwrap() {
+                "approval" => {
+                    p.answer_card(&e["approval"], true);
+                    cards.push(e["approval"].clone());
+                }
+                "tool" => println!("    [{} {} {}]", e["tool"], e["state"], e["why"].as_str().unwrap_or("")),
+                "idle" => return,
+                "error" => println!("    ERROR {e}"),
+                _ => {}
+            }
+        }
+    }).await;
+    let m = p.last();
+    println!("\n>>> {said}\n    {} cards, {:.0} s, did {:?}\n{}\n", cards.len(), start.elapsed().as_secs_f64(), m.did, m.content);
+    end.expect("too slow");
+    (m, cards)
+}
+
+#[tokio::test]
+#[ignore = "needs a model"]
+async fn real_notes() {
+    let mut p = real_place();
+    let (m, _) = talk(&mut p, "can you check my unsaved notes and save them?").await;
+    assert!(p.files().len() == 2 && !m.did.is_empty(), "nothing was saved: {}", m.content);
+    let (m, _) = talk(&mut p, "what is on my shopping list in notepad?").await;
+    assert!(m.content.to_lowercase().contains("milk"), "{}", m.content);
+}
+
+#[tokio::test]
+#[ignore = "needs a model"]
+async fn real_research() {
+    let mut p = real_place();
+    for said in ["hey can you research on llms", "you did say what llm is but i meant research means gathering all info and making it useful to develop something new", "go ahead", "search naa"] {
+        let (m, cards) = talk(&mut p, said).await;
+        assert!(cards.len() == 1 && cards[0]["tool"] == "web_search", "{said}: {cards:?}");
+        assert!(m.content.contains("https://p1.invalid/llm") && m.content.len() > 200, "{said}: {}", m.content);
+    }
+    let (m, cards) = talk(&mut p, "are you strugling to use your tools?").await;
+    assert!(!m.content.is_empty() && cards.iter().all(|c| c["tool"] == "web_search"), "{cards:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs a model"]
+async fn real_talk() {
+    let mut p = real_place();
+    let (m, cards) = talk(&mut p, "What is the capital of France?").await;
+    assert!(m.content.contains("Paris") && cards.is_empty(), "{} {cards:?}", m.content);
+    let (m, cards) = talk(&mut p, "write one sentence about the sea in Telugu").await;
+    assert!(m.content.chars().any(|c| ('\u{0C00}'..='\u{0C7F}').contains(&c)) && cards.is_empty(), "{}", m.content);
+}
+
+#[tokio::test]
+#[ignore = "needs a model"]
+async fn real_files() {
+    let mut p = real_place();
+    let (m, _) = talk(&mut p, "create a file todo.txt with three things to buy: milk, eggs and rice").await;
+    let text = std::fs::read_to_string(p.dir.path().join("Documents").join("todo.txt")).unwrap_or_default();
+    assert!(["milk", "eggs", "rice"].iter().all(|w| text.to_lowercase().contains(w)), "{text} / {}", m.content);
+    let (_, cards) = talk(&mut p, "change rice to bread in it").await;
+    let text = std::fs::read_to_string(p.dir.path().join("Documents").join("todo.txt")).unwrap_or_default();
+    assert!(text.to_lowercase().contains("bread") && !text.to_lowercase().contains("rice") && !cards.is_empty(), "{text}");
+}
+
+/// Messages that the words alone do not decide, or decide wrongly if the rules get worse.
+#[tokio::test]
+#[ignore = "needs a model"]
+async fn real_routes() {
+    use crate::route;
+    use crate::store::Before;
+    use crate::tools::Kind::{self, *};
+    let model = real();
+    let set: &[(&str, &[Kind])] = &[
+        ("What is the capital of France?", &[Talk]), ("write a poem about rain", &[Talk]), ("explain how a transformer works", &[Talk, Web]), ("what is 17 times 23", &[Talk]), ("give me names for a cat", &[Talk]),
+        ("translate good morning to Telugu", &[Talk]), ("what do you think about Rust?", &[Talk]), ("who are you", &[Talk]),
+        ("is it going to rain in Hyderabad tomorrow", &[Web]), ("which phone should I buy under 20000 rupees", &[Web]), ("when does the next iPhone come out", &[Web]), ("what happened in the world today", &[Web]),
+        ("find my resume", &[Files]), ("what is in my project", &[Files]), ("do I have any photos from last year", &[Files]), ("make a list of what is on my desktop", &[Files, Computer]),
+        ("start spotify", &[Apps, Web]), ("get rid of the calculator window", &[Apps]), ("my fan is so loud today, what is going on", &[Computer]), ("make the sound louder", &[Computer]),
+        ("tell me in ten minutes to take the rice off", &[Reminders]), ("I have to call Ravi at 5, don't let me forget", &[Reminders]), ("my birthday is on 4 March, keep that in mind", &[Memory]), ("what do you know about me", &[Memory]),
+    ];
+    let (mut right, mut by_words, mut tools_for_talk) = (0, 0, 0);
+    for (said, kinds) in set {
+        let before = Before::default();
+        let words = route::clear(said, &before, "");
+        by_words += usize::from(words.is_some());
+        let r = match words {
+            Some(r) => r,
+            None => {
+                let (m, schema) = (route::question(said, &before, ""), route::schema());
+                let reply = model.ask(Ask { schema: Some(&schema), most: Some(80), ..Ask::of(&m) }).await.unwrap();
+                route::read(&reply.text, said, &before).unwrap_or_else(|| route::general(said, &before))
+            }
+        };
+        let good = r.kinds.iter().any(|k| kinds.contains(k));
+        right += usize::from(good);
+        tools_for_talk += usize::from(kinds[0] == Talk && r.kinds[0] != Talk);
+        println!("{} {said} -> {:?}", if good { "ok   " } else { "WRONG" }, r.kinds);
+    }
+    println!("{right} of {} right, {by_words} by words alone, {tools_for_talk} talks sent to tools", set.len());
+    assert!(right * 100 >= set.len() * 80);
+}
+
+/// The real internet, without a key.
+#[tokio::test]
+#[ignore = "needs the internet"]
+async fn live_search() {
+    let found = crate::tools::search::all_live(&["what are large language models".to_owned()], "", None, 6).await.unwrap();
+    println!("{} pages, {} characters, first: {}", found.len(), found.iter().map(|f| f.text.len()).sum::<usize>(), found[0].url);
+    assert!(found.len() >= 2 && found[0].text.len() > 100);
+}
