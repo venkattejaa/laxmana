@@ -151,14 +151,16 @@ def opens_as_an_app():
     number, *size = until(lambda: run(look).stdout.split(), 30, "no window of its own")[:3]
     print(f"        a window of {' x '.join(size)} after {time.monotonic() - began:.1f} s")
     kind = run("lsappinfo", "info", "-only", "ApplicationType", "app.laxmana.mac").stdout
-    until(lambda: "own window opened the page" in log.read_text(encoding="utf-8", errors="replace"), 60, "the window did not show the page")
-    print(f"        the page was in it after {time.monotonic() - began:.1f} s; {kind.strip()}")
-    time.sleep(3)  # for the picture
-    picture = ROOT / "build" / "window.png"
-    r = run("screencapture", "-x", "-o", "-l", number, picture)
-    if r.returncode or not picture.exists():
-        print("        no picture:", r.stderr.strip())
-    run("screencapture", "-x", ROOT / "build" / "screen.png")
+    try:
+        until(lambda: log.exists() and "own window opened the page" in log.read_text(encoding="utf-8", errors="replace"), 60,
+              "the window did not show the page")
+        print(f"        the page was in it after {time.monotonic() - began:.1f} s; {kind.strip()}")
+    finally:
+        time.sleep(3)  # until everything is drawn
+        for name, only in (("window", ["-o", "-l", number]), ("screen", [])):
+            r = run("screencapture", "-x", *only, ROOT / "build" / f"{name}.png")
+            if r.returncode:
+                print("        no picture:", r.stderr.strip())
     assert "Foreground" in kind, "no icon in the Dock"
     quit_app()
     step("opens in a window of its own")
