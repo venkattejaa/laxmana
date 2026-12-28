@@ -6,6 +6,7 @@
   small model gets it right too. Its own share is in the list. Because a program chooses its own name, Laxmana asks before it saves
   anything to its memory after such a look.
 - After an update, a button shows once what is new.
+- On a Mac, "Update now" quits Laxmana and starts the new version. In 0.3.1 it stopped halfway, so there is no Mac file of 0.3.1.
 
 ## 0.3.1 (28 December 2026)
 

@@ -42,7 +42,7 @@ def until(what, seconds=60, why=""):
         if found := what():
             return found
         time.sleep(0.2)
-    raise SystemExit(f"FAILED  waited {seconds} seconds: {why}")
+    raise SystemExit(f"FAILED  waited {seconds} seconds: {why() if callable(why) else why}")
 
 
 def answers(port=PORT) -> bool:
@@ -191,6 +191,13 @@ Updates.run = _press
 """
 
 
+def not_replaced() -> str:
+    """Where an update got stuck: what lies around, and on a Mac what the app is doing."""
+    left = [str(p) for p in (*(DATA / "updates").glob("*"), *APP.parent.glob("Laxmana*"))]
+    doing = run("sample", "Laxmana", "1", "-mayDie").stdout[:6000] if MAC else ""
+    return f"it was not replaced: {left}\n{doing}"
+
+
 def updates_itself():
     """What happens after a press on the button, for real: the installed app fetches a newer version, checks who signed it, installs it
     and starts it. Only GitHub and the maintainer's key are played, by a small server here and a key made now."""
@@ -230,7 +237,7 @@ def updates_itself():
     assert new not in version()
     began = time.monotonic()
     open_app()
-    until(lambda: new in version(), 240, f"it was not replaced: {list((DATA / 'updates').glob('*'))}")
+    until(lambda: new in version(), 240, not_replaced)
     until(answers, 90, "the new version did not start by itself")
     print(f"        updated and running again after {time.monotonic() - began:.0f} s")
     assert public(key) not in (inside / "updates.py").read_text(encoding="utf-8")

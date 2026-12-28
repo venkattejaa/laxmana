@@ -275,9 +275,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         said.fileHandleForReading.readabilityHandler = { handle in
             let text = String(decoding: handle.availableData, as: UTF8.self)
             handle.readabilityHandler = nil
-            DispatchQueue.main.async {
-                if text.hasPrefix("ready") { NSApp.terminate(nil) } else { self.tell("The update did not work. Nothing was changed.") }
+            guard text.hasPrefix("ready") else {
+                return DispatchQueue.main.async { self.tell("The update did not work. Nothing was changed.") }
             }
+            // Not through the main queue: quitting waits for the server to end, and that news arrives on the same queue. It would
+            // stand behind this and never come.
+            NSApp.performSelector(onMainThread: #selector(NSApplication.terminate(_:)), with: nil, waitUntilDone: false)
         }
         do { try helper.run() } catch { tell("The update could not start: \(error.localizedDescription)\n\nNothing was changed.") }
     }
