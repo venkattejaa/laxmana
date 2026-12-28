@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.3.3 (28 December 2026)
+## 0.3.4 (28 December 2026)
 
-On Windows, open **About** and press **Update now**.
+On Windows, open **About** and press **Update now**. (0.3.3 was never published, because a check failed.)
 
 - **GLM models work now.** After a call for a tool, a GLM model writes a sign that means "now tell me the result". Some GLM files, such as
   GLM-4.6V-Flash-abliterated, don't say that the answer ends there. So the model went on, invented the result itself, and repeated that
