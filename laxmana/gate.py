@@ -71,7 +71,7 @@ TOOLS: dict[str, Tool] = {
     "set_clipboard": Tool("Put text on the clipboard.", {"text": 3000}, desktop.set_clipboard,
                           note="Replaces what is on the clipboard now."),
     "notify": Tool("Show a notification on the laptop.", {"title": 100, "message": 500}, desktop.notify),
-    "set_timer": Tool("Show a message after a number of seconds, up to one day.", {"seconds": 5, "message": 300},
+    "set_timer": Tool("Show a message after a while, up to one day. after is a time with its unit, like 10 minutes.", {"after": 40, "message": 300},
                       desktop.set_timer, check=desktop.check_timer),
     "set_reminder": Tool("Show a message at a date and time, up to a year ahead. at is local time, like 2026-12-31 18:30.",
                          {"at": 16, "message": 300}, desktop.set_timer, check=desktop.check_reminder),
@@ -361,7 +361,7 @@ class Gate:
             if self._running.get(session_id) is cancel:  # not something else running in the same chat
                 del self._running[session_id]
         if name in ("set_timer", "set_reminder") and result.get("ok"):
-            due = time.time() + int(args["seconds"]) if name == "set_timer" else desktop.reminder_time(args["at"])
+            due = time.time() + desktop.timer_seconds(args["after"]) if name == "set_timer" else desktop.reminder_time(args["at"])
             self.store.add_reminder(due, args["message"])
             self._new_reminder.set()
         if name == "remember" and result.get("new"):  # often saved without asking, so always say so

@@ -57,6 +57,7 @@ MODELS = {
         File("Qwen3.5-9B-Q4_K_M.gguf", 5_680_522_464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"),
         File("mmproj-F16.gguf", 918_166_080, "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"))),
 }
+SMALL = 2 * GB  # a model file below this has about 3 billion parameters or fewer
 LATER_PART = re.compile(r"-(?!00001)\d{5}-of-\d{5}$")  # llama.cpp finds the other parts of a big model by itself
 
 
@@ -64,6 +65,16 @@ def title(settings, id: str) -> str:
     if id in MODELS:
         return MODELS[id].name
     return Path(settings.own_models[id]).stem if id in settings.own_models else id
+
+
+def small(settings, id: str) -> bool:
+    """Too small to choose well between looking at a picture and using a tool."""
+    if id in MODELS:
+        return MODELS[id].files[0].size < SMALL
+    try:
+        return Path(settings.own_models[id]).stat().st_size < SMALL
+    except (KeyError, OSError):
+        return False
 
 
 def best(graphics: int) -> str:

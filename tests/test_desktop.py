@@ -42,8 +42,10 @@ def test_longest_text_fits_on_a_windows_command_line():
 
 @pytest.mark.parametrize("tool,args,ok", [
     ("set_volume", {"change": "55"}, True), ("set_volume", {"change": "mute"}, True), ("set_volume", {"change": "101"}, False),
-    ("set_volume", {"change": "5; calc"}, False), ("set_timer", {"seconds": "0", "message": "x"}, False),
-    ("set_timer", {"seconds": "90000", "message": "x"}, False), ("set_timer", {"seconds": "-5", "message": "x"}, False),
+    ("set_volume", {"change": "5; calc"}, False), ("set_timer", {"after": "0 s", "message": "x"}, False),
+    ("set_timer", {"after": "25 hours", "message": "x"}, False), ("set_timer", {"after": "-5 minutes", "message": "x"}, False),
+    ("set_timer", {"after": "10", "message": "x"}, False), ("set_timer", {"after": "10 minutes; calc", "message": "x"}, False),
+    ("set_timer", {"after": "10 minutes", "message": "x"}, True), ("set_timer", {"after": "24 hours", "message": "x"}, True),
     ("press_key", {"window": "Notepad", "keys": "Ctrl + Shift + S"}, True), ("press_key", {"window": "Notepad", "keys": "win+r"}, False),
     ("press_key", {"window": "Notepad", "keys": "ctrl"}, False), ("media_control", {"action": "eject"}, False),
     ("read_web_page", {"url": "file:///C:/x"}, False), ("read_web_page", {"url": "http://a@b.com/"}, False),
@@ -178,7 +180,7 @@ def test_timer_needs_approval_then_alerts_once(tmp_path, monkeypatch):
 
     async def go(approve):
         loop = asyncio.create_task(g.run_reminders())
-        task = asyncio.create_task(g.dispatch("s", "set_timer", {"seconds": "1", "message": "tea"}))
+        task = asyncio.create_task(g.dispatch("s", "set_timer", {"after": "1 second", "message": "tea"}))
         while not g.pending():
             await asyncio.sleep(0.01)
         a = g.pending()[0]
@@ -240,3 +242,11 @@ def test_warning_is_part_of_what_is_approved(tmp_path):
         return shown
     assert "password" in asyncio.run(go())["please note"]
     store.close()
+
+
+def test_how_long_a_timer_waits():
+    for text, seconds in (("10 minutes", 600), ("90 s", 90), ("1 hour 30 minutes", 5400), ("1h30m", 5400), ("2 Hours and 5 min", 7500), ("1.5 hours", 5400)):
+        assert desktop.timer_seconds(text) == seconds, text
+    for text in ("10", "", "ten minutes", "10 days", "10 minutes ago", "-5 minutes", "5 minutes; calc", "1e3 s"):  # 10 for 10 minutes became ten seconds
+        with pytest.raises(ValueError):
+            desktop.timer_seconds(text)

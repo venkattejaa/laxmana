@@ -16,7 +16,7 @@ class Script:
     def __init__(self, *replies, room=100_000):
         self.replies, self.seen, self.room = list(replies), [], room
 
-    async def complete(self, messages, tools):
+    async def complete(self, messages, tools, final=False):
         self.seen.append(json.loads(json.dumps(messages)))
         r = self.replies.pop(0)
         return Reply(r) if isinstance(r, str) else r
@@ -284,6 +284,17 @@ def test_a_refused_call_is_not_asked_again(env):
     again = [call("run_command", command="x")] * 9
     assert "kept repeating" in talk(Script(*again), "go")[0]
     assert sum(e["type"] == "approval" for e in events) == 1
+
+
+def test_when_it_is_stuck_it_still_says_what_it_knows(env):
+    talk, _, _, docs, said = env
+    p = Script(*[call("read_file", path="none.txt")] * 5, "There is no none.txt.")
+    assert talk(p, "read it") == ["There is no none.txt.\n\n(I stopped because I kept repeating a step that did not work.)"]
+    assert "No more tools" in p.seen[-1][-1]["content"] and "No more tools" not in str(p.seen[:-1])
+    (docs / "a.txt").write_text("x")
+    p = Script(*[call("read_file", path="a.txt")] * agent.MAX_STEPS, "It says x.")
+    assert talk(p, "watch it") == [f"It says x.\n\n(I stopped after {agent.MAX_STEPS} steps without finishing.)"]
+    assert "No more tools" not in str(talk(Script("ok"), "hello"))  # it isn't saved in the chat
 
 
 def test_a_failed_call_gets_one_more_try_and_a_new_message_starts_fresh(env):

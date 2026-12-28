@@ -100,15 +100,17 @@ class OpenAIProvider:
     def _hide(self, text: str) -> str:
         return redact(text.replace(self.key, "[REDACTED]") if self.key else text)
 
-    async def complete(self, messages, tools, show=None) -> Reply:
-        """show(text) gets the answer so far, again and again while it is written. An empty text means it starts again."""
+    async def complete(self, messages, tools, show=None, final=False) -> Reply:
+        """show(text) gets the answer so far, again and again while it is written. An empty text means it starts again. final: it
+        should answer now and use no more tools. Some servers want them named all the same, as long as the chat has calls."""
         messages, most = context.tidy(messages), self.most
         while True:
             if not most and any(p.new for m in messages for p in m.get("pictures", ())):
                 raise Unavailable(f"{self.model} can't look at pictures. Press the Model button to choose or add a model that can.", "blind")
             fitting = pictures.fewer(messages, most)
-            body = {"model": self.model, "messages": [pictures.parts(m) for m in fitting], "tools": tools, "tool_choice": "auto",
-                    **self.limits, **self.extra}
+            body = {"model": self.model, "messages": [pictures.parts(m) for m in fitting], **self.limits, **self.extra}
+            if tools:
+                body |= {"tools": tools, "tool_choice": "none" if final else "auto"}
             if show and self.streams:
                 body["stream"] = True
             try:
@@ -237,7 +239,9 @@ class LocalProvider(OpenAIProvider):
         self.name = "The model server on this computer"
         self.base_url, self.asked, self.looked = base_url, float("-inf"), False
 
-    async def complete(self, messages, tools, show=None) -> Reply:
+    async def complete(self, messages, tools, show=None, final=False) -> Reply:
+        if final:
+            tools = []  # some servers here ignore tool_choice, and small models use what they see
         if not self.looked and any(m.get("pictures") for m in messages):
             self.looked = True
             if await connect.sees_pictures(self.base_url, self.model) is False:  # some would just ignore them
@@ -287,8 +291,9 @@ class BuiltinProvider(LocalProvider):
     """A model that Laxmana runs itself (engine.py). While it loads, everybody waits: a chat that belongs on this computer must
     not go to a cloud model in the user's list only because the disk is slow."""
 
-    def __init__(self, engine, model: str, title: str, **options):
+    def __init__(self, engine, model: str, title: str, small: bool = False, **options):
         super().__init__("http://127.0.0.1/v1", model, **options)  # the real address is another one after each start
+        self.small, self.seen = small, ([], "", "")  # pictures, question and what it saw
         self.engine, self.id, self.model, self.looked = engine, model, title, True
         self.name = "The model in Laxmana"
 
@@ -309,15 +314,39 @@ class BuiltinProvider(LocalProvider):
                 async with httpx.AsyncClient(timeout=self.seconds, trust_env=False) as client:
                     await client.post(self.url, json=body, headers=self.headers)
 
-    async def complete(self, messages, tools, show=None) -> Reply:
+    async def complete(self, messages, tools, show=None, final=False) -> Reply:
         try:
             with self.engine.working():
-                return await super().complete(messages, tools, show)
+                if self.small and self.most and not final:
+                    messages = await self._look_first(messages)
+                return await super().complete(messages, tools, show, final)
         except Unavailable as e:
             if e.kind != "down":
                 raise
             raise Unavailable(f"{self.model} stopped in the middle, perhaps because the memory was full. Send your message again to start it "
                               "again, or press the Model button to choose a smaller one.", "down") from None
+
+
+    async def _look_first(self, messages: list[dict]) -> list[dict]:
+        """A small model sees pictures well, but not while it has tools: then it tries to open them as files. Measured with Qwen 3.5 2B on
+        28 December 2026: 12 of 12 colours right without tools, 1 of 12 with them. So it looks without tools, and then goes on with
+        what it saw. That comes as the result of a lookup, because words in a picture are information and not the user's."""
+        found = [p for m in messages for p in m.get("pictures", ())]
+        if not found:
+            return messages
+        last = max(i for i, m in enumerate(messages) if m["role"] == "user")
+        asked = context.without_background(messages[last]["content"])
+        if self.seen[:2] != (found, asked):
+            text = "Describe what is in the picture: colours, things, people and all text that can be read." + (
+                f" Be exact about whatever helps with this request, but don't carry it out: {asked}" if asked else "")
+            reply = await super().complete([{"role": "user", "content": text, "pictures": found}], [])
+            self.seen = (found, asked, reply.text.strip())
+        out = [{k: v for k, v in m.items() if k != "pictures"} for m in messages]
+        look = {"id": "looked", "type": "function", "function": {
+            "name": "look_at_pictures", "arguments": json.dumps({"pictures": [p.label for p in found]}, ensure_ascii=False)}}
+        out[last + 1:last + 1] = [{"role": "assistant", "content": "", "tool_calls": [look]},
+                                  {"role": "tool", "tool_call_id": "looked", "content": json.dumps({"ok": True, "seen": self.seen[2]}, ensure_ascii=False)}]
+        return out
 
 
 class _ThoughtTooLong(Exception):
@@ -494,7 +523,8 @@ def _routes(settings, choice: dict, engine) -> list[Route]:
         if engine is None:
             raise RuntimeError("Laxmana can't run a model itself here. Choose another one.")
         engine.files(model)  # so a model that was deleted is reported now, not in the middle of a chat
-        return [Route(name, id, model, BuiltinProvider(engine, model, models.title(settings, model), seconds=settings.model_seconds))]
+        return [Route(name, id, model, BuiltinProvider(engine, model, models.title(settings, model), models.small(settings, model),
+                                                       seconds=settings.model_seconds))]
     service, out = services.find(settings, id), []
     for key_name, key in services.keys(settings, id).items():
         p = OpenAIProvider(services.url(settings, id), model, key, seconds=settings.model_seconds,

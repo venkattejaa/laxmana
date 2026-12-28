@@ -15,9 +15,10 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from laxmana import engine, models, providers
+from laxmana import context, engine, models, providers
 from laxmana.config import Settings
 from laxmana.engine import Engine, NoEngine
+from laxmana.pictures import Picture
 from laxmana.providers import BuiltinProvider, Reply
 from laxmana.router import Route, Router
 from laxmana.server import State, create_app
@@ -220,6 +221,44 @@ def test_after_a_while_without_questions_all_memory_is_free_again(run, monkeypat
         await p.prepare()  # the next question loads it again
         assert (await p.complete(HELLO, [])).text == "hello from llama" and e.proc is not first
     run(work)
+
+
+def test_a_small_model_looks_at_pictures_before_it_gets_tools():
+    """With tools, Qwen 3.5 2B tried to open the picture as a file, 11 times of 12."""
+    asked = []
+
+    def answer(request):
+        asked.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "A red wall." if "tools" not in asked[-1] else "Red."}}]})
+
+    class Here:
+        working = staticmethod(contextlib.nullcontext)
+
+        async def ready(self, id):
+            return engine.Running("http://127.0.0.1:9/v1", "k", 16_384, True)
+
+    async def work():
+        p = BuiltinProvider(Here(), "m", "Small One", small, transport=httpx.MockTransport(answer))
+        await p.prepare()
+        said = [await p.complete(chat, tools), await p.complete([*chat, *step], tools), await p.complete(chat, tools, final=True)]
+        return [r.text for r in said]
+    picture = Picture("wall.png", 100, lambda: {"mime": "image/png", "data": b"x"}, True)
+    chat = [{"role": "system", "content": "rules"}, {"role": "user", "content": context.with_background("Which colour?", [], "09:59"), "pictures": [picture]}]
+    step = [{"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "a", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "1", "content": "{}"}]
+    tools = [{"type": "function", "function": {"name": "a", "description": "", "parameters": {}}}]
+    small = True
+    assert asyncio.run(work()) == ["Red.", "Red.", "A red wall."]
+    look, first, second, final = asked  # it looks only once for a question
+    assert [m["role"] for m in look["messages"]] == ["user"] and "image_url" in str(look) and "Which colour?" in str(look) and "09:59" not in str(look)
+    assert "image_url" not in str(first) and [m["role"] for m in first["messages"]] == ["system", "user", "assistant", "tool"]
+    assert json.loads(first["messages"][3]["content"]) == {"ok": True, "seen": "A red wall."}  # information, not the user's words
+    assert [m["role"] for m in second["messages"]] == ["system", "user", "assistant", "tool", "assistant", "tool"]
+    assert "tools" not in final
+    small = False
+    asked.clear()
+    asyncio.run(work())
+    assert len(asked) == 3 and all("image_url" in str(a) for a in asked) and "tools" in asked[0]
 
 
 def test_it_reads_the_rules_before_the_first_question(desk):

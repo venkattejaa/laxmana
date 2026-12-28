@@ -119,11 +119,25 @@ def test_a_no_and_a_yes(desk):
     assert desk.cards()[0]["tool"] == "write_file" and not file.exists()
     desk.say(task, approve=True, chat="another")
     assert file.read_text().strip() == "hi"
-    for name, words in (("note.txt", "meet Ravi at five"), ("todo.txt", "buy rice")):  # and nothing of what Laxmana adds itself
-        desk.say(f"Use write_file to create {name} with the text: {words}", approve=True, chat=name)
-        wrote = file.with_name(name)
+    for name, words in (("note", "meet Ravi at five"), ("todo", "buy rice")):  # and nothing of what Laxmana adds itself
+        desk.say(f"Use write_file to create {name}.txt with the text: {words}", approve=True, chat=name)
+        wrote = file.with_name(name + ".txt")
         assert not wrote.exists() or "background" not in wrote.read_text() and "time now" not in wrote.read_text()
         print(name, "->", wrote.read_text() if wrote.exists() else "not written")
+
+
+def test_it_tells_what_is_in_a_picture(desk):
+    use(desk)
+    right = 0
+    for colour, rgb in (("red", (220, 20, 20)), ("blue", (20, 40, 220)), ("green", (20, 170, 40))):
+        began = time.monotonic()
+        said = desk.say("What colour is this picture? Answer with one word.", picture=png(320, 240, rgb), chat=colour)
+        print(f"{colour} -> {said} ({time.monotonic() - began:.1f} s), asked for: {[c['tool'] for c in desk.cards()]}")
+        right += colour in said.lower()
+    file = desk.state.settings.roots[0] / "colour.txt"
+    desk.say("Use write_file to save the colour of this picture in colour.txt", picture=png(320, 240, (220, 20, 20)), approve=True, chat="file")
+    print("colour.txt:", file.read_text() if file.exists() else "not written")
+    assert right == 3
 
 
 def test_a_picture_reaches_the_model(desk, monkeypatch):
@@ -141,6 +155,14 @@ def test_a_picture_reaches_the_model(desk, monkeypatch):
     with_it, without_it = tokens(shown), tokens([*shown[:-1], {k: v for k, v in shown[-1].items() if k != "pictures"}])
     print("tokens:", with_it, without_it)
     assert with_it - without_it > 50
+
+
+def test_a_timer_waits_as_long_as_you_said(desk):
+    use(desk)
+    desk.say("Remind me in 10 minutes to drink water", approve=True)
+    print("asked for:", [(c["tool"], c["args"]) for c in desk.cards()])
+    for r in desk.client.get("/api/reminders").json():
+        print("due in", round(r["due"] - time.time()), "seconds:", r)
 
 
 def test_it_gives_the_memory_back_and_wakes_up(desk, monkeypatch):

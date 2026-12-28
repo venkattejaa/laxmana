@@ -49,4 +49,4 @@ jobs:
           python-version: "3.12"
       - run: pip install uv
       - run: uv run --frozen python packaging/llama.py
-      - run: uv run --frozen pytest -v -rA tests/test_real_llama.py -k "one_press or a_yes or picture"
+      - run: uv run --frozen pytest -v -rA tests/test_real_llama.py -k "one_press or a_yes or picture or timer"

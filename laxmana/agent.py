@@ -6,9 +6,12 @@ import time
 
 from . import context, paths, pictures
 from .gate import NEW_MESSAGE, REFUSED, SHELL, SYSTEM_NAME, tool_schemas
+from .providers import Reply
 
 MAX_STEPS = 12
 MAX_REPEATS = 3  # identical calls that already failed, before the turn ends
+LAST_WORD = {"role": "user", "content": "<background>\nNo more tools for this message. Answer now with what you know, and say plainly what did "
+                                        "not work or is not done.\n</background>"}
 
 SYSTEM = """You are Laxmana, {owner}'s personal assistant, running on their computer ({system}; commands use {shell}).
 Today is {today}.
@@ -66,20 +69,20 @@ class Agent:
         self.store.add_message(session_id, "assistant", text)
         self.publish({"type": "message", "session_id": session_id, "role": "assistant", "content": text, **more})
 
-    async def _think(self, session_id: str, messages: list, turn_start: int, said: list[str]):
+    async def _think(self, session_id: str, messages: list, turn_start: int, said: list[str], final: bool = False):
         """The model's reply, or None if a new message arrived first."""
         async def ask():
-            tools = tool_schemas(self.gate.tools())
+            tools, more = tool_schemas(self.gate.tools()), {"final": True} if final else {}
             size = context.size(tools)
 
             def fit(room):
                 return context.fit(messages, room - size, turn_start, said)
             show = [lambda text: self._draft(session_id, text)] if getattr(self.provider, "streams", False) else []
             if answer := getattr(self.provider, "answer", None):  # several models, each with its own room
-                return await answer(fit, tools, *show)
+                return await answer(fit, tools, *show, **more)
             if prepare := getattr(self.provider, "prepare", None):
                 await prepare()
-            return await self.provider.complete(fit(getattr(self.provider, "room", 100_000)), tools, *show)
+            return await self.provider.complete(fit(getattr(self.provider, "room", 100_000)), tools, *show, **more)
         task = asyncio.create_task(ask())
         self._thinking[session_id] = task
         try:
@@ -131,7 +134,6 @@ class Agent:
         turn_start = len(messages) - 1
         messages += context.known(text, self.store.recall(text))
 
-        answer = f"I stopped after {MAX_STEPS} steps without finishing."
         steps, repeats, silent = 0, 0, 0
         tried: dict[str, str] = {}  # exact calls that did not work, and why
         failures: dict[str, int] = {}
@@ -141,10 +143,15 @@ class Agent:
                 steps, repeats, silent = 0, 0, 0
                 tried.clear()
                 failures.clear()
-            if steps == MAX_STEPS:
-                break
-            if repeats >= MAX_REPEATS:
-                answer = "I stopped because I kept repeating a step that did not work."
+            if steps == MAX_STEPS or repeats >= MAX_REPEATS:
+                why = "I stopped because I kept repeating a step that did not work." if repeats >= MAX_REPEATS else f"I stopped after {MAX_STEPS} steps without finishing."
+                try:
+                    reply = await self._think(session_id, [*messages, LAST_WORD], turn_start, said, final=True)
+                except RuntimeError:
+                    reply = Reply("")
+                if reply is None or self._inbox.get(session_id):
+                    continue
+                answer = f"{reply.text.strip()}\n\n({why})" if reply.text.strip() and not reply.calls else why
                 break
             steps += 1
             reply = await self._think(session_id, messages, turn_start, said)

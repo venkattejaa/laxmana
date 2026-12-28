@@ -89,7 +89,7 @@ class Router:
         await asyncio.sleep(seconds)
         return [first]
 
-    async def answer(self, fit, tools, show=None):
+    async def answer(self, fit, tools, show=None, final=False):
         """fit(room) gives the conversation at a size that fits, because each model has its own room."""
         ready, problem, at_first, down, blind = await self._ready(), None, None, set(), set()
         for i, r in enumerate(ready):
@@ -100,7 +100,7 @@ class Router:
             try:
                 if prepare := getattr(r.provider, "prepare", None):
                     await prepare()
-                reply = await r.provider.complete(fit(r.provider.room), tools, show)
+                reply = await r.provider.complete(fit(r.provider.room), tools, show, **({"final": True} if final else {}))
             except Unavailable as e:
                 problem, at_first = e, at_first or (r.name, e.kind)
                 if e.kind == "down" and r.service != "local":  # on this computer, another app may still be running
@@ -123,5 +123,5 @@ class Router:
         if warm := getattr(self.routes[0].provider, "warm", None):
             await warm(messages, tools)
 
-    async def complete(self, messages, tools, show=None):
-        return await self.answer(lambda room: messages, tools, show)
+    async def complete(self, messages, tools, show=None, final=False):
+        return await self.answer(lambda room: messages, tools, show, final)

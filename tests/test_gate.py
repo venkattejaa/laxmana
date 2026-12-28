@@ -31,7 +31,7 @@ def env(tmp_path, monkeypatch):
 
 
 ARGS = {name: {p: "x" for p in t.params} for name, t in gate.TOOLS.items()} | {
-    "set_volume": {"change": "30"}, "media_control": {"action": "next"}, "set_timer": {"seconds": "80000", "message": "x"},
+    "set_volume": {"change": "30"}, "media_control": {"action": "next"}, "set_timer": {"after": "20 hours", "message": "x"},
     "set_reminder": {"at": time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() + 90_000)), "message": "x"},
     "type_text": {"window": "Notepad", "text": "x"}, "press_key": {"window": "Notepad", "keys": "ctrl+s"},
     "open_url": {"url": "https://example.com"}, "read_web_page": {"url": "https://example.com/"}}

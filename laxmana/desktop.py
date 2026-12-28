@@ -132,10 +132,25 @@ def notify(args, settings, cancel):
 
 # Timers and reminders: the gate saves them, waits, then calls notify()
 
+UNITS = {"s": 1, "m": 60, "h": 3600}
+
+
+def timer_seconds(text: str) -> int:
+    """10 minutes, 90 s, 1 hour 30 min. Raises ValueError. A bare number is refused: a small model wrote 10 for 10 minutes, and
+    that became ten seconds."""
+    parts = re.findall(r"(\d{1,5}(?:\.\d{1,2})?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)", text.lower())
+    if not parts or re.sub(r"[\s,]|and", "", text.lower()) != "".join(n + unit for n, unit in parts):
+        raise ValueError(text)
+    return round(sum(float(n) * UNITS[unit[0]] for n, unit in parts))
+
+
 def check_timer(args) -> str | None:
-    if re.fullmatch(r"\d{1,5}", args["seconds"]) and 1 <= int(args["seconds"]) <= 86_400:
-        return None
-    return "seconds must be a whole number from 1 to 86400 (one day)"
+    try:
+        if 1 <= timer_seconds(args["after"]) <= 86_400:
+            return None
+    except ValueError:
+        pass
+    return "after must be a time with its unit, like 10 minutes, 45 seconds or 1 hour 30 minutes, and at most 24 hours"
 
 
 def set_timer(args, settings, cancel):
