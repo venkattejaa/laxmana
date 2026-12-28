@@ -43,7 +43,7 @@ APPLE_FINE = re.compile(
 MAC_OFF_LIMITS = re.compile(
     r"(app\.laxmana|com\.anthropic|com\.openai\.codex|com\.googlecode\.iterm2|dev\.warp|com\.mitchellh\.ghostty|net\.kovidgoyal\.kitty|"
     r"(org|io)\.alacritty|com\.github\.wez|org\.wezfurlong|co\.zeit\.hyper|org\.tabby|com\.electerm|com\.termius|com\.panic\.prompt|"
-    r"com\.microsoft\.vscode|com\.vscodium|com\.visualstudio|com\.todesktop|com\.exafunction|dev\.zed|com\.jetbrains|"
+    r"com\.microsoft\.(vscode|powershell)|com\.vscodium|com\.visualstudio|com\.todesktop|com\.exafunction|dev\.zed|com\.jetbrains|"
     r"com\.google\.android\.studio|org\.python|com\.1password|com\.agilebits|com\.bitwarden|com\.lastpass|com\.dashlane|"
     r"org\.keepassxc|com\.keepassium|me\.proton\.pass|com\.nordpass|com\.nordsec\.nordpass|in\.sinew|com\.callpod|"
     r"com\.markmcguill\.strongbox)([.\-].*)?")

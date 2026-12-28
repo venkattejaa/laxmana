@@ -38,6 +38,7 @@ ARCHIVE_SHA256 = "63b3c825de632cabe83d98576e8634061e8f4c7c2b8ea2bdacc12f3aa6f70c
 ARCHIVE_BYTES = 77_400_000  # about, to show how far it is
 LARGEST = 400_000_000  # of what is unpacked
 PROGRAM = "computer_controller"
+PROGRAM_SHA256 = "17303041cbd6e11c41427e374f4edacb5d7bff22dbdfe52ab838786e2a1f8d0a"  # of the one in that archive
 LABEL = "app.laxmana.noca"
 SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 SCOPES = "computer.observe.semantic,computer.act.semantic"  # controls only: no pictures of the screen, no mouse, no keyboard
@@ -224,8 +225,9 @@ class Helper:
                         break
                 else:
                     raise Blocked("the helper is not in the file")
+            if _digest(fresh) != PROGRAM_SHA256:
+                raise Blocked("the helper is not the one it should be, so it was thrown away")
             fresh.chmod(0o700)
-            _private(self.folder / "sha256", _digest(fresh).encode())
             fresh.replace(self.program)
         except (httpx.HTTPError, OSError, tarfile.TarError, EOFError) as e:
             raise Blocked(f"the download did not work ({type(e).__name__}). Try again") from None
@@ -265,8 +267,7 @@ class Helper:
         self.stop()
         if not self.program.is_file():
             raise Blocked(OFF)
-        known = self.folder / "sha256"
-        if not known.is_file() or known.read_text() != _digest(self.program):
+        if _digest(self.program) != PROGRAM_SHA256:
             raise Blocked("the helper's file is damaged. The user can turn Mac apps off and on again on Laxmana's page")
         token, port, (cert, key) = secrets.token_urlsafe(32), _free_port(), certificate()
         files = {n: self.folder / n for n in ("token.txt", "noca.crt", "noca.key", "noca.log", "noca.plist")}

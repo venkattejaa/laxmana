@@ -40,13 +40,21 @@ def give_permission():
     tell("sudo", "-n", "sqlite3", database, "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceAccessibility'")
 
 
+def log(helper) -> str:
+    files = [helper.folder / "noca.log", *(helper.folder / "logs").glob("*")]
+    return "\n".join(f"--- {f.name}\n{f.read_text(errors='replace')}" for f in files if f.is_file())
+
+
 @pytest.fixture(scope="module")
 def helper():
     assert noca.possible(), "this needs a Mac with Apple silicon"
     tell("sw_vers")
     noca.helper.turn_off()
     began = time.monotonic()
-    noca.helper.install()
+    noca.helper.turn_on()
+    while noca.helper.getting is not None:
+        time.sleep(0.2)
+    assert not noca.helper.problem and noca.helper.program.is_file(), noca.helper.problem
     print(f"\ninstalled in {time.monotonic() - began:.0f} s, sha256 of the program: {noca._digest(noca.helper.program)}")
     tell("vtool", "-show-build", str(noca.helper.program))  # the oldest macOS it is made for
     tell("codesign", "-dv", str(noca.helper.program))
@@ -60,7 +68,7 @@ def first(helper):
     """What it says before macOS allows anything."""
     began = time.monotonic()
     now = helper.state()
-    print(f"\nstarted in {time.monotonic() - began:.1f} s: {now}\n{(helper.folder / 'noca.log').read_text()[-3000:]}")
+    print(f"\nstarted in {time.monotonic() - began:.1f} s: {now}\n{log(helper)[-3000:]}")
     return now
 
 
@@ -76,7 +84,7 @@ def after(helper, first):
         now = helper.state()
         print("\nit needed a new start:", now)
     if now["state"] != "on" and helper.client:
-        print(json.dumps(helper.ask("GET", "/health/ready"), indent=1)[:6000], (helper.folder / "noca.log").read_text()[-3000:])
+        print(json.dumps(helper.ask("GET", "/health/ready"), indent=1)[:6000], log(helper)[-3000:])
     return now
 
 
@@ -125,7 +133,7 @@ def test_the_apps_on_this_mac_have_the_names_that_the_rules_expect():
     for app, (bundle, off) in seen.items():
         print("off limits" if off else "can be used", app, bundle)
     fine = {"TextEdit", "Notes", "Reminders", "Safari", "Mail", "Calendar", "Calculator", "Finder", "Preview", "Photos", "Messages", "Contacts", "Music"}
-    never = {"Terminal", "System Settings", "Shortcuts", "Script Editor", "Automator", "Passwords", "Activity Monitor", "Keychain Access", "Console",
+    never = {"Terminal", "System Settings", "Shortcuts", "Script Editor", "Automator", "Passwords", "Activity Monitor", "Keychain Access", "Console", "PowerShell",
              "Disk Utility", "Visual Studio Code", "Xcode"}
     wrong = {app: seen[app] for app in seen if app in fine and seen[app][1] or app in never and not seen[app][1]}
     assert not wrong and len(fine & seen.keys()) > 8 and len(never & seen.keys()) > 4, (wrong, fine - seen.keys(), never - seen.keys())

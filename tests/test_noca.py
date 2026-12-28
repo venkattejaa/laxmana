@@ -230,7 +230,7 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     helper.folder.mkdir(parents=True)
     helper.program.write_bytes(b"the helper")
-    (helper.folder / "sha256").write_text(hashlib.sha256(b"the helper").hexdigest())
+    monkeypatch.setattr(noca, "PROGRAM_SHA256", hashlib.sha256(b"the helper").hexdigest())
     m.log = []
     m.store = Store(tmp_path / "t.db")
     m.allow = True
@@ -381,6 +381,7 @@ def test_two_windows_that_macos_cannot_tell_apart(mac):
     assert "window changed" in r["error"] and mac.acted == []
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")  # "lost" ends the stand-in on purpose
 @pytest.mark.parametrize("answer, why", [("unknown", "may or may not"), ("lost", "may or may not"), ("broken", "may or may not"),
                                          ("not_done", "not there any more")])
 def test_a_step_is_never_tried_twice(mac, answer, why):
@@ -416,7 +417,7 @@ def test_the_window_that_a_step_closes(mac):
 @pytest.mark.parametrize("app, bundle, title", [
     ("Terminal", "com.apple.Terminal", "zsh"), ("టెర్మినల్", "com.apple.Terminal", "zsh"), ("iTerm2", "com.googlecode.iterm2", "zsh"),
     ("Warp", "dev.warp.Warp-Stable", "zsh"), ("Code", "com.microsoft.VSCode", "a.py"), ("Editor", "com.todesktop.230313mzl4w4u92", "a.py"),
-    ("PyCharm", "com.jetbrains.pycharm.ce", "a.py"), ("Xcode", "com.apple.dt.Xcode", "a.swift"), ("Security", "com.apple.SecurityAgent", "Allow?"),
+    ("PowerShell", "com.microsoft.powershell", "pwsh"), ("PyCharm", "com.jetbrains.pycharm.ce", "a.py"), ("Xcode", "com.apple.dt.Xcode", "a.swift"), ("Security", "com.apple.SecurityAgent", "Allow?"),
     ("System Settings", "com.apple.systempreferences", "Privacy"), ("Notification", "com.apple.UserNotificationCenter", "Allow?"),
     ("Shortcuts", "com.apple.shortcuts", "All"), ("1Password", "com.1password.1password", "Vault"), ("Claude", "com.anthropic.claudefordesktop", "Chat"),
     ("Strange", "", "No bundle id"), ("", "com.example.app", "No name"), ("Laxmana", "app.laxmana.mac", "Menu"),
@@ -431,7 +432,7 @@ def test_apps_that_no_model_may_use(mac, app, bundle, title):
 
 
 @pytest.mark.parametrize("bundle", ["com.apple.TextEdit", "com.apple.iWork.Pages", "com.apple.Pages", "com.apple.MobileSMS", "com.google.Chrome",
-                                    "org.mozilla.firefox", "com.apple.finder", "com.tinyspeck.slackmacgap", "com.microsoft.Word"])
+                                    "org.mozilla.firefox", "com.apple.finder", "com.tinyspeck.slackmacgap", "com.microsoft.Word", "com.microsoft.edgemac"])
 def test_ordinary_apps_can_be_used(mac, bundle):
     assert not app_control.Window("r", 1, "Title", "App", bundle).off_limits
 
@@ -495,7 +496,7 @@ def test_the_certificate_passes_the_strict_checks_of_newer_pythons(mac):
 def test_its_files_are_private(mac):
     mac.do("list_windows")
     folder = noca.helper.folder
-    assert all(not stat.S_IMODE(f.stat().st_mode) & 0o077 for f in folder.iterdir() if f.name not in ("sha256", "computer_controller"))
+    assert all(not stat.S_IMODE(f.stat().st_mode) & 0o077 for f in folder.iterdir() if f.name != "computer_controller")
 
 
 def test_it_stops_when_nobody_needs_it_and_starts_again(mac, monkeypatch):
@@ -551,8 +552,9 @@ def release(*files):
 def github(mac, monkeypatch):
     noca.helper.turn_off()
 
-    def serve(data, code=200, sha=None):
+    def serve(data, code=200, sha=None, program=b"x"):
         monkeypatch.setattr(noca, "ARCHIVE_SHA256", sha or hashlib.sha256(data).hexdigest())
+        monkeypatch.setattr(noca, "PROGRAM_SHA256", hashlib.sha256(program).hexdigest())
         client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(code, content=data)))
         monkeypatch.setattr(noca.httpx, "stream", lambda method, url, **more: client.stream(method, url))
         assert mac.gate.mac_apps("on")["state"] in ("getting", "on", "off")
@@ -564,7 +566,7 @@ def github(mac, monkeypatch):
 
 def test_getting_the_helper_keeps_one_file_of_the_three(mac, github):
     data = release(("dist/terminal_controller", b"sh"), ("dist/computer_controller", b"yes" * 1000), ("dist/browser_controller", b"b"))
-    assert github(data)["state"] == "on"
+    assert github(data, program=b"yes" * 1000)["state"] == "on"
     kept = {f.name for f in noca.helper.folder.iterdir()}
     assert noca.helper.program.read_bytes() == b"yes" * 1000 and not kept & {"download", "new", "terminal_controller", "browser_controller"}
     assert [r["tool"] for r in mac.store.audit_rows()] == ["mac apps on"]
@@ -573,6 +575,7 @@ def test_getting_the_helper_keeps_one_file_of_the_three(mac, github):
 @pytest.mark.parametrize("data, more, why", [
     (release(("dist/computer_controller", b"x")), {"sha": "0" * 64}, "not the one it should be"),
     (release(("dist/computer_controller", b"x")), {"code": 404}, "code 404"),
+    (release(("dist/computer_controller", b"other")), {}, "not the one it should be"),
     (release(("dist/browser_controller", b"x")), {}, "not in the file"), (release(("dist/computer_controller", None)), {}, "not in the file"),
     (b"not an archive", {}, "did not work"), (b"x" * 3000, {"large": True}, "larger")])
 def test_a_wrong_download_is_thrown_away(github, monkeypatch, data, more, why):

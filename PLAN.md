@@ -151,7 +151,8 @@ macOS lets a program use other apps only through its Accessibility interface, an
 everything else works, and `app_control.py` still decides what may happen.
 
 - **Off by default.** Only the owner can turn it on, on the page. There is no tool for it, so a model can't ask for it.
-- **Exactly one version.** The download must have the SHA-256 in `noca.py`. Of its three programs only `computer_controller` is kept.
+- **Exactly one version.** The download must have the SHA-256 in `noca.py`. Of its three programs only `computer_controller` is kept, and its
+  own SHA-256 is checked again before every start.
 - **Only for Laxmana.** It listens on 127.0.0.1. Every start has a new token, a new port and a new certificate. The disk holds only the
   token's hash, and the token may only read and use controls: no pictures, no mouse, no keyboard.
 - **Only while it is needed.** macOS's `launchd` runs it, so that the permission belongs to the helper alone, not to Laxmana or Terminal.

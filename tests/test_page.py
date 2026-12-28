@@ -15,7 +15,7 @@ import httpx
 import pytest
 import uvicorn
 
-from laxmana import connect, gate, vault
+from laxmana import connect, gate, noca, vault
 from laxmana.config import Settings
 from laxmana.providers import Call, Reply
 from laxmana.server import NVIDIA_KEY, State, create_app
@@ -518,7 +518,7 @@ def test_the_mac_apps_window_leads_through_the_steps(page, laxmana, monkeypatch)
             now["state"] = {"on": "getting", "off": "off"}[do]
         return dict(now)
     monkeypatch.setattr(laxmana.state.gate, "mac_apps", mac_apps)
-    expect(page.locator("#show-mac")).to_be_hidden()  # it is only there on a Mac that can do it
+    expect(page.locator("#show-mac")).to_be_visible(visible=noca.possible())  # it is only there on a Mac that can do it
     page.evaluate("$('show-mac').hidden = false")
     page.get_by_role("button", name="Mac apps").click()
     panel = page.locator("#panel")
