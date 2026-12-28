@@ -1,6 +1,6 @@
 [project]
 name = "laxmana"
-version = "0.2.1"
+version = "0.3.0"
 description = "Personal assistant for laptop and phone, with an approval step before every system action"
 requires-python = ">=3.12"
 dependencies = [

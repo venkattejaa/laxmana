@@ -1,11 +1,16 @@
 # Changelog
 
-## 0.3.0 (not released yet)
+## 0.3.0 (28 December 2026)
+
+An app with its own window, its own AI model and its own updates.
 
 - **A model inside.** Laxmana brings llama.cpp along. Press one button: it downloads the model that suits your computer, loads it and
   answers. No other app, no account and no key. There are three sizes, and you can use your own `.gguf` files.
 - While a model loads, the chat waits for it. It never goes to a cloud model in your list just because the disk is slow.
-- **On a Mac, Laxmana is an app like any other**, with its own window and an icon in the Dock. Before, it opened a page in the browser.
+- **Its own window**, on Windows and on a Mac, instead of a page in the browser. Close it, and Laxmana goes on next to the clock or in the
+  menu bar. When a request waits, the window comes forward, but it never takes the keyboard from what you are typing.
+- **Updates with one press.** Laxmana says when there is a newer version, and **Update now** in **About** installs it. It only takes versions that
+  the maintainer signed. 0.2.1 and older can't do that yet, so please install this version by hand.
 - The Mac download explains what to do when macOS says "Laxmana" Not Opened.
 - **A new look**: the ribbon of the logo fills the start page, near-black unless you choose another theme. Its letters are Figtree, a free font that comes with
   Laxmana, so no page ever asks a font service.
@@ -17,8 +22,10 @@
 - "Remind me in 10 minutes" could become ten seconds with a small model. A timer now needs its unit, and the request shows it.
 - A model that gets stuck, or needs too many steps, now says what it knows so far instead of only that it stopped.
 - "Set the volume to 80" could become just "louder" with a small model.
-- After an update, the downloaded installer stayed on the disk.
 - The page needs less than half the power while an answer is written, which matters on computers without a graphics card.
+- If Laxmana crashes on Windows, the model no longer stays in the memory.
+
+**Not tried yet:** the new window and the updates on a Mac by hand. If something is wrong there, please [tell us](https://github.com/venkattejaa/laxmana/issues).
 
 ## 0.2.1 (28 December 2026)
 

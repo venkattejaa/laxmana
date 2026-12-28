@@ -43,7 +43,7 @@ You ask for something, for example "put my trip notes into one file".
    or windows, a card shows exactly what will happen. You press **Allow once** or **Deny**.
 4. **It does that one thing**, writes it in the audit log, and tells you how it went. A no is final until you ask again.
 
-Everything runs on your computer: a small Python server, its page (in a window of its own on a Mac, in your browser elsewhere), and a
+Everything runs on your computer: a small Python server, its page (in a window of its own on Windows and Macs, in your browser on Linux), and a
 database in its data folder.
 Only your computer can open the page. What leaves the computer depends on the model you choose: **test mode** and a
 **local model** send nothing, and a **cloud service** gets your messages and whatever the tools read for them.
@@ -51,9 +51,6 @@ Only your computer can open the page. What leaves the computer depends on the mo
 ## Get Laxmana
 
 **[Download the newest version](https://github.com/venkattejaa/laxmana/releases/latest)**
-
-This page describes the newest code. The model inside and the window of its own on a Mac come with version 0.3.0, which is not released yet.
-Until then you get them by [starting from the source](#start-it-from-the-source) and, on a Mac, by building the app with `packaging/build.py`.
 
 | For | File | The first time |
 |---|---|---|
@@ -79,8 +76,11 @@ These are [Apple's own steps](https://support.apple.com/en-us/102445). Leave the
 
 ### Where it is
 
-On a Mac, Laxmana opens in its own window. Closing the window leaves it running in the menu bar. On Windows it runs in the background with an
-icon next to the clock. The icon opens Laxmana and quits it. On Windows it can also start Laxmana when you sign in. To update, quit it and install the newer version over it.
+Laxmana opens in its own window. Closing the window leaves it running, with an icon next to the clock on Windows and in the menu bar on a
+Mac. The icon opens Laxmana and quits it. On Windows it can also start Laxmana when you sign in.
+
+**Updates:** Laxmana looks once a day for a newer version and tells you. Press **Update now** in **About**, and it installs it and starts again. It
+only takes versions that its maintainer signed. Versions before 0.3.0 can't do that: quit them and install the new one over the old one, once.
 
 Your chats and settings are in `%LOCALAPPDATA%\Laxmana` on Windows and `~/Library/Application Support/Laxmana` on a Mac. This page calls
 it the `data` folder. Updating or removing Laxmana leaves it alone, so delete it yourself if you want everything gone.
