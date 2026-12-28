@@ -1,0 +1,55 @@
+[package]
+name = "laxmana"
+version = "0.4.0"
+edition = "2024"
+license = "MIT"
+description = "A personal assistant that runs on your computer"
+repository = "https://github.com/venkattejaa/laxmana"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+dunce = "1"
+futures-util = "0.3"
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+similar = "2"
+sysinfo = "0.37"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tokio = { version = "1", features = ["full"] }
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.55"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "allow"
+
+[profile.dev]
+debug = 0          # the laptop has little disk space
+incremental = true
+
+# The tests search megabytes of text, which takes far too long without this.
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -4,6 +4,7 @@ name: mac
 on:
   push:
     branches: ["**"]  # not for version tags: that commit was tested already
+    paths-ignore: ["rust/**", "docs/**", ".github/workflows/rust*.yml"]
   workflow_dispatch:
 permissions:
   contents: read

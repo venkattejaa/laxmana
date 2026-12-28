@@ -18,3 +18,5 @@ llama.new/
 *.jks
 *.keystore
 *.p12
+
+rust/target/
