@@ -11,6 +11,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private var openItem: NSMenuItem?
     private var window: NSWindow?
     private var page: WKWebView?
+    private var starting: NSTextField?
     private var titles: NSKeyValueObservation?
     private var link: URL?
     private var problem: String?
@@ -40,6 +41,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         item.menu = menu
         (self.item, openItem) = (item, open)
         NSApp.mainMenu = mainMenu()
+        if wanted { show() }  // at once, although the server needs a few seconds
         start()
     }
 
@@ -99,7 +101,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
                 link = url
                 openItem?.isEnabled = true
                 item?.button?.toolTip = "Laxmana is running"
-                if wanted { show() }
+                if wanted {
+                    starting?.removeFromSuperview()
+                    if let page { page.load(URLRequest(url: url)) } else { show() }
+                }
             } else if text.hasPrefix("ERROR ") {
                 problem = String(text.dropFirst(6))
             } else if text.hasPrefix("WAITING ") {
@@ -114,27 +119,27 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 
     @objc private func show() {
         wanted = true
-        guard let link else { return }  // it opens as soon as it is ready
-        if window == nil { make(link) }
+        if window == nil { make() }
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func make(_ link: URL) {
+    private func make() {
         let setup = WKWebViewConfiguration()
         setup.applicationNameForUserAgent = "Laxmana"
-        // So that the page can leave room for the three buttons in the corner.
-        setup.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.window = 'mac'",
-                                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let dark = NSColor(srgbRed: 6 / 255, green: 8 / 255, blue: 9 / 255, alpha: 1)  // the page's own background
         let page = WKWebView(frame: .zero, configuration: setup)
         page.navigationDelegate = self
         page.uiDelegate = self
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Laxmana"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = dark
+        page.underPageBackgroundColor = dark
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 420, height: 480)
         window.contentView = page
@@ -144,7 +149,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         // The title always starts with "Laxmana". That keeps the model's own tools away from this window.
         titles = page.observe(\.title) { [weak window] page, _ in window?.title = (page.title ?? "").hasPrefix("Laxmana") ? page.title! : "Laxmana" }
         (self.page, self.window) = (page, window)
-        page.load(URLRequest(url: link))
+        if let link { page.load(URLRequest(url: link)); return }
+        let words = NSTextField(labelWithString: "Starting Laxmana…")
+        words.font = .systemFont(ofSize: 20, weight: .medium)
+        words.textColor = .secondaryLabelColor
+        words.translatesAutoresizingMaskIntoConstraints = false
+        page.setValue(false, forKey: "drawsBackground")  // or it is white until the page is there
+        page.addSubview(words)
+        NSLayoutConstraint.activate([words.centerXAnchor.constraint(equalTo: page.centerXAnchor), words.centerYAnchor.constraint(equalTo: page.centerYAnchor)])
+        starting = words
     }
 
     /// Closing only hides it. Laxmana goes on in the menu bar.
@@ -157,10 +170,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private func waiting(_ yes: Bool) {
         item?.button?.contentTintColor = yes ? .systemOrange : nil
         item?.button?.toolTip = yes ? "Laxmana needs your answer" : "Laxmana is running"
-        if yes, !(window?.isKeyWindow ?? false) {
-            show()
-            NSApp.requestUserAttention(.criticalRequest)
-        }
+        guard yes, !(window?.isKeyWindow ?? false) else { return }
+        // It comes to the front, but does not take the keyboard: what you type in another app must never answer a request.
+        if window == nil { make() }
+        NSApp.setActivationPolicy(.regular)
+        window?.orderFrontRegardless()
+        NSApp.requestUserAttention(.criticalRequest)
     }
 
     private func isOurs(_ url: URL?) -> Bool {
