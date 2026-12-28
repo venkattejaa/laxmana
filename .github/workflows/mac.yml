@@ -12,8 +12,8 @@ concurrency:  # a newer push makes an unfinished run pointless
   cancel-in-progress: true
 jobs:
   tests:
-    runs-on: macos-latest
-    timeout-minutes: 20
+    runs-on: macos-15  # with Apple silicon, which the helper for other apps needs
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -23,3 +23,8 @@ jobs:
       - run: uv run --frozen --group page pytest -q -rsf
         env:
           LAXMANA_DESKTOP: 1  # also try the clipboard, volume, apps and more on the Mac itself
+      - name: The real NOCA, with TextEdit and Calculator
+        if: ${{ !cancelled() }}
+        run: uv run --frozen pytest -v -s -rs tests/test_real_mac_apps.py
+        env:
+          LAXMANA_MAC_APPS: 1

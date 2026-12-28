@@ -86,7 +86,8 @@ notifications, in the name of Laxmana, or of Terminal if you started it there. Y
 |---|---|
 | Works in the tests on a real Mac | Chat, files with undo, commands, opening and closing apps, web pages, volume, clipboard, screenshots |
 | Should work, please test | Notifications and reminders, admin commands, locking the screen, and everything above in everyday use |
-| Not built yet | Typing or clicking inside other apps, and media keys |
+| New, please test | Reading and using [other apps](#work-inside-other-apps-windows-and-mac), with a helper you turn on |
+| Not built yet | Pressing keys in other apps, and media keys |
 
 Something broke? [Open an issue](https://github.com/venkattejaa/laxmana/issues) with your system's version, what you typed and the message
 you saw. `laxmana.log` in the data folder may say more. Leave out the link to your page and any keys.
@@ -239,11 +240,30 @@ The number is the longest value allowed. Each item in `run` is passed as one arg
 These tools always ask for approval and show the exact command line. A mistake in the file is reported
 in the chat and the whole file is ignored.
 
-## Work inside other apps (Windows)
+## Work inside other apps (Windows and Mac)
 
 With an AI model connected, ask for something like "in the Settings window, show me where Bluetooth is" or
-"fill in this form". You see the exact steps and the exact window before anything happens. Hold Esc or press
-Stop to end it early. Terminals, code editors, password managers and Laxmana's own page are off limits.
+"fill in this form". You see the exact steps and the exact window before anything happens. Press Stop to end it early, or on
+Windows hold Esc. Terminals, code editors, password managers, the system's own questions and Laxmana's own page are off limits.
+
+**On a Mac this is off until you turn it on.** It needs a Mac with Apple silicon (M1 or newer). To set it up:
+
+1. On Laxmana's page, choose **Mac apps**, then **Turn on**. This downloads [NOCA](https://github.com/NVIDIA/NOCA), a free and open
+   source helper from NVIDIA (77 MB, Apache 2.0 licence). Laxmana checks that it is exactly the version it was written for.
+2. Choose **Open the settings**. They show **Privacy & Security > Accessibility**.
+3. Choose **Show the file**, drag `computer_controller` from the Finder into that list, and turn on its switch.
+4. The page changes to **On**. Try: open TextEdit, then ask Laxmana "read the TextEdit window and write hello in it".
+
+Good to know before you say yes to macOS: this permission lets the helper use your apps. NOCA can also run commands, drive a browser
+and take pictures of the screen. Laxmana keeps only the part for apps and gives itself no access to the rest of it. The helper listens
+only on your Mac, takes orders only with a password that is new at every start and never written to the disk, and stops after ten
+minutes without use or when you quit Laxmana. If a step may or may not have worked, Laxmana stops and says so instead of trying again.
+
+One risk stays: while macOS allows the helper, any other program that already runs on your Mac could start it for itself and use your apps
+that way. If you don't use this feature, choose **Turn off and delete the helper**, and also remove `computer_controller` from **Privacy &
+Security > Accessibility**.
+
+What it can't do on a Mac: press keys, use the mouse, point at things on the screen, or tell two controls with the same name apart.
 
 You can send another message while it works: the open request is cancelled and it changes course.
 **Instructions** holds standing wishes such as "answer in short sentences"; only you can edit them.

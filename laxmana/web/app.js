@@ -717,6 +717,7 @@ async function reload(tries = 5) {
   showModel(status.model);
   voice = status.voice;
   version = status.version;
+  $("show-mac").hidden = !status.mac_apps;
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
   if (messages.length === AT_ONCE) $("chat").append(older(messages[0].id));
@@ -1124,6 +1125,64 @@ const phonePanel = guard(async () => {
     async () => { await api("DELETE", "/api/devices/" + d.id); phonePanel(); })) : [el("p", "None yet.")])), app);
 });
 $("pair").onclick = phonePanel;
+
+// Mac apps: getting the helper that Laxmana needs to use other apps on a Mac, and giving it macOS's permission. Only shown there.
+const macPanel = guard(async () => showMac(await api("GET", "/api/mac")));
+function showMac(now) {
+  const place = el("div"), line = el("div", undefined, "line"), bar = el("progress");
+  const press = (text, what, cls) => {
+    const b = el("button", text, cls);
+    b.onclick = async () => {
+      place.querySelector(".problem")?.remove();
+      b.disabled = true;
+      try {
+        const next = await api("POST", "/api/mac", { do: what });
+        if (next.state === now.state && next.state !== "error") b.disabled = false; else showMac(next);
+      } catch (e) { b.disabled = false; place.append(problem(e.message)); }
+    };
+    return b;
+  };
+  const again = () => press("Check again", "again"), remove = () => press("Turn off and delete the helper", "off");
+  if (now.state === "off") {
+    line.append(press("Turn on (downloads 77 MB)", "on", "main"));
+    place.append(el("p", "Laxmana can read a window and use the buttons and text fields in your other apps. Each time it first shows you "
+      + "what it wants to do, and waits for your yes."),
+    el("p", "For this it needs NOCA, a free and open source helper from NVIDIA, which is downloaded once. It answers only Laxmana, and "
+      + "stops when it is not needed. Laxmana gives it no way to run commands or to take pictures of your screen."), line,
+    el("p", "After the download, macOS needs your permission too. The next step shows how.", "quiet"));
+  } else if (now.state === "getting") {
+    bar.max = 100;
+    bar.value = now.progress;
+    bar.setAttribute("aria-label", "Download");
+    place.append(el("p", "Downloading the helper"), bar);
+  } else if (now.state === "blocked") {
+    const steps = el("ol");
+    steps.append(el("li", "Open the settings. They show the list of apps that may use other apps."),
+      el("li", "Show the file. Then drag computer_controller from the Finder into that list."),
+      el("li", "Turn on the switch next to computer_controller."));
+    line.append(press("Open the settings", "settings", "main"), press("Show the file", "show"), again(), remove());
+    place.append(el("p", "The helper is here. Now macOS needs your permission, because the helper can use your apps:"), steps, line,
+      el("p", "This page notices by itself when it is done. If not, press Check again.", "quiet"));
+  } else if (now.state === "on") {
+    line.append(remove());
+    place.append(el("p", "On. Ask, for example: which windows are open?"), line,
+      el("p", "While macOS allows it, another program on this Mac could start the helper for itself and use your apps. So if you don't use "
+        + "this, turn it off, and also remove computer_controller from Privacy & Security > Accessibility.", "quiet"));
+  } else line.append(again(), remove());
+  if (now.problem) place.append(problem(now.problem));
+  if (now.state === "error") place.append(line);
+  open("Mac apps", place);
+  const look = async () => {
+    if (!place.isConnected || !$("panel").open) return;
+    const next = await api("GET", "/api/mac").catch(() => now);
+    if (!place.isConnected) return;
+    if (next.state !== now.state) return showMac(next);
+    bar.value = next.progress;
+    setTimeout(look, 1500);
+  };
+  if (now.state === "getting" || now.state === "blocked") setTimeout(look, 1000);
+}
+$("show-mac").onclick = macPanel;
 const memory = guard(async () => {
   const list = await api("GET", "/api/memory");
   open("Memory", ...(list.length ? list.map((m) => row(m.fact, "Forget",
@@ -1205,7 +1264,7 @@ function jump() {
   const press = (id) => () => $(id).click();
   places = [["plus", "New chat", "", press("new-chat")],
     ...[...$("chat-list").children].map((li) => ["spark", chatName(li.dataset.id), "Chat", () => openChat(li.dataset.id)]),
-    ...[...document.querySelectorAll("nav button:not(#jump)")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
+    ...[...document.querySelectorAll("nav button:not(#jump, [hidden])")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
     ["window", "Models and keys", "", press("connect")], ["speaker", $("speak").title, "", press("speak")],
     ...Object.entries({ "": "Like the system", ...THEMES }).map(([name, title]) => ["themes", title, "Theme", () => wear(name)])];
   $("find").value = "";

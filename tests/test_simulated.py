@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from laxmana import app_control, desktop, executor, gate, paths
+from laxmana import app_control, desktop, executor, gate, noca, paths
 from laxmana.config import Settings
 from laxmana.store import Store
 
@@ -310,6 +310,7 @@ def make(tmp_path, monkeypatch):
         monkeypatch.setattr(os, "startfile", no_windows, raising=False)
         monkeypatch.setattr(ctypes, "windll", NoWindll(), raising=False)
         monkeypatch.setattr(app_control.psutil, "Process", Process)
+        monkeypatch.setattr(noca, "platform", SimpleNamespace(machine=lambda: "arm64"))
         monkeypatch.setattr(executor.shutil, "which", lambda name, *a, **k: name if name in INSTALLED[system] else None)
         monkeypatch.setattr(Path, "home", lambda: home)
         for name in ("LANG", "LC_ALL", "LC_CTYPE", "WAYLAND_DISPLAY", "XDG_DATA_DIRS"):
@@ -360,7 +361,8 @@ def test_every_tool_gives_an_answer_and_never_a_windows_call(make, system):
     refused = {name for name, r in results.items() if not r["ok"]}
     not_built = {"read_window", "do_steps"} | ({"media_control", "list_windows", "type_text", "press_key"} if system == "Darwin" else set())
     assert refused == not_built, {n: results[n] for n in refused ^ not_built}
-    assert all("only on Windows" in results[n]["error"] or "not supported on macOS" in results[n]["error"] for n in not_built)
+    assert all(any(why in results[n]["error"] for why in ("only on Windows and Mac", "not supported on macOS", "turned off on this Mac"))
+               for n in not_built), results
 
 
 @BOTH

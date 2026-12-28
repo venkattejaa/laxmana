@@ -22,8 +22,9 @@ Nothing that changes the computer runs until you approve that exact action.
 | File | Job |
 |---|---|
 | `laxmana/gate.py` | Tool list, argument checks, approvals, audit. Unknown tools are refused. |
-| `laxmana/executor.py` | Starts programs and changes files. Only this, `desktop.py` and `app_control.py` may act on the computer. |
-| `laxmana/app_control.py`, `uia.cs` | Reads and uses the controls inside other windows (Windows only). |
+| `laxmana/executor.py` | Starts programs and changes files. Only this, `desktop.py`, `app_control.py` and `noca.py` may act on the computer. |
+| `laxmana/app_control.py`, `uia.cs` | Reads and uses the controls inside other windows: on Windows with `uia.cs`, on a Mac with `noca.py`. |
+| `laxmana/noca.py` | Gets, starts, stops and talks to NOCA, the optional helper for other apps on a Mac. |
 | `laxmana/textfiles.py` | Works out exactly what a file change would do, for the approval card. |
 | `laxmana/custom.py` | Your own tools, read from `data/tools.json` while running. |
 | `laxmana/desktop.py` | Volume, clipboard, notifications, screenshots, typing, media keys. |
@@ -100,7 +101,7 @@ inside Documents need no approval, so their contents can go too.
 | Admin prompt, locking the screen | Written | Written | Written |
 | Typing and keys in another window | Automatic, in Notepad | Automatic, needs `xdotool` and X11, not Wayland | Not built |
 | Media keys | Written | Automatic, needs `playerctl` | Not built |
-| Buttons and fields in other apps, Esc to stop | Tested in a test window and Calculator; holding Esc not tried | Not built | Not built |
+| Buttons and fields in other apps | Tested in a test window and Calculator; holding Esc to stop not tried | Not built | Written, with NOCA on Apple silicon |
 
 To check on a real Mac: the admin dialog, Keychain, Screen Recording and notification permissions, and links that point
 outside the allowed folders.
@@ -142,6 +143,27 @@ Automation, the interface screen readers use, so it reads names rather than pict
 - Password boxes are never read or filled.
 - Limits: apps that don't describe their controls (games, some drawing apps) can't be used. There is no
   mouse control and no live video.
+
+### On a Mac, with NOCA
+
+macOS lets a program use other apps only through its Accessibility interface, and only after the user allowed that program.
+[NOCA](https://github.com/NVIDIA/NOCA) (Apache 2.0) is a small HTTPS server that does this. It is an extra, not the core: without it,
+everything else works, and `app_control.py` still decides what may happen.
+
+- **Off by default.** Only the owner can turn it on, on the page. There is no tool for it, so a model can't ask for it.
+- **Exactly one version.** The download must have the SHA-256 in `noca.py`. Of its three programs only `computer_controller` is kept.
+- **Only for Laxmana.** It listens on 127.0.0.1. Every start has a new token, a new port and a new certificate. The disk holds only the
+  token's hash, and the token may only read and use controls: no pictures, no mouse, no keyboard.
+- **Only while it is needed.** macOS's `launchd` runs it, so that the permission belongs to the helper alone, not to Laxmana or Terminal.
+- **What was approved is what happens.** Before each step the window is read again and must still have a title that may be used, and for
+  the first step the approved one. The control must be there exactly once, by its kind and name, in a window that was read completely.
+  NOCA then acts on the control from that same reading.
+- **A risk that stays.** macOS gives the permission to NOCA's program, not to Laxmana. Another program that runs as the same user could
+  start it with a token of its own. Only a helper of Laxmana's own, signed with an Apple certificate, could prevent that.
+- **Nothing is tried twice.** If the answer doesn't say clearly that a step was done or not done, Laxmana stops and says that.
+- **Two windows of one app can have the same identifier.** NOCA would then use the first. Laxmana notices this and refuses.
+- **Apps are known by their bundle id**, because names are translated. Of Apple's own programs only ordinary apps are allowed, since macOS
+  shows its security questions in many small ones.
 
 A message sent while Laxmana is working cancels any open request and reaches the model before its next step.
 A command that is already running finishes first.

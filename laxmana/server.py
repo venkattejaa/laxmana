@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field
 
 from . import __version__, config, connect, phones, pictures, providers, services, textfiles, vault, voice
 from .agent import Agent
-from .gate import Gate, visible
+from .gate import Gate, mac_possible, visible
+from .paths import Blocked
 from .router import Rests
 from .store import Store
 
@@ -182,6 +183,10 @@ class PhoneIn(BaseModel):
     address: str = Field(default="", max_length=15)
 
 
+class MacIn(BaseModel):
+    do: str = Field(pattern="^(on|off|again|show|settings)$")
+
+
 class PairIn(BaseModel):
     code: str = Field(max_length=20)
     name: str = Field(min_length=1, max_length=60)
@@ -214,7 +219,8 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     @app.get("/api/status")
     async def status(request: Request):
         return {"you": request.scope["identity"], "version": __version__, "model": providers.describe(state.settings), "tools": sorted(state.gate.tools()),
-                "phone_access": state.lan is not None, "busy": sorted(state.turns), "voice": voice.describe(state.settings)}
+                "phone_access": state.lan is not None, "busy": sorted(state.turns), "voice": voice.describe(state.settings),
+                "mac_apps": mac_possible()}
 
     def use(**changes) -> dict:
         """Switch to other settings for the model, and remember them."""
@@ -597,6 +603,20 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         state.settings.phone_access, state.settings.phone_address = body.on, state.phones.fixed if body.on else ""
         config.save(state.settings, phone_access=body.on, phone_address=state.settings.phone_address)
         return await asyncio.to_thread(phone_access)
+
+    @app.get("/api/mac")
+    async def mac_apps(request: Request):
+        owner(request)
+        return await asyncio.to_thread(state.gate.mac_apps)
+
+    @app.post("/api/mac")
+    async def set_mac_apps(body: MacIn, request: Request):
+        """Lets Laxmana use other apps on a Mac, after a yes for each time, or takes that away again."""
+        owner(request)
+        try:
+            return await asyncio.to_thread(state.gate.mac_apps, body.do)
+        except Blocked as e:
+            raise HTTPException(409, str(e))
 
     @app.post("/api/pair/start")
     async def pair_start(request: Request):

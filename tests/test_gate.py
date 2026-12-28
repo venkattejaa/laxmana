@@ -22,7 +22,7 @@ def env(tmp_path, monkeypatch):
     for name, tool in list(gate.TOOLS.items()):
         if tool.approve:
             fake = lambda args, settings, cancel, name=name: ran.append((name, args)) or {"ok": True}
-            found = tool.prepare and (lambda args: {"window title": "T", "window id": "1:2"})
+            found = tool.prepare and (lambda args: {"window title": "T", "window id": "1:2"} if "window" in args else {})
             monkeypatch.setitem(gate.TOOLS, name, dataclasses.replace(tool, run=fake, prepare=found, preview=None))
     store = Store(data / "t.db")
     g = gate.Gate(s, store, events.append)

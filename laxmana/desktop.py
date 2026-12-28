@@ -260,8 +260,16 @@ def _wait_for_window(args, cancel) -> dict | None:
     return None
 
 
+def prepare_key(args) -> dict:
+    if executor.OS == "Darwin":  # said before the user is asked, not after
+        raise app_control.Blocked("pressing keys is not supported on macOS yet. Use read_window and do_steps")
+    return app_control.prepare_window(args)
+
+
 def prepare_text(args) -> dict:
     """Finds the window, and says which keys the text presses: the card must show all of what will happen."""
+    if executor.OS == "Darwin":
+        raise app_control.Blocked("typing is not supported on macOS yet. Use read_window, and set_text in do_steps")
     text = re.sub(r"\r\n?", "\n", args["text"])
     if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", text):
         raise app_control.Blocked("the text has invisible control characters. Use press_key for keys like Esc")

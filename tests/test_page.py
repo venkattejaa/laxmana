@@ -507,3 +507,33 @@ def test_a_phone_is_paired_and_removed(page, laxmana):
     panel.get_by_role("button", name="Turn off phone access").click()
     expect(panel.get_by_role("button", name="Turn on phone access")).to_be_visible()
     expect(page.locator("#status")).to_have_text("Connected")
+
+
+def test_the_mac_apps_window_leads_through_the_steps(page, laxmana, monkeypatch):
+    now, asked = {"state": "off", "progress": 0, "problem": "", "possible": True, "file": "/x"}, []
+
+    def mac_apps(do=""):
+        asked.append(do)
+        if do in ("on", "off"):
+            now["state"] = {"on": "getting", "off": "off"}[do]
+        return dict(now)
+    monkeypatch.setattr(laxmana.state.gate, "mac_apps", mac_apps)
+    expect(page.locator("#show-mac")).to_be_hidden()  # it is only there on a Mac that can do it
+    page.evaluate("$('show-mac').hidden = false")
+    page.get_by_role("button", name="Mac apps").click()
+    panel = page.locator("#panel")
+    panel.get_by_role("button", name="Turn on").click()
+    expect(panel.get_by_role("progressbar")).to_be_visible()
+    now["progress"] = 60
+    expect(panel.get_by_role("progressbar")).to_have_js_property("value", 60)
+    now["state"] = "blocked"
+    expect(panel.locator("li")).to_have_count(3)
+    panel.get_by_role("button", name="Open the settings").click()
+    panel.get_by_role("button", name="Show the file").click()
+    expect(panel.get_by_role("button", name="Show the file")).to_be_enabled()
+    now["state"] = "on"
+    expect(panel).to_contain_text("which windows are open")
+    now.update(state="off", problem="it broke")
+    panel.get_by_role("button", name="Turn off").click()
+    expect(panel.get_by_role("alert")).to_have_text("it broke")
+    assert [a for a in asked if a] == ["on", "settings", "show", "off"]

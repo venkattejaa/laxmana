@@ -104,6 +104,7 @@ async def serve(args):
         await server.serve(sockets=[taken])
     finally:
         await state.phones.close()
+        await asyncio.to_thread(state.gate.close)
         rest = [*background, *state.turns.values(), *state.jobs]
         for task in rest:
             task.cancel()

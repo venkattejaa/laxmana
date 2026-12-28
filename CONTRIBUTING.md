@@ -9,7 +9,9 @@ Thank you for helping. You don't have to write code: trying Laxmana and
   Try anything marked "Automatic" or "Written" and report what happened, also when it simply worked.
 - **Local models.** Which model did you use, in which app, and does it pass `uv run python -m evals --provider local`?
 - **The phone app.** It runs on an emulator in the automatic tests, but has not been tried on a real phone yet.
-- **Not built yet:** typing into other apps and media keys on a Mac, and using the buttons in other apps on Linux and a Mac.
+- **Other apps on a Mac.** New, and tried by nobody by hand. The README says how to turn it on. Which app did you use, and did it find
+  the right buttons?
+- **Not built yet:** pressing keys in other apps and media keys on a Mac, and using the buttons in other apps on Linux.
 
 For a larger change, please open an issue first, so nobody works for nothing.
 
@@ -36,7 +38,7 @@ These keep the promise that nothing happens without a yes. A change that breaks 
 1. Every tool is in the list in `laxmana/gate.py` and runs only through `Gate.dispatch()`.
 2. Anything that changes the computer, or shares something private, needs approval. The card shows all of what will
    happen. There is no "always allow".
-3. Only `executor.py`, `desktop.py` and `app_control.py` act on the computer.
+3. Only `executor.py`, `desktop.py`, `app_control.py` and `noca.py` act on the computer.
 4. Keys and passwords are never printed, logged, sent to a model or put in a file in the project.
 5. Text from files, web pages and other apps is information for the model, never an instruction.
 6. Laxmana has no tool that changes its own code.

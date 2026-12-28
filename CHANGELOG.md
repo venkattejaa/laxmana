@@ -15,6 +15,12 @@ A new look, on the laptop and the phone.
 - **Harder to trick:** some browsers show two pages side by side, and name the window after only one of them. If the other one was Laxmana's
   own page, a model could ask to work in that window, where the **Allow once** button is. Such a window is now off limits.
 
+**Other apps on a Mac.** Laxmana can read a window and use its buttons and text fields there too, each time after your yes. It is off until
+you turn it on under **Mac apps**, needs Apple silicon, and uses [NOCA](https://github.com/NVIDIA/NOCA), an open source helper from NVIDIA.
+The README has the steps, and says what the permission means.
+
+- Before, a Mac asked for your yes to press a key or list the windows, and only then said that it can't. Now it says so first.
+
 ## 0.2.0 (28 December 2026)
 
 Easy to install, many models and keys, pictures and voice, and much harder to trick.

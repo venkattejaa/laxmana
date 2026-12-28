@@ -91,6 +91,7 @@ aside .icon, aside .icon:hover:enabled { color: inherit; }
 #chat-list button:hover .i { opacity: 1; }
 nav { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; flex: none; border-top: 1px solid var(--side-line); padding-top: 8px; }
 nav button { display: flex; align-items: center; gap: 8px; border-color: transparent; text-align: left; min-height: 36px; padding: 4px 8px; font-size: 14.5px; white-space: nowrap; }
+nav button[hidden] { display: none; }
 nav button:hover { background: var(--side-now); border-color: transparent; }
 nav .i { width: 18px; height: 18px; color: var(--light); }
 #connect { text-align: left; display: flex; flex-direction: column; overflow-wrap: anywhere; line-height: 1.35; padding: 8px 12px; flex: none; }
@@ -261,6 +262,7 @@ dialog a { color: var(--accent); }
 .found { font-weight: 600; }
 .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 8px 0; }
 .quiet { font-size: 14px; color: var(--quiet); }
+progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .problem { color: var(--bad); }
 .row { display: flex; gap: 10px; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
 .row > span { min-width: 0; }

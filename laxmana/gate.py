@@ -25,6 +25,7 @@ MEMORY_NOTE = ("This chat has seen files, pictures, pages, windows or programs, 
                "Allow it only if it is true and you want it kept.")
 REFUSED = (SAID_NO, NO_ANSWER) = "the user said no", "nobody approved in time"
 SYSTEM_NAME, SHELL = executor.system_name(), executor.shell_name()  # for the model's instructions
+mac_possible = app_control.mac_possible
 
 
 @dataclass(frozen=True)
@@ -83,9 +84,9 @@ TOOLS: dict[str, Tool] = {
                       note="After you allow this, click that window if it does not come to the front (10 seconds)."),
     "press_key": Tool("Press one key or shortcut, like enter or ctrl+s, in an open window. window is part of its title.",
                       {"window": 200, "keys": 40}, desktop.press_key, check=desktop.check_key,
-                      prepare=app_control.prepare_window, interrupt=True,
+                      prepare=desktop.prepare_key, interrupt=True,
                       note="After you allow this, click that window if it does not come to the front (10 seconds)."),
-    "list_windows": Tool("List the titles of open windows.", {}, app_control.list_windows,
+    "list_windows": Tool("List the titles of open windows.", {}, app_control.list_windows, prepare=app_control.prepare_list,
                          note="The AI model will see the titles of your open windows."),
     "read_window": Tool("Read the text, buttons and fields inside one open window. window is part of its title.",
                         {"window": 200}, app_control.read_window, prepare=app_control.prepare_read, interrupt=True,
@@ -96,7 +97,8 @@ TOOLS: dict[str, Tool] = {
                      "Prefer this to type_text and press_key.",
                      {"window": 200, "steps": 8000}, app_control.do_steps, prepare=app_control.prepare_steps,
                      interrupt=True, schema={"steps": app_control.STEPS_SCHEMA},
-                     note="Hold Esc to stop between steps. Afterwards the AI model will see the text in this window."),
+                     note=("Hold Esc" if SYSTEM_NAME.startswith("Windows") else "Press Stop on this page")
+                     + " to stop between steps. Afterwards the AI model will see the text in this window."),
     "read_web_page": Tool("Read a public web page as text.", {"url": 2000}, web_pages.read_web_page,
                           check=web_pages.check_url),
     "search_text": Tool("Find text inside files.", {"query": 200, "path": 500}, readers.search_text,
@@ -255,6 +257,16 @@ class Gate:
                 except (ValueError, OSError) as e:
                     self.publish({"type": "notice", "detail": f"tools.json was ignored: {e}"})
         return {**self._custom, **TOOLS}
+
+    def mac_apps(self, do: str = "") -> dict:
+        """The owner's buttons for using other apps on a Mac. There is no tool for this, so no model can turn it on."""
+        if do in ("on", "off"):
+            self.store.audit("", f"mac apps {do}", "", "started", "laptop")
+        return app_control.mac_apps(do)
+
+    def close(self):
+        """When Laxmana ends."""
+        app_control.close()
 
     def pending(self) -> list[dict]:
         return [p.public() for p in self._pending.values() if p.expires > time.time()]
