@@ -7,6 +7,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::voice::Speech;
+
 /// A model that can answer: which service, which model and, for a server on this computer, its address.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
@@ -50,6 +52,9 @@ pub struct Settings {
     /// Whether paired phones may connect, and at which address, if the user picked one.
     pub phone_access: bool,
     pub phone_address: String,
+    /// Who turns speech into text, and who reads aloud.
+    pub listen: Speech,
+    pub speak: Speech,
     /// Settings that this version does not know. They stay in the file.
     #[serde(flatten)]
     pub others: Map<String, Value>,
@@ -82,6 +87,8 @@ impl Default for Settings {
             lan_port: 47811,
             phone_access: false,
             phone_address: String::new(),
+            listen: Speech::default(),
+            speak: Speech::default(),
             others: Map::new(),
         }
     }

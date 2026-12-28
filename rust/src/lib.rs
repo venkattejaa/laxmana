@@ -25,4 +25,5 @@ pub mod shelf;
 pub mod store;
 pub mod tools;
 pub mod vault;
+pub mod voice;
 pub mod work;

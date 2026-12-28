@@ -238,7 +238,7 @@ async fn an_answer_without_sources_is_written_again() {
     assert!(m.content.starts_with("LoRA needs little memory [2].\n\nSources:\n[2] Page 2"), "{}", m.content);
     let mut p = place(vec![text(PLAN), text("LoRA needs a lot of memory."), text("LoRA needs a lot of memory.")]);
     let (m, _) = p.say("research llms", true).await;
-    assert!(m.content.contains("the text does not say which page each fact is from"), "{}", m.content);
+    assert!(!m.content.contains("a lot of memory") && m.content.contains("LoRA needs little memory. [2]"), "what the pages say is shown instead: {}", m.content);
 
     // The number is added by the program. An answer from memory is not shown, but what the pages say is.
     let mut p = place(vec![text(PLAN), text("Large language models learn from text.")]);

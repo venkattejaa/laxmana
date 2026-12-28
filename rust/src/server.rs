@@ -36,6 +36,7 @@ use crate::work::Assistant;
 use crate::{pictures, safe, services};
 
 mod models;
+mod voice;
 
 const PUBLIC: &[(&Method, &str)] = &[(&Method::GET, "/"), (&Method::GET, "/app.js"), (&Method::GET, "/theme.js"), (&Method::GET, "/app.css"), (&Method::GET, "/figtree.ttf"), (&Method::POST, "/api/pair")];
 const BIGGEST: usize = 1_000_000;
@@ -282,7 +283,7 @@ pub fn router(s: Arc<Laxmana>) -> Router {
         .route("/api/files/restore", post(restore))
         .route("/api/instructions", get(instructions).post(set_instructions))
         .merge(models::routes())
-        .route("/api/voice", get(voices))
+        .merge(voice::routes())
         .route("/api/update", get(update))
         .route("/api/phone", get(phone).post(set_phone))
         .route("/api/devices", get(devices))
@@ -316,7 +317,7 @@ async fn status(State(s): App, Extension(you): Extension<You>) -> Json<Value> {
     let mut names: Vec<&str> = tools::all().iter().map(|t| t.name).collect();
     names.sort_unstable();
     Json(json!({"you": {"name": you.name, "owner": you.owner}, "version": env!("CARGO_PKG_VERSION"), "model": services::describe(&s.world().settings()), "tools": names,
-        "phone_access": s.lan.read().unwrap_or_else(|e| e.into_inner()).is_some(), "busy": s.assistant.busy_chats(), "voice": {"listen": "", "speak": "", "piece": 500}}))
+        "phone_access": s.lan.read().unwrap_or_else(|e| e.into_inner()).is_some(), "busy": s.assistant.busy_chats(), "voice": crate::voice::describe(&s.world().settings())}))
 }
 
 struct Live {
@@ -504,10 +505,6 @@ async fn set_instructions(State(s): App, _: Owner, In(t): In<Text>) -> Answer {
     at_most(&t.text, 2000, "the instructions")?;
     s.world().change(&["instructions"], |x| x.instructions = t.text.trim().to_owned())?;
     Ok(Json(json!({"text": s.world().settings().instructions})))
-}
-
-async fn voices(_: Owner) -> Json<Value> {
-    Json(json!({"listen": {}, "speak": {}, "services": []}))
 }
 
 async fn update(_: Owner) -> Fail {
