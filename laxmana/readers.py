@@ -12,6 +12,10 @@ from . import paths, textfiles
 
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "site-packages"}
 WINDOWS = os.name == "nt"
+# Parts of Windows that nobody can close, in words that people and small models understand
+PARTS = {"svchost": "Windows services", "MsMpEng": "Windows virus scanner", "MemCompression": "Windows memory compression",
+         "dwm": "Windows desktop", "explorer": "Windows desktop", "SearchHost": "Windows search", "SearchIndexer": "Windows search",
+         "vmmem": "Linux on Windows (WSL)", "vmmemWSL": "Linux on Windows (WSL)"}
 PART = 11_000  # characters of a file per call; the gate would cut the middle out of anything longer than 12,000
 
 
@@ -127,7 +131,7 @@ def _programs() -> dict:
         if p.pid and name and memory:  # 0 is what Windows calls its idle time
             name = re.sub(r"(?i)\.exe$| Helper\b.*", "", name)
             name = "Laxmana" if p.pid in ours else re.sub(r"[^\w .+-]", "", name)[:30].strip()  # whoever made it chose the name
-            found[p.pid, p.info["create_time"]] = (name or "?", getattr(memory, "private", memory.rss),
+            found[p.pid, p.info["create_time"]] = (PARTS.get(name, name) or "?", getattr(memory, "private", memory.rss),
                                                    sum(times[:2]) if times else 0.0, time.monotonic())
     return found
 
