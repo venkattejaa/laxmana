@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, config, connect, phones, pictures, providers, services, textfiles, updates, vault, voice
+from . import __version__, config, connect, phones, pictures, providers, readers, services, textfiles, updates, vault, voice
 from .agent import Agent
 from .gate import Gate, visible
 from .router import Rests
@@ -713,6 +713,11 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         except updates.NoUpdate as e:
             raise HTTPException(409, str(e))
         return newest().describe()
+
+    @app.get("/api/now")
+    async def now(request: Request):
+        owner(request)
+        return {**await asyncio.to_thread(readers.figures), "next": next(iter(state.store.reminders()), None)}
 
     @app.get("/api/reminders")
     async def reminders():

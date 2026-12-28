@@ -7,7 +7,7 @@ from playwright.sync_api import expect  # noqa: E402
 
 import laxmana as package  # noqa: E402
 from laxmana import app_control  # noqa: E402
-from test_page import EVIL, Answer, answers, browser, command, laxmana, page, ran, send  # noqa: E402, F401
+from test_page import EVIL, Answer, answers, browser, command, laxmana, page, ran, send, settings  # noqa: E402, F401
 
 OWN = "document.title"
 THEME = "document.documentElement.dataset.theme"
@@ -15,11 +15,13 @@ THEME = "document.documentElement.dataset.theme"
 
 def test_a_theme_stays_and_the_system_can_choose(page):
     look = page.locator("html")
-    page.emulate_media(color_scheme="light")
-    expect(look).to_have_attribute("data-theme", "day")
-    page.emulate_media(color_scheme="dark")
-    expect(look).to_have_attribute("data-theme", "night")
-    page.get_by_role("button", name="Themes").click()
+    for scheme in ("light", "dark"):  # the dark one is Laxmana's own look, whatever the system has
+        page.emulate_media(color_scheme=scheme)
+        expect(look).to_have_attribute("data-theme", "night")
+    page.emulate_media(contrast="more")
+    expect(look).to_have_attribute("data-theme", "contrast")
+    page.emulate_media(contrast="no-preference")
+    settings(page, "Themes")
     page.get_by_role("button", name="Rekha").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "rekha")
     expect(page.get_by_role("button", name="Rekha")).to_have_attribute("aria-pressed", "true")
@@ -27,9 +29,11 @@ def test_a_theme_stays_and_the_system_can_choose(page):
     expect(page.locator("#doing")).to_have_text("Ready")
     page.emulate_media(color_scheme="light")
     assert page.evaluate(THEME) == "rekha"
-    page.get_by_role("button", name="Themes").click()
+    settings(page, "Themes")
     page.get_by_role("button", name="Like the system").click()
-    expect(page.locator("html")).to_have_attribute("data-theme", "day")
+    expect(look).to_have_attribute("data-theme", "day")
+    page.emulate_media(color_scheme="dark")
+    expect(look).to_have_attribute("data-theme", "night")
 
 
 def test_a_wrong_saved_theme_does_no_harm(page):
@@ -37,7 +41,7 @@ def test_a_wrong_saved_theme_does_no_harm(page):
         page.evaluate("t => localStorage.setItem('theme', t)", wrong)
         page.reload()
         expect(page.locator("#doing")).to_have_text("Ready")
-        assert page.evaluate(THEME) in ("day", "night")
+        assert page.evaluate(THEME) == "night"
 
 
 def test_answers_with_headings_lists_and_tables(page, laxmana):
@@ -161,8 +165,57 @@ def test_jumping_never_answers_a_question(page, laxmana, ran):
     page.get_by_role("button", name="Deny").click()
 
 
+def test_an_update_is_announced_and_only_the_button_installs_it(page, laxmana):
+    class Updates:
+        newest, percent, installed, problem, wanted = "", None, [], "", True
+
+        def describe(self):
+            return {"now": package.__version__, "newest": self.newest, "notes": f"**New** {EVIL}", "page": "https://example.com/new", "automatic": self.wanted,
+                    "problem": self.problem, "can_install": True, "percent": self.percent, "installing": False}
+
+        async def look(self):
+            self.newest = "9.9.9"
+            laxmana.state.bus.publish({"type": "update"})
+
+        async def install(self, version):
+            self.installed.append(version)
+            self.percent = 40
+            laxmana.state.bus.publish({"type": "update"})
+
+    laxmana.state.updates = new = Updates()
+    page.reload()
+    settings(page, "About")
+    place = page.locator("#updates")
+    expect(place).to_contain_text(f"You have {package.__version__}. Laxmana knows of no newer version.")
+    expect(page.locator("#newer")).to_be_hidden()
+    place.get_by_role("checkbox").uncheck()
+    expect(place.get_by_role("checkbox")).not_to_be_checked()
+    assert new.wanted is False
+    place.get_by_role("button", name="Look now").click()
+    expect(place).to_contain_text(f"Laxmana 9.9.9 is out. You have {package.__version__}.")
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Update to 9.9.9").click()
+    expect(place.locator("strong")).to_have_text("New")
+    expect(place).to_contain_text(EVIL)
+    assert page.evaluate("window.hit") is None and place.locator("img").count() == 0 and new.installed == []
+    place.get_by_role("button", name="Update now").click()
+    expect(place.get_by_role("progressbar")).to_have_attribute("value", "40")
+    expect(page.locator("#newer")).to_have_text("Updating, 40 %")
+    assert new.installed == ["9.9.9"]
+    new.percent, new.problem = None, "The download is not the signed file, so it was not installed."
+    page.reload()
+    page.locator("#newer").click()
+    expect(place.get_by_role("alert")).to_have_text(new.problem)
+
+def test_nothing_moves_while_nothing_happens(page):
+    """The ribbon fills half the window. Drawing it all the time would keep the graphics card busy."""
+    moving = "document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName || a.transitionProperty)"
+    page.wait_for_timeout(2500)
+    assert page.evaluate(moving) == []
+
+
 def test_about(page):
-    page.get_by_role("button", name="About").click()
+    settings(page, "About")
     expect(page.locator("#panel h2")).to_have_text(f"Laxmana {package.__version__}")
     links = page.locator("#panel a")
     assert links.evaluate_all("all => all.map(a => [a.href, a.rel, a.target])") == [

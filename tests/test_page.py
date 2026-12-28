@@ -142,6 +142,20 @@ def send(page, text):
     page.locator("#text").press("Enter")
 
 
+def settings(page, name):
+    """Opens one of the lists or settings."""
+    if not page.evaluate("document.getElementById('panel').open"):
+        page.get_by_role("button", name="Settings").click()
+    page.locator("nav").get_by_role("button", name=name, exact=True).click()
+
+
+def chats(page):
+    """The list of chats, which opens under the name of this one."""
+    if not page.locator("#tools").is_visible():
+        page.locator("#menu").click()
+    return page.locator("#chat-list")
+
+
 def answers(page):
     return page.locator(".msg.assistant")
 
@@ -163,10 +177,10 @@ def test_nothing_from_a_model_a_file_or_the_user_becomes_part_of_the_page(page, 
     expect(answers(page).locator("code")).to_have_text("code")
     expect(answers(page).locator("pre")).to_have_text(EVIL)
     expect(page.locator(".msg.user")).to_have_text(f"{EVIL} me")
-    page.get_by_role("button", name="Memory").click()
+    settings(page, "Memory")
     expect(page.locator("#panel .row span")).to_have_text(f"{EVIL} dosa")
     page.get_by_role("button", name="Close").click()
-    page.get_by_role("button", name="Audit log").click()
+    settings(page, "Audit log")
     expect(page.locator("#panel .row").first).to_contain_text("onerror")
     assert page.locator("main img, main b, #panel img, #panel b").count() == 0 and page.evaluate("window.hit") is None
 
@@ -244,7 +258,7 @@ def test_older_messages_come_without_moving_what_you_read(page, laxmana):
         assert abs(top.evaluate(place) - before) <= 1
     expect(page.locator(".msg").first).to_have_text("number 0")
     expect(page.get_by_role("button", name="Show older messages")).to_have_count(0)
-    page.locator("#chat-list .now .open").click()  # the same chat again, from its newest message
+    chats(page).locator(".now .open").click()  # the same chat again, from its newest message
     send(page, "hi")
     expect(answers(page)).to_have_text("ok")
 
@@ -260,7 +274,7 @@ def test_nothing_is_lost_that_comes_while_a_chat_loads(page, laxmana, ran):
         time.sleep(0.3)  # the news reaches the page before the old list does
         route.fulfill(response=old)
     page.route("**/api/sessions/main/messages", slow, times=1)
-    page.locator("#chat-list .now .open").click()
+    chats(page).locator(".now .open").click()
     expect(page.locator(".msg.user")).to_have_text("in between")
     expect(page.locator(".approval pre")).to_have_text("echo one")
     page.get_by_role("button", name="Deny").click()
@@ -340,10 +354,92 @@ def test_a_request_from_another_chat_says_so(page, laxmana, ran):
     expect(page.locator(".msg")).to_have_count(0)
 
 
-def test_a_low_laptop_screen_shows_the_whole_side_bar(page):
+def test_a_low_laptop_screen_shows_everything(page):
     page.set_viewport_size({"width": 1366, "height": 625})  # what a browser leaves of 1366 x 768
-    for part in ("#ring", "#show-memory", "#connect", "#status"):
+    for part in ("#hello h2", "#hello button", "#text", "#connect", "#doing", "#figures"):
         expect(page.locator(part)).to_be_in_viewport(ratio=1)
+    settings(page, "About")
+    for part in ("#show-models", "#show-about", "#close"):
+        expect(page.locator(part)).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.parametrize("size", [(1080, 700), (1280, 800), (1366, 625), (1920, 1080)])
+def test_a_request_moves_nothing_you_are_reading(page, laxmana, ran, size):
+    page.set_viewport_size(dict(zip(("width", "height"), size)))
+    send(page, "hi")
+    expect(answers(page)).to_have_text("ok")
+    laxmana.model.steps = [command("echo " + "x" * 3000), "ok"]
+    send(page, "do it")
+    place = "s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round) }"
+    expect(page.get_by_role("button", name="Allow once")).to_be_in_viewport(ratio=1)
+    during = page.evaluate(place, ".msg.assistant"), page.evaluate(place, "#form")
+    card = page.evaluate(place, ".approval")
+    assert card[0] >= during[1][2] and card[2] <= size[0] and card[3] <= size[1], "beside the text, and whole"
+    page.get_by_role("button", name="Deny").click()
+    expect(page.locator(".approval")).to_have_count(0)
+    assert page.evaluate(place, "#form") == during[1]
+
+
+def test_the_ribbon_is_never_behind_text(page, laxmana):
+    """Text on top of the ribbon would be hard to read. Measured with the shape itself, not with the box around it."""
+    page.emulate_media(reduced_motion="reduce")
+    under = """() => [...document.querySelectorAll("#hello h2, #hello p, .ideas button, .msg, #form, #here, #figures b, #figures span")].filter((e) => {
+        const range = document.createRange(), shape = document.getElementById("knot").getScreenCTM().inverse();
+        range.selectNodeContents(e);
+        const boxes = e.id === "form" ? [e.getBoundingClientRect()] : [...range.getClientRects()];
+        const visible = document.getElementById("ribbon").checkVisibility({ opacityProperty: true });
+        return visible && boxes.some((r) => { for (let x = r.left; x <= r.right; x += 6) for (let y = r.top; y <= r.bottom; y += 6) {
+            const p = new DOMPoint(x, y).matrixTransform(shape);
+            if ([...document.querySelectorAll("#knot path")].some((s) => s.isPointInFill(p))) return true;
+        } return false; });
+    }).map((e) => e.id || e.className || e.textContent)"""
+    for step in ("home", "chat"):
+        for width, height in ((420, 800), (640, 900), (860, 700), (1000, 700), (1080, 700), (1280, 800), (1366, 625), (1920, 1080), (2560, 1300)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(60)
+            assert page.evaluate(under) == [], (step, width, height)
+        if step == "home":
+            send(page, "a long question " * 20)
+            expect(answers(page)).to_have_text("ok")
+            laxmana.model.steps = ["word " * 200]
+            send(page, "hi")
+            expect(answers(page).last).to_contain_text("word word")
+            page.wait_for_timeout(900)
+
+
+def test_a_request_is_not_hidden_by_an_open_window(page, laxmana, ran):
+    """Nothing behind an open window can be pressed, and without an answer a request counts as no."""
+    settings(page, "Instructions")
+    page.locator("#panel textarea").fill("Half a sentence")
+    notice = page.locator("dialog[open] .asks:visible")
+    expect(notice).to_have_count(0)
+    laxmana.model.steps = [command("echo one"), "ok"]
+    page.evaluate("""() => fetch("/api/chat", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: "main", text: "do it" }) })""")
+    notice.click()
+    expect(page.locator("#panel")).to_be_hidden()
+    expect(page.locator(".approval")).to_be_focused()
+    page.get_by_role("button", name="Allow once").click()
+    expect(page.locator(".approval")).to_have_count(0)
+    assert ran == ["echo one"]
+    page.get_by_role("button", name="Settings").click()
+    expect(page.locator("#panel textarea")).to_have_value("Half a sentence")
+    page.get_by_role("button", name="Close").click()
+    laxmana.model.steps = [command("echo two"), "ok"]
+    page.keyboard.press("ControlOrMeta+k")
+    page.evaluate("""() => fetch("/api/chat", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: "main", text: "do it" }) })""")
+    notice.click()
+    page.get_by_role("button", name="Deny").click()
+    assert ran == ["echo one"]
+
+
+def test_the_three_numbers(page, laxmana):
+    expect(page.locator("#figures b").first).to_have_text(re.compile(r"^\d+ %$"))
+    laxmana.state.store.add_reminder(time.time() + 60, EVIL)
+    page.reload()
+    expect(page.locator("#figures span").last).to_have_text(EVIL)
+    assert page.evaluate("window.hit") is None
 
 
 def test_new_chat_and_delete(page, laxmana):
@@ -353,11 +449,13 @@ def test_new_chat_and_delete(page, laxmana):
     expect(page.locator("#hello")).to_be_visible()
     send(page, "second chat")
     expect(page.locator(".msg.user")).to_have_text("second chat")
-    expect(page.locator("#chat-list .open")).to_have_text(["Main, also on the phone", "second chat"])
+    expect(page.locator("#here")).to_have_text("second chat")
+    expect(chats(page).locator(".open")).to_have_text(["Main, also on the phone", "second chat"])
     expect(page.locator("#chat-list [aria-current=true]")).to_have_text("second chat")
     page.once("dialog", lambda d: d.dismiss())
     page.get_by_role("button", name="Delete chat").click()
     expect(page.locator(".msg.user")).to_have_text("second chat")
+    chats(page)
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Delete chat").click()
     expect(page.locator(".msg.user")).to_have_text("first chat")
@@ -382,10 +480,11 @@ def test_a_small_window_shows_everything(page, laxmana, ran, width):
         expect(page.get_by_role("button", name=name)).to_be_in_viewport()
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     page.get_by_role("button", name="Deny").click()
-    if page.locator("#menu").is_visible():
-        page.locator("#menu").click()
-    page.get_by_role("button", name="Memory").click()
+    settings(page, "Memory")
     expect(page.locator("#panel")).to_contain_text(re.compile("Nothing saved yet"))
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    page.get_by_role("button", name="Close").click()
+    expect(chats(page).locator(".open")).to_be_in_viewport()
 
 
 @pytest.fixture
@@ -469,11 +568,11 @@ def test_backups_can_be_added_moved_and_removed(page, laxmana, passwords, model_
 
 def test_the_side_windows_do_what_they_say(page, laxmana):
     laxmana.state.store.remember("likes dosa")
-    page.get_by_role("button", name="Memory").click()
+    settings(page, "Memory")
     page.get_by_role("button", name="Forget").click()
     expect(page.locator("#panel")).to_contain_text("Nothing saved yet.")
     page.get_by_role("button", name="Close").click()
-    page.get_by_role("button", name="Instructions").click()
+    settings(page, "Instructions")
     page.locator("#panel textarea").fill("Answer in Telugu")
     page.get_by_role("button", name="Save").click()
     expect(page.locator("#panel")).to_be_hidden()
@@ -490,7 +589,7 @@ def test_a_phone_is_paired_and_removed(page, laxmana):
 
         async def close(self):
             laxmana.state.lan = None
-    page.get_by_role("button", name="Phone", exact=True).click()
+    settings(page, "Phone")
     panel = page.locator("#panel")
     expect(panel).to_contain_text("None yet.")
     page.get_by_role("button", name="Turn on phone access").click()

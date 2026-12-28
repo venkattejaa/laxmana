@@ -8,7 +8,7 @@ import pytest
 
 from laxmana import voice
 from laxmana.providers import Reply
-from test_page import answers, browser, command, expect, laxmana, page, ran, send  # noqa: F401
+from test_page import answers, browser, command, expect, laxmana, page, ran, send, settings  # noqa: F401
 from test_pictures import png
 from test_voice import Speech
 
@@ -150,7 +150,7 @@ def test_a_spoken_yes_answers_nothing(page, laxmana, speech, ran):
 
 
 def test_answers_are_read_by_the_chosen_app(page, laxmana, speech):
-    page.get_by_role("button", name="Voice", exact=True).click()
+    settings(page, "Voice")
     mouth = page.locator("#panel section").last
     mouth.get_by_label("Who reads aloud").select_option("local")
     mouth.get_by_label("Model", exact=True).fill("kokoro")

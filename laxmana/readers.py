@@ -100,6 +100,11 @@ def search_text(args, settings, store):
     return {"ok": True, "matches": found, "complete": True}
 
 
+def figures() -> dict:
+    """For the owner's page, not for the model."""
+    return {"memory": round(psutil.virtual_memory().percent), "disk": round(psutil.disk_usage(Path.home().anchor).free / 2**30)}
+
+
 def system_info(args, settings, store):
     mem, disk, power = psutil.virtual_memory(), psutil.disk_usage(Path.home().anchor), getattr(psutil, "sensors_battery", lambda: None)()
     return {"ok": True, "cpu_percent": psutil.cpu_percent(interval=0.2),

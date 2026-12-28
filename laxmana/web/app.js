@@ -139,7 +139,7 @@ $("chat").onscroll = () => { const c = $("chat"); if (c.clientHeight === tall) a
 new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); }).observe($("chat")); // an approval card takes room from the chat
 function bubble(role, text, media) {
   const node = role === "assistant" ? rich(text, true) : el("div", text);
-  node.className = "msg " + role;
+  node.className = "msg " + role + (role === "user" && text.length <= 60 && !text.includes("\n") ? " short" : "");
   if (role === "assistant" && text) {
     const acts = el("div", undefined, "acts");
     acts.append(copyButton("Copy the answer", text));
@@ -194,7 +194,7 @@ function gallery(media) {
     img.alt = m.label;
     b.title = m.label;
     b.append(img);
-    b.onclick = () => { const big = el("img"); big.alt = m.label; load(big, m.id); open(m.label, big); };
+    b.onclick = () => { const big = el("img"); big.alt = m.label; load(big, m.id); open(m.label, big); $("panel").classList.add("plain"); };
     box.append(b);
     load(img, m.id);
   }
@@ -255,6 +255,8 @@ function show() {
     : speechSynthesis.speaking || sound ? ["speaking", "Speaking"]
     : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
   document.body.dataset.state = state;
+  document.body.classList.toggle("home", !!$("hello"));
+  document.querySelectorAll(".asks").forEach((b) => { b.hidden = !waiting; }); // a card can't be pressed while a window is open in front of it
   // It must begin with "Laxmana": app_control.py knows this page by that, and never lets a model use it.
   document.title = waiting ? "Laxmana: your answer is needed" : "Laxmana";
   for (const li of $("chat-list").children) li.classList.toggle("busy", busy.has(li.dataset.id));
@@ -278,24 +280,37 @@ function showStep(tool, state) {
   else if (took >= 1) step.append(el("small", took < 60 ? took.toFixed(1) + " s" : Math.round(took / 60) + " min"));
 }
 
-const IDEAS = [["terminal", "How is this laptop doing?"], ["file", "Find my newest notes"], ["bell", "Remind me tomorrow at 9:00 to "], ["globe", "Read this web page and sum it up: "]];
 function hello() {
-  const box = el("div"), tries = el("div", undefined, "ideas");
+  const box = el("div"), title = el("h2"), tries = el("div", undefined, "ideas"), hour = new Date().getHours();
+  const idea = (text, work) => { const b = el("button", text); b.onclick = work; tries.append(b); };
+  const write = (text) => idea(text.replace(/ $/, "…"), () => { $("text").value = text; $("text").focus(); });
+  const last = chats.find((c) => c.id !== session && c.title);
   box.id = "hello";
-  for (const [sign, text] of IDEAS) {
-    const b = el("button");
-    b.append(icon(sign), el("span", text.replace(/:? $/, "…")));
-    b.onclick = () => { $("text").value = text; $("text").focus(); };
-    tries.append(b);
-  }
-  box.append(knot("hero"), el("h2", "What should I do?"), el("p", "I can read your documents on my own. I ask you before I change files, use apps or visit web pages."), tries);
+  title.append(hour < 5 || hour > 16 ? "Good evening." : hour < 12 ? "Good morning." : "Good afternoon.", el("br"), "What do you need?");
+  write("How is this laptop doing?");
+  write("Find my newest notes");
+  if (last) idea(`Go on with “${last.title}”`, () => openChat(last.id)); else write("Remind me tomorrow at 9:00 to ");
+  box.append(title, el("p", "Talk or type. I read your documents on my own, and I ask before I change anything, use an app or visit a web page."), tries);
   if (model.provider === "fake") {
     const b = el("button", "Connect a model", "main");
     b.onclick = connect;
-    box.replaceChildren(knot("hero"), el("h2", "Connect a model to start"), el("p", "Laxmana needs an AI model to understand you. Use one on this computer, or NVIDIA's cloud. Until then this is test mode, which only repeats what you type."), b);
+    box.replaceChildren(el("h2", "Connect a model to start"), el("p", "Laxmana needs an AI model to understand you. Use one on this computer, or one in the cloud. Until then this is test mode, which only repeats what you type."), b);
   }
   $("chat").append(box);
+  figures();
 }
+
+// How this computer is doing, in three numbers under the ribbon.
+async function figures() {
+  if (!$("hello") || document.hidden) return;
+  let now;
+  try { now = await api("GET", "/api/now"); } catch { return; }
+  const one = (number, text) => { const d = el("div"), t = el("span", text); t.title = text; d.append(el("b", number), t); return d; };
+  const next = now.next && new Date(now.next.due * 1000), time = next?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  $("figures").replaceChildren(one(now.memory + " %", "memory used"), one(now.disk + " GB", "free on the disk"),
+    ...(next ? [one(next.toDateString() === new Date().toDateString() ? time : next.toLocaleDateString([], { weekday: "short", day: "numeric" }), now.next.message)] : []));
+}
+setInterval(figures, 60000);
 
 // Lines keep their + and -, so colour is never the only difference.
 function diffView(text) {
@@ -322,9 +337,10 @@ function showApproval(a) {
   if (document.querySelector(`[data-id="${CSS.escape(a.id)}"]`)) return;
   const card = el("div", undefined, "approval");
   card.dataset.id = a.id;
+  card.tabIndex = -1;
   const line = svg("rect", { pathLength: 100 }), fuse = svg("svg", { class: "fuse", "aria-hidden": "true" }, svg("rect"), line);
   const title = el("h2"), left = el("span", undefined, "left");
-  title.append(icon(kind(a.tool)), `Let Laxmana ${words(a.tool)}?`);
+  title.append(`Let Laxmana ${words(a.tool)}?`);
   const seconds = () => Math.max(0, Math.round(a.expires - Date.now() / 1000));
   line.style.animationDelay = `0s, ${0.55 - Math.max(0, PATIENCE - seconds())}s`;
   line.style.animationTimingFunction = `ease-out, steps(${PATIENCE * 4})`; // four small steps a second are enough
@@ -356,7 +372,7 @@ function showApproval(a) {
   yes.disabled = true; // for a moment, or a click that was meant for something else could land here
   setTimeout(() => { yes.disabled = answered; }, 600);
   const answers = el("div", undefined, "answers");
-  answers.append(no, yes, left);
+  answers.append(yes, no, left);
   card.append(answers);
   $("approvals").append(card);
   show();
@@ -450,6 +466,7 @@ function handle(e) {
   if (e.type === "message" && e.role === "user") busy.add(e.session_id);
   if (e.type === "idle") busy.delete(e.session_id);
   if (e.type === "notice") return say("note", e.detail);
+  if (e.type === "update") return askUpdate();
   if (e.type === "paired") {
     if ($("start-pairing")) phonePanel(); // takes the used code away and shows the new phone
     return say("note", "Phone paired: " + e.name);
@@ -652,6 +669,7 @@ async function fillCloud(place, wanted) {
 }
 
 function connect() {
+  mark("show-models");
   const here = el("div"), cloud = el("div"), test = el("div"), off = el("button", "Use test mode");
   off.onclick = () => useModel({ provider: "fake" }, test);
   test.append(el("p", "Repeats what you type, and understands run: and read:. Nothing leaves this computer."), off);
@@ -661,7 +679,7 @@ function connect() {
   fillLocal(here);
   fillCloud(cloud);
 }
-$("connect").onclick = connect;
+$("connect").onclick = $("show-models").onclick = connect;
 
 // Chats
 let chats = [], version = "";
@@ -676,6 +694,7 @@ async function listChats() {
   document.querySelectorAll(".approval [data-chat]").forEach((p) => { p.textContent = elsewhere(p.dataset.chat); });
   const ids = [...new Set([MAIN, session, ...chats.map((c) => c.id)])];
   const held = document.activeElement?.closest("#chat-list li")?.dataset.id;
+  $("here").textContent = session === MAIN ? "Main" : chats.some((c) => c.id === session) ? chatName(session) : "New chat";
   $("chat-list").replaceChildren(...ids.map((id) => {
     const li = el("li"), go = el("button", chatName(id), "open");
     li.dataset.id = id;
@@ -728,6 +747,7 @@ async function reload(tries = 5) {
   online = true;
   show();
   $("status").textContent = "Connected" + (status.phone_access ? ", phone access on" : "");
+  askUpdate();
 }
 
 // The link is new on every start, so an old tab or a bookmark ends up here.
@@ -859,7 +879,7 @@ $("text").onpaste = (ev) => {
   const files = [...ev.clipboardData.files];
   if (files.length && !ev.clipboardData.getData("text/plain")) { ev.preventDefault(); addFiles(files); }
 };
-const page = document.querySelector("main"), brings = (ev) => ev.dataTransfer?.types.includes("Files");
+const page = document.body, brings = (ev) => ev.dataTransfer?.types.includes("Files");
 page.ondragover = (ev) => { if (brings(ev)) { ev.preventDefault(); page.classList.add("drop"); } };
 page.ondragleave = (ev) => { if (!page.contains(ev.relatedTarget)) page.classList.remove("drop"); };
 page.ondrop = (ev) => { if (brings(ev)) { ev.preventDefault(); page.classList.remove("drop"); addFiles([...ev.dataTransfer.files]); } };
@@ -1025,6 +1045,7 @@ async function voicePanel(why) {
   pace.append(...[0.8, 1, 1.15, 1.3, 1.5].map((n) => new Option(n === 1 ? "Normal speed" : `${n} times as fast`, n)));
   pace.value = speed();
   pace.onchange = () => localStorage.setItem("speed", pace.value);
+  mark("show-voice");
   open("Voice", ...(why ? [el("p", why)] : []), part("Speech to text", ears), part("Reading answers aloud", mouth, pace),
     el("p", "What you say goes into the message box, so you can read it before you send it. A spoken yes never answers a question on a card.", "quiet"));
   try {
@@ -1063,16 +1084,37 @@ let lastEsc = 0;
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || ev.repeat || ev.isComposing || document.querySelector("dialog[open]")) return;
   if (recording) return recording.end(false);
+  if ($("top").classList.contains("open")) return menu(false);
   if (ev.timeStamp - lastEsc < 600) { lastEsc = 0; stop(); } else lastEsc = ev.timeStamp;
 });
-const menu = (on) => $("menu").setAttribute("aria-expanded", $("menu").closest("aside").classList.toggle("open", on));
+const menu = (on) => $("menu").setAttribute("aria-expanded", $("top").classList.toggle("open", on));
 $("menu").onclick = () => menu();
+document.addEventListener("pointerdown", (ev) => { if (!ev.target.closest("#menu, #tools")) menu(false); });
 $("close").onclick = () => $("panel").close();
 
+// One window for all settings and lists. Its tabs are the buttons in nav.
+let tab = "show-models", kept = false; // kept: it was left to answer a question, and still has what was typed
+const mark = (id) => { tab = id; document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.id === id)); };
+document.querySelector("nav").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) mark(b.id); }, true);
 function open(title, ...nodes) {
+  kept = false;
+  $("panel").classList.remove("plain");
   $("panel-body").replaceChildren(el("h2", title), ...nodes);
+  $("panel-body").parentNode.scrollTop = 0;
   if (!$("panel").open) $("panel").showModal();
+  $(tab).scrollIntoView({ block: "nearest", inline: "nearest" });
 }
+$("settings").onclick = () => { if (kept) { kept = false; $("panel").showModal(); } else $(tab).click(); };
+document.querySelectorAll(".asks").forEach((b) => {
+  b.onclick = () => {
+    kept = $("panel").open;
+    $("panel").close();
+    $("palette").close();
+    const card = document.querySelector(".approval");
+    card?.scrollIntoView({ block: "nearest" });
+    card?.focus();
+  };
+});
 function row(text, label, action) {
   const r = el("div", undefined, "row");
   r.append(el("span", text));
@@ -1160,7 +1202,7 @@ $("show-memory").onclick = memory;
 
 // Themes. theme.js has their names and app.css their colours.
 function wear(name, from) {
-  if (name) localStorage.setItem("theme", name); else localStorage.removeItem("theme");
+  localStorage.setItem("theme", name);
   if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return applyTheme();
   const at = from?.getBoundingClientRect(), page = document.documentElement.style;
   page.setProperty("--x", at ? at.x + at.width / 2 + "px" : "50%");
@@ -1175,16 +1217,16 @@ function picture(theme) {
   return box;
 }
 function themes() {
-  const grid = el("div", undefined, "themes"), tiles = Object.entries({ "": "Like the system", ...THEMES }).map(([name, title]) => {
+  const grid = el("div", undefined, "themes"), tiles = Object.entries({ ...THEMES, system: "Like the system" }).map(([name, title]) => {
     const b = el("button"), look = el("div", undefined, "both"), label = el("div", undefined, "label");
     b.dataset.name = name;
-    look.append(...(name ? [name] : ["day", "night"]).map(picture));
+    look.append(...(name === "system" ? ["day", "night"] : [name]).map(picture));
     label.append(el("span", title), icon("check"));
     b.append(look, label);
     b.onclick = () => { wear(name, b); mark(); };
     return b;
   });
-  const mark = () => tiles.forEach((b) => b.setAttribute("aria-pressed", b.dataset.name === chosenTheme()));
+  const mark = () => tiles.forEach((b) => b.setAttribute("aria-pressed", b.dataset.name === (chosenTheme() || document.documentElement.dataset.theme)));
   mark();
   grid.append(...tiles);
   open("Themes", grid);
@@ -1199,8 +1241,56 @@ $("show-about").onclick = () => {
   box.append(knot(), text);
   links.append(outside("Instagram: @laxmanaai", "https://www.instagram.com/laxmanaai/"), outside("GitHub", "https://github.com/venkattejaa/laxmana"),
     outside("Report a problem", "https://github.com/venkattejaa/laxmana/issues"));
-  open("Laxmana " + version, box, links);
+  const place = el("div");
+  place.id = "updates";
+  open("Laxmana " + version, box, links, part("Updates", place));
+  fillUpdates();
 };
+
+// A newer version. It is only installed after a press on this button, and only if Laxmana's maintainer signed it.
+let update = null;
+async function askUpdate() {
+  try { update = await api("GET", "/api/update"); } catch { update = null; }
+  $("newer").hidden = !update?.newest;
+  if (update?.newest) $("newer").textContent = update.percent !== null ? `Updating, ${update.percent} %` : "Update to " + update.newest;
+  fillUpdates();
+}
+function fillUpdates(wrong = "") {
+  const box = $("updates"), u = update, nodes = [];
+  if (!box) return;
+  if (!u) return box.replaceChildren(el("p", "This copy of Laxmana can't look for updates."));
+  const send = (path, body, button) => async () => {
+    let problem = "";
+    if (button) button.disabled = true;
+    try { await api("POST", "/api/update/" + path, body); } catch (e) { problem = e.message; }
+    await askUpdate();
+    if (problem && !update?.problem) fillUpdates(problem);
+  };
+  if (u.installing) nodes.push(el("p", `Laxmana ${u.newest} is ready. This window closes now, and the new version opens by itself.`));
+  else if (u.percent !== null) {
+    const bar = el("progress");
+    bar.max = 100;
+    bar.value = u.percent;
+    bar.setAttribute("aria-label", "Download");
+    nodes.push(el("p", `Getting Laxmana ${u.newest}. You can go on working until it is here.`), bar);
+  } else {
+    nodes.push(el("p", u.newest ? `Laxmana ${u.newest} is out. You have ${u.now}.` : `You have ${u.now}. Laxmana knows of no newer version.`));
+    if (u.newest && u.notes) { const notes = rich(u.notes, false); notes.className = "news assistant"; nodes.push(notes); }
+    const line = el("div", undefined, "line"), look = el("button", "Look now"), label = el("label", undefined, "line"), daily = el("input");
+    if (u.can_install) { const go = el("button", "Update now", "main"); go.onclick = send("install", { version: u.newest }, go); line.append(go); }
+    else if (u.newest) line.append(outside("Get it from the download page", u.page));
+    look.onclick = send("look", {}, look);
+    line.append(look);
+    daily.type = "checkbox";
+    daily.checked = u.automatic;
+    daily.onchange = () => send("automatic", { on: daily.checked }, daily)();
+    label.append(daily, "Look for a new version once a day");
+    nodes.push(line, label, el("p", "This asks GitHub for the newest version number. It says nothing about you or this computer.", "quiet"));
+  }
+  if (wrong || u.problem) nodes.push(problem(wrong || u.problem));
+  box.replaceChildren(...nodes);
+}
+$("newer").onclick = () => $("show-about").click();
 
 // Jump to: every chat, window and theme, by typing a part of its name.
 let places = [], at = 0;
@@ -1208,9 +1298,9 @@ function jump() {
   const press = (id) => () => $(id).click();
   places = [["plus", "New chat", "", press("new-chat")],
     ...[...$("chat-list").children].map((li) => ["spark", chatName(li.dataset.id), "Chat", () => openChat(li.dataset.id)]),
-    ...[...document.querySelectorAll("nav button:not(#jump)")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
-    ["window", "Models and keys", "", press("connect")], ["speaker", $("speak").title, "", press("speak")],
-    ...Object.entries({ "": "Like the system", ...THEMES }).map(([name, title]) => ["themes", title, "Theme", () => wear(name)])];
+    ...[...document.querySelectorAll("nav button")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
+    ["speaker", $("speak").title, "", press("speak")],
+    ...Object.entries({ ...THEMES, system: "Like the system" }).map(([name, title]) => ["themes", title, "Theme", () => wear(name)])];
   $("find").value = "";
   look();
   $("palette").showModal();
@@ -1248,7 +1338,7 @@ $("find").onkeydown = (ev) => {
 };
 $("jump").onclick = jump;
 const mac = /Mac|iP/.test(navigator.platform);
-if (mac) $("jump").querySelector("kbd").textContent = "⌘ K";
+if (mac) $("jump").title = "Jump to (⌘ K)";
 document.addEventListener("keydown", (ev) => {
   if (ev.key.toLowerCase() !== "k" || !(mac ? ev.metaKey : ev.ctrlKey) || ev.shiftKey || ev.altKey) return;
   ev.preventDefault();

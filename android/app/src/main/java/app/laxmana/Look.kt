@@ -60,13 +60,13 @@ class Theme(val name: String, val title: String, val dark: Boolean, colours: Str
 
 // The order: bg fg soft line quiet accent on-accent warn bad side side-fg side-line light amber one two mark-one mark-two, then three four
 val THEMES = listOf(
-    Theme("night", "Night watch", true, "0b0c10 edebe4 171920 2e323d a4a9b8 b4bdd6 0e1016 ffb454 ff8f8a 000000 ede9dd 262932 b4bdd6 ffb454 979daf ede9dd 979daf ede9dd"),
-    Theme("day", "Daybreak", false, "fafbfd 181a22 edeff6 d2d6e2 575c6d 434c78 ffffff 9a4a00 a3262a 14161e ede9dd 323644 b4bdd6 ffb454 979daf ede9dd 7d86a3 c9c0a6"),
-    Theme("forest", "Forest", true, "0e1715 e4ece9 192622 33453f 9db0ab 5cc4b8 06211f f5a75c ff8d86 06201f e6f1ee 1f4644 7fe0d2 ffb454 5cc4b8 e9efdc 5cc4b8 e9efdc"),
+    Theme("night", "Night watch", true, "060809 eef3f2 1a2022 323d40 a9bab7 45d3ba 04211c ffb04a ff8f8a 000000 eef3f2 263033 45d3ba ffb04a 16b8a0 dfe963 16b8a0 dfe963"),
+    Theme("day", "Daybreak", false, "e9f5ef 04343a d3e7de a9cabf 37595d 07605c ffffff 8f4300 a3262a 04252a eef7f3 1d474c 4fd6bf ffb454 16b8a0 e6ec5a 0c8f86 a3ad1c"),
+    Theme("forest", "Forest", true, "0b120c ecefe2 1a241b 354636 a9b8a4 93cf7d 0c2106 f5a75c ff8d86 071009 ecefe2 223324 93cf7d ffb454 6cb562 e9dca0 6cb562 e9dca0"),
     Theme("rekha", "Rekha", true, "160d0f f8ebe4 261719 4a2c2f c6a69e ff7043 2a0c02 ffdc5e ff7f9b 0c0607 fbe9dc 3c2023 ff9d72 ffdc5e ff7043 ffe4cb ff7043 ffe4cb"),
     Theme("ocean", "Ocean", true, "07131f e3eff8 102335 24435e 96b3c9 4cc3ff 00202f ffb454 ff8d95 030a13 e3eff8 15304a 74d2ff ffb454 4cc3ff e3f4ff 4cc3ff e3f4ff"),
     Theme("holi", "Holi", true, "130b22 f5eeff 21153a 402e66 baa9d9 ff74c5 300019 ffd23f ff8b7a 0a0517 f5eeff 2c1d4d 8cf0d0 ffd23f ff74c5 8cf0d0 ff74c5 8cf0d0 ffd23f 7cc4ff"),
-    Theme("leaf", "Palm leaf", false, "f2edd8 2a2412 e6dfc3 c9bf9b 62583a 4f6117 fbf9ec 963700 9b1f2b 211e0f f2edd8 453f24 c9d67a ffb454 a5b354 f2edd8 7d8c33 b9a96f"),
+    Theme("leaf", "Palm leaf", false, "f2edd8 2a2412 e6dfc3 c9bf9b 62583a 4f6117 fbf9ec 8f3400 9b1f2b 211e0f f2edd8 453f24 c9d67a ffb454 a5b354 f2edd8 7d8c33 b9a96f"),
     Theme("contrast", "High contrast", true, "000000 ffffff 1c1c1c b0b0b0 e4e4e4 6fe3ff 000000 ffd800 ff9c9c 000000 ffffff 8a8a8a 6fe3ff ffd800 6fe3ff ffffff 6fe3ff ffffff"),
 )
 val LocalTheme = staticCompositionLocalOf { THEMES[0] }
