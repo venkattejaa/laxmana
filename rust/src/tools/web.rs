@@ -162,6 +162,13 @@ fn same_site(a: &Url, b: &Url) -> bool {
 
 /// The page as text. The first of its links is its final address.
 pub async fn fetch(raw: &str) -> Result<pages::Page, String> {
+    if let Some(file) = std::env::var_os("LAXMANA_TEST_SEARCH") { // the pages that searches find in tests
+        let all: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
+        if let Some(p) = all.as_array().or_else(|| all["results"].as_array()).and_then(|l| l.iter().find(|p| p["url"] == raw)) {
+            let text = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
+            return Ok(pages::Page { title: text("title"), text: text("text"), links: vec![text("url")] });
+        }
+    }
     let first = address(raw)?;
     let (mut url, mut why) = (first.clone(), String::new());
     for _ in 0..6 {

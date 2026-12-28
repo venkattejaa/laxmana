@@ -541,7 +541,8 @@ impl<'a> Turn<'a> {
 
     /// The answer, if it fits what really happened. last: there is no more chance to put it right, so the program adds what is true.
     fn honest(&self, text: &str, last: bool) -> Result<String, check::Fault> {
-        let mut text = text.to_owned();
+        let itself = self.kinds == [Kind::Talk] && !self.model.strong() && route::about_itself(&self.asked);
+        let mut text = if itself { brief(text) } else { text.to_owned() }; // small models go on and on, and make things up on the way
         let goal = self.assistant.gate.world.goal(self.session);
         if let Some(fault) = check::look(&text, &Case { asked: &self.asked, goal: &goal, tools: !self.model.strong() && self.kinds != [Kind::Talk], before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before }) {
             if !last {
@@ -565,4 +566,23 @@ impl<'a> Turn<'a> {
         }
         Ok(text)
     }
+}
+
+/// The first paragraph, and the next one if that is only a word or two. At most four sentences.
+fn brief(text: &str) -> String {
+    let mut out = String::new();
+    for p in text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+        out += &format!("{}{p}", if out.is_empty() { "" } else { "\n\n" });
+        if out.chars().count() > 60 {
+            break;
+        }
+    }
+    crate::proof::sentences(&out).into_iter().take(4).collect::<String>().trim_end().to_owned()
+}
+
+#[cfg(test)]
+#[test]
+fn a_brief_answer() {
+    assert_eq!(brief("No.\n\nThe last search worked. One page could not be read. A. a b. C d e. F g h. I j k.\n\n**My work:** ..."), "No.\n\nThe last search worked. One page could not be read. A. a b. C d e.");
+    assert_eq!(brief("Short"), "Short");
 }

@@ -184,6 +184,28 @@ async fn real_engine() {
     assert_eq!(engine.state().1, "off");
 }
 
+/// A small model looks at each picture once, without tools, and never takes one for another.
+#[tokio::test]
+async fn pictures_are_looked_at_first() {
+    let p = place("");
+    let (id, path) = p.model("eyes");
+    std::fs::write(p.dir.path().join("mmproj-eyes.gguf"), b"GGUF").unwrap();
+    let mut s = p.world.settings();
+    (s.provider, s.builtin_model) = ("builtin".into(), id);
+    let model = laxmana::brain::make(&s, &p.engine, &Arc::default(), &p.bus).unwrap();
+    let tools = [laxmana::tools::find("read_file").unwrap().for_model()];
+    let with = |byte: u8| Message { pictures: vec![Picture { label: "Picture 1".into(), mime: "image/png".into(), tokens: 100, data: Arc::new(vec![byte; 90]), new: true }], ..Message::user("") };
+    for byte in [1, 1, 2] { // the memory of the one before is free again, and is often used for the next
+        let m = [Message::system("rules"), with(byte)];
+        model.ask(Ask { tools: &tools, turn: 1, ..Ask::of(&m) }).await.unwrap();
+    }
+    let asked: Vec<Value> = std::fs::read_to_string(format!("{}.asked", path.display())).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let looks: Vec<bool> = asked.iter().map(|a| a.to_string().contains("data:image")).collect();
+    assert_eq!(looks, [true, false, false, true, false], "one look for two questions about the same picture, and a new one for another");
+    assert!(asked[0].get("tools").is_none() && asked[1].get("tools").is_some() && asked[1].to_string().contains("look_at_pictures"));
+    p.engine.stop().await;
+}
+
 /// Sends the file, but breaks off after `most` bytes each time.
 fn files(data: &'static [u8], most: usize, knows_ranges: bool) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -235,8 +257,7 @@ async fn a_wrong_file_is_never_used() {
     assert!(!p.dir.path().join("a.bin.part").exists());
     assert!(get(4000, &sha256(DATA), &url).await.contains("bigger than it should be"));
     assert!(!to.exists());
-    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     std::fs::write(p.dir.path().join("a.bin.part"), [7; 10]).unwrap();
-    assert!(get(5000, "x", &format!("http://{nobody}/")).await.contains("does not hold"));
+    assert!(get(5000, "x", "nowhere:").await.contains("does not hold"));
     assert_eq!(std::fs::read(p.dir.path().join("a.bin.part")).unwrap().len(), 10, "what is here stays");
 }

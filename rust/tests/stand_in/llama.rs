@@ -51,6 +51,7 @@ fn main() {
                 if model.contains("crash") {
                     std::process::exit(3);
                 }
+                let _ = std::fs::OpenOptions::new().create(true).append(true).open(format!("{model}.asked")).unwrap().write_all(&[&body[..], b"\n"].concat());
                 let v: Value = serde_json::from_slice(&body).unwrap();
                 let last = v["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
                 let text = if v.get("response_format").is_some() { r#"{"kind": "none", "second": "none", "continues": false}"#.to_owned() } else { format!("I heard {} letters.", last.len()) };

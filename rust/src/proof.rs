@@ -70,7 +70,7 @@ impl Words {
 }
 
 /// Cut after each end of a sentence. Nothing is lost, and "1." is no sentence.
-fn sentences(text: &str) -> Vec<&str> {
+pub fn sentences(text: &str) -> Vec<&str> {
     let (mut cuts, mut from) = (vec![0], 0);
     let mut it = text.char_indices().peekable();
     while let Some((i, c)) = it.next() {
@@ -129,14 +129,25 @@ fn page_of(piece: &str, pages: &[Words]) -> Option<usize> {
     (found * 10 >= soft.len() * 6).then_some(n)
 }
 
-/// "128K", "1,000", "3.5" or "GPT4", if no page has it. Small numbers are everywhere, and this year is no news.
-fn made_up(word: &str, pages: &[Words]) -> bool {
+/// "128K", "1,000", "3.5" or "GPT4", if no page has it and the user did not say it. Small numbers are everywhere, and this year is no news.
+fn made_up(word: &str, pages: &[Words], asked: &Set) -> bool {
     let number: String = word.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).collect();
     let mixed = number.len() < word.len();
     if !digits(word) || !mixed && (number.len() < 3 || number == Local::now().format("%Y").to_string()) {
         return false;
     }
-    !pages.iter().any(|p| p.page.has(word) || mixed && p.page.has(&number))
+    let (word, number) = (plain(word), plain(&number));
+    let mut forms = vec![word.clone()];
+    if mixed {
+        forms.push(number.clone());
+    }
+    if word == format!("{number}k") {
+        forms.push(format!("{number}000"));
+    }
+    if let Some(n) = number.strip_suffix("000") {
+        forms.push(format!("{n}k"));
+    }
+    !pages.iter().map(|p| &p.page).chain([asked]).any(|p| forms.iter().any(|f| p.all.contains(f)))
 }
 /// The words that a number stands for: the sentence before it.
 fn sentence(text: &str) -> &str {
@@ -182,7 +193,9 @@ impl Checked {
 }
 
 /// Compares an answer with the pages. A fact with a number has to be on that page. One without gets the number of the page that says it.
-pub fn check(text: &str, pages: &[Words]) -> Checked {
+/// asked: what the user wrote.
+pub fn check(text: &str, pages: &[Words], asked: &str) -> Checked {
+    let asked = Set::of(asked);
     let (mut right, mut wrong, mut unknown) = (0, vec![], false);
     let mut lines = vec![];
     for line in text.lines() {
@@ -190,7 +203,7 @@ pub fn check(text: &str, pages: &[Words]) -> Checked {
         if title { // about a thing like "GPT-4o" or "Claude 3.5" that is on no page?
             let exact = |w: &str| digits(w) && w.contains(|c: char| !c.is_ascii_digit());
             let named: Vec<&str> = WORD.find_iter(line.trim_start_matches(|c: char| !c.is_alphabetic())).map(|w| w.as_str()).filter(|w| exact(w)).collect();
-            let known = |w: &&str| { let n: String = w.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect(); pages.iter().any(|p| p.page.has(w) || n.len() > 1 && p.page.has(&n)) };
+            let known = |w: &&str| { let n: String = w.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect(); pages.iter().map(|p| &p.page).chain([&asked]).any(|p| p.has(w) || n.len() > 1 && p.has(&n)) };
             unknown = !named.is_empty() && !named.iter().any(known);
         }
         let before = (right, wrong.len());
@@ -235,7 +248,7 @@ pub fn check(text: &str, pages: &[Words]) -> Checked {
                     }
                     None => {
                         let words: Vec<&str> = WORD.find_iter(s).map(|w| w.as_str()).collect();
-                        if words.iter().any(|w| made_up(w, pages)) || unknown && words.len() > 4 {
+                        if words.iter().any(|w| made_up(w, pages, &asked)) || unknown && words.len() > 4 {
                             wrong.push(s.trim_matches(|c: char| !c.is_alphanumeric()).to_owned());
                         }
                         out += s;
@@ -342,36 +355,39 @@ mod tests {
                      "They can be customized for specific tasks through fine-tuning, a process where techniques like LoRA allow for adaptation with minimal memory requirements [2].",
                      "The primary obstacles to widespread deployment are the tendency to hallucinate (generate incorrect information) and the significant costs associated with running these models [3].",
                      "Version 1.101.0 came out on December 24, 2026 [2].", "A study with 1000 users in Hyderabad [3].", "**Cost:** A problem. [3]", "LoRA కి తక్కువ మెమరీ చాలు [2].", "It is new [1]."] {
-            let c = check(good, &pages());
+            let c = check(good, &pages(), "");
             assert_eq!((c.text().as_str(), c.wrong.len()), (good, 0), "{:?}", c.wrong);
         }
-        assert_eq!(check("Adapted with LoRA [1]. Text [1, 2].", &pages()).text(), "Adapted with LoRA [2]. Text [1][2].", "the number of the right page");
+        assert_eq!(check("Adapted with LoRA [1]. Text [1, 2].", &pages(), "").text(), "Adapted with LoRA [2]. Text [1][2].", "the number of the right page");
     }
 
     #[test]
     fn made_up_ones_lose_them() {
         // From a real answer of a small model. Page 1 says nothing about any of this.
         let c = check("#### **2. Claude 3.5 Sonnet (Anthropic)**\n*   **Release Date:** Late 2024 (Available in 2026).\n*   **Code Execution:** Highly advanced at writing, debugging, and executing complex code in multiple programming languages. [1]\n\
-                       *   **Learning:** It learns from text and has billions of parameters. [1]\n\n### Costs\n*   Hallucination and cost are problems. [3]\nGoogle has 500 million users [1]. Nothing [9].", &pages());
+                       *   **Learning:** It learns from text and has billions of parameters. [1]\n\n### Costs\n*   Hallucination and cost are problems. [3]\nGoogle has 500 million users [1]. Nothing [9].", &pages(), "");
         assert_eq!((c.right, c.wrong.len()), (1, 4), "{:?}", c.wrong);
         assert!(c.bad() && c.text().contains("languages.\n") && c.text().contains("problems. [3]") && c.text().ends_with("users. Nothing."), "{}", c.text());
         assert_eq!(c.true_text(), "### Costs\n*   Hallucination and cost are problems. [3]");
-        assert!(!check("One fact about the moon landing of 1969 [1]. LLMs learn from text [1]. LoRA needs little memory [2]. Cost is a problem [3].", &pages()).bad());
+        assert!(!check("One fact about the moon landing of 1969 [1]. LLMs learn from text [1]. LoRA needs little memory [2]. Cost is a problem [3].", &pages(), "").bad());
     }
 
     #[test]
     fn facts_without_a_number_are_looked_up() {
         let text = "Language models learn from text and have billions of parameters.\n1. LoRA needs little memory, and it was released as version 1.101.0.\nBuild a small tool first.\n- Try it with 50 examples.";
-        let c = check(text, &pages());
+        let c = check(text, &pages(), "");
         assert_eq!(c.text(), "Language models learn from text and have billions of parameters [1].\n1. LoRA needs little memory, and it was released as version 1.101.0 [2].\nBuild a small tool first.\n- Try it with 50 examples.");
         assert_eq!((c.right, c.wrong.len()), (2, 0));
 
         // From a real answer of a small model that wrote from memory.
         let c = check("Here is an overview.\n### **4. Gemma 2 (2B)**\n*   **Primary Strength:** Very low memory footprint on a single consumer GPU.\n*   **Technical Specs:**\n    *   **Context Window:** 512 tokens.\n    *   **Window of the next one:** Supports up to 128K tokens.\n\
-                       ### What you can do\nBuild a small tool with LoRA.", &pages());
+                       ### What you can do\nBuild a small tool with LoRA.", &pages(), "");
         assert_eq!((c.right, c.wrong.len()), (0, 3), "{:?}", c.wrong);
         assert_eq!(c.true_text(), "Here is an overview.\n### What you can do\nBuild a small tool with LoRA.");
-        assert!(made_up("1969", &pages()) && !made_up("16", &pages()) && !made_up("1000", &pages()) && !made_up(&Local::now().format("%Y").to_string(), &pages()));
+        let asked = Set::of("best phone under 20000, or 30k");
+        for (word, want) in [("1969", true), ("16", false), ("1000", false), ("1K", false), (&Local::now().format("%Y").to_string(), false), ("20,000", false), ("20K", false), ("30,000", false), ("40,000", true), ("128K", true)] {
+            assert_eq!(made_up(word, &pages(), &asked), want, "{word}");
+        }
         assert_eq!(topics("# A big one\ntext\n**Costs of it**\n- x"), "- A big one\n- Costs of it");
         assert_eq!(sentences("1. Go there. It is **good.** e.g. now!"), ["1. Go there.", " It is **good.** e.g.", " now!"]);
     }
@@ -385,14 +401,14 @@ mod tests {
 **QLoRA** specifically loads the model in **4 bits**, allowing a 7 billion parameter model to be adapted on a single card with **8 to 12 GB** of memory [3].\n### **Local Deployment**\nOpen models like Qwen, Llama, Gemma, and Mistral can run on normal computers using tools like **llama.cpp** and formats like **.gguf**. \
 Quantization stores parameters with **4 bits** instead of 16, making a 9 billion parameter model about **four times smaller** and costing little quality.\n### **Costs and Hardware**\nTraining a leading model costs **tens to hundreds of millions of dollars**, mostly for graphics cards and electricity. \
 Running a model costs money for every token, with output tokens costing **three to five times more** than input tokens.\n### **Language Support**\nA major limitation is the **tokenizer**: a sentence in Telugu often needs **three to six times more tokens** than the same sentence in English, which makes it slower and more expensive [9].\n\
-### **Next Steps and Product Ideas**\nIf you are building a product, start with a finished model and good instructions. Before building, collect **fifty real tasks with correct answers** to use as a test set after every change [10].", &pages);
+### **Next Steps and Product Ideas**\nIf you are building a product, start with a finished model and good instructions. Before building, collect **fifty real tasks with correct answers** to use as a test set after every change [10].", &pages, "");
         println!("{}\n{} right, {:?}", good.text(), good.right, good.wrong);
         assert!(good.wrong.is_empty() && good.right >= 6);
 
         let memory = check("### **1. Qwen (Qwen2.5)**\n*   **Primary Strength:** Exceptional performance across a wide range of tasks, including complex reasoning, code generation, and multilingual support.\n*   **Technical Specs:**\n    *   **Parameters:** 250 billion (Qwen2.5-72B) or 100 billion (Qwen2.5-72B-Instruct).\n\
     *   **Context Window:** Supports up to 128K tokens.\n### **2. Llama 3.1 (8B)**\n*   **Weaknesses:** Smaller parameter count (8 billion) limits its ability to handle complex multi-step reasoning tasks compared to larger models.\n*   **Technical Specs:**\n    *   **Parameters:** 8 billion [3].\n\
     *   **Context Window:** Supports up to 256K tokens.\n    *   **Training:** Trained on a large dataset of high-quality text [8].\n### **4. Gemma 2 (2B)**\n*   **Weaknesses:** Extremely limited context window (512 tokens) and poor performance on long documents or complex logic.\n\
-### **What You Can Do Next**\n*   **Mitigate Hallucinations:** Implement a verification step where the system checks the answers of the model.", &pages);
+### **What You Can Do Next**\n*   **Mitigate Hallucinations:** Implement a verification step where the system checks the answers of the model.", &pages, "");
         println!("{}\n{} right, {:#?}\n-----\n{}", memory.text(), memory.right, memory.wrong, memory.true_text());
         assert!(memory.bad() && memory.right == 0 && !["250", "128K", "256K", "512", "Llama"].iter().any(|w| memory.true_text().contains(w)));
     }

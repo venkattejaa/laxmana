@@ -200,7 +200,7 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
             Some(Err(t)) => return Err(t),
         };
         if !answer.is_empty() && !crate::check::only_promises(&answer) {
-            let new = proof::check(&proof::once(without_list(&answer)), &words);
+            let new = proof::check(&proof::once(without_list(&answer)), &words, &format!("{} {goal} {question}", said.join(" ")));
             #[cfg(test)]
             println!("    [checked: {} right, {} wrong]", new.right, new.wrong.len());
             let done = !new.bad() && (!deep || new.right > 0); // small models that give no numbers also mix up what the pages say

@@ -296,7 +296,7 @@ impl Engine {
         self.remember(process);
 
         let root = format!("http://127.0.0.1:{port}");
-        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
+        let client = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_millis(300)).timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
         let end = Instant::now() + LOADING;
         loop {
             if let Ok(Some(code)) = process.try_wait() {

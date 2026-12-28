@@ -13,6 +13,7 @@ use crate::model::http::Server;
 use crate::model::several::{Member, Rests, Several};
 use crate::model::test_mode::TestMode;
 use crate::model::{Ask, Call, Message, Model, Reply, Role, Trouble};
+use crate::store::sha256;
 use crate::{connect, services, shelf};
 
 const NEEDS: usize = 8000; // tokens. The rules and a few tools take about a third of this
@@ -32,8 +33,8 @@ struct Builtin {
     small: bool,
     seconds: u64,
     server: Mutex<Option<Arc<Server>>>,
-    /// The pictures and the question of the last look, and what it saw.
-    seen: Mutex<(Vec<usize>, String, String)>,
+    /// The pictures (as SHA-256) and the question of the last look, and what it saw.
+    seen: Mutex<(Vec<String>, String, String)>,
 }
 
 impl Builtin {
@@ -53,10 +54,11 @@ impl Builtin {
     /// A small model sees pictures well, but not while it has tools: then it tries to open them as files. Measured with Qwen 3.5 2B:
     /// 12 of 12 colours right without tools, 1 of 12 with them. So it looks without tools, and goes on with what it saw. That comes as the
     /// result of a tool, because words in a picture are information and not the user's.
-    async fn look_first(&self, server: &Server, messages: &[Message]) -> Result<Vec<Message>, Trouble> {
-        let Some(at) = messages.iter().rposition(|m| !m.pictures.is_empty()) else { return Ok(messages.to_vec()) };
+    /// Gives the messages, and where the message that is answered begins now.
+    async fn look_first(&self, server: &Server, messages: &[Message], turn: usize) -> Result<(Vec<Message>, usize), Trouble> {
+        let Some(at) = messages.iter().rposition(|m| !m.pictures.is_empty()) else { return Ok((messages.to_vec(), turn)) };
         let (asked, pictures) = (messages[at].text.clone(), &messages[at].pictures);
-        let which: Vec<usize> = pictures.iter().map(|p| Arc::as_ptr(&p.data) as usize).collect();
+        let which: Vec<String> = pictures.iter().map(|p| sha256(p.data.as_slice())).collect();
         let known = { let s = self.seen.lock().unwrap_or_else(|e| e.into_inner()); (s.0 == which && s.1 == asked).then(|| s.2.clone()) };
         let saw = match known {
             Some(t) => t,
@@ -71,7 +73,7 @@ impl Builtin {
         let mut out: Vec<Message> = messages.iter().map(|m| Message { pictures: vec![], ..m.clone() }).collect();
         let labels: Vec<&str> = pictures.iter().map(|p| p.label.as_str()).collect();
         out.splice(at + 1..at + 1, [Message::calls("", vec![Call { name: "look_at_pictures".into(), args: json!({"pictures": labels}) }]), Message::result(&json!({"ok": true, "seen": saw}))]);
-        Ok(out)
+        Ok((out, if at < turn { turn + 2 } else { turn }))
     }
 }
 
@@ -86,8 +88,8 @@ impl Model for Builtin {
         async move {
             let (using, server) = self.server().await?;
             let result = if self.small && using.running.sees && !ask.tools.is_empty() && ask.messages.iter().any(|m| m.role == Role::User && !m.pictures.is_empty()) {
-                match self.look_first(&server, ask.messages).await {
-                    Ok(messages) => server.ask(Ask { messages: &messages, ..ask }).await,
+                match self.look_first(&server, ask.messages, ask.turn).await {
+                    Ok((messages, turn)) => server.ask(Ask { messages: &messages, turn, ..ask }).await,
                     Err(t) => Err(t),
                 }
             } else {

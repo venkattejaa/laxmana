@@ -112,6 +112,14 @@ mod tests {
         [text("tokenizer.chat_template"), TEXT.to_le_bytes().into(), text(t)].concat()
     }
 
+    /// Reads only the start of the file. LAXMANA_TEST_GGUF is a real model.
+    #[test]
+    #[ignore = "needs a model file"]
+    fn a_real_file() {
+        let start = std::time::Instant::now();
+        println!("sign {:?} after {} ms", forgotten_sign(Path::new(&std::env::var("LAXMANA_TEST_GGUF").unwrap())), start.elapsed().as_millis());
+    }
+
     #[test]
     fn a_forgotten_sign_is_found() {
         let numbers = [text("x.list"), LIST.to_le_bytes().into(), 5u32.to_le_bytes().into(), 3u64.to_le_bytes().into(), vec![0; 12]].concat();
