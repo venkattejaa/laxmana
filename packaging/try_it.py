@@ -3,6 +3,7 @@ changes the computer it runs on:
 
     uv run --frozen --group page python packaging/try_it.py"""
 
+import contextlib
 import functools
 import http.server
 import json
@@ -171,6 +172,26 @@ def opens_as_an_app():
     step("opens in a window of its own")
 
 
+@contextlib.contextmanager
+def window_with(options: str):
+    """Starts the window's browser with these options. GitHub runs everything as administrator, and then WebView2 listens only to a
+    policy for the whole computer, not to an environment variable."""
+    import winreg
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments", 0,
+                            winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as k:
+        winreg.SetValueEx(k, EXE.name, 0, winreg.REG_SZ, options)
+        try:
+            yield
+        finally:
+            winreg.DeleteValue(k, EXE.name)
+
+
+def reachable(port: int) -> bool:
+    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 1):
+        return True
+    return False
+
+
 def asks_about_the_microphone(app: subprocess.Popen, port: int):
     """In Laxmana's words, again after a no, and not again after a yes. The microphone is one that Edge plays."""
     import ctypes
@@ -196,6 +217,7 @@ def asks_about_the_microphone(app: subprocess.Popen, port: int):
         user32.EnumWindows(each, 0)
         return found and found[0]
 
+    until(lambda: reachable(port), 30, "the window's browser did not open its port for tests")
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
         page = browser.contexts[0].pages[0]
@@ -216,13 +238,13 @@ def asks_about_the_microphone(app: subprocess.Popen, port: int):
 def opens_in_its_window():
     """The same on Windows. The server writes into the log which window opened the page."""
     began, port = time.monotonic(), 47930
-    app = subprocess.Popen([EXE], env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS":
-                                       f"--remote-debugging-port={port} --use-fake-device-for-media-stream"})
-    until(lambda: "own window opened the page" in (DATA / "laxmana.log").read_text(encoding="utf-8", errors="replace")
-          if (DATA / "laxmana.log").exists() else False, 90, "the window did not show the page")
-    print(f"        the page was in the window after {time.monotonic() - began:.1f} s")
-    asks_about_the_microphone(app, port)
-    quit_app()
+    with window_with(f"--remote-debugging-port={port} --use-fake-device-for-media-stream"):
+        app = subprocess.Popen([EXE])
+        until(lambda: "own window opened the page" in (DATA / "laxmana.log").read_text(encoding="utf-8", errors="replace")
+              if (DATA / "laxmana.log").exists() else False, 90, "the window did not show the page")
+        print(f"        the page was in the window after {time.monotonic() - began:.1f} s")
+        asks_about_the_microphone(app, port)
+        quit_app()
     step("opens in a window of its own")
 
 
