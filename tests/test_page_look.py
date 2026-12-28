@@ -13,6 +13,11 @@ OWN = "document.title"
 THEME = "document.documentElement.dataset.theme"
 
 
+def test_the_font_comes_from_laxmana_itself(page):
+    fonts = "document.fonts.ready.then(() => [...document.fonts].map(f => f.family + ' ' + f.status))"
+    assert page.evaluate(fonts) == ["Figtree loaded"]
+
+
 def test_a_theme_stays_and_the_system_can_choose(page):
     look = page.locator("html")
     for scheme in ("light", "dark"):  # the dark one is Laxmana's own look, whatever the system has

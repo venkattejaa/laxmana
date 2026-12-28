@@ -7,7 +7,8 @@
 - While a model loads, the chat waits for it. It never goes to a cloud model in your list just because the disk is slow.
 - **On a Mac, Laxmana is an app like any other**, with its own window and an icon in the Dock. Before, it opened a page in the browser.
 - The Mac download explains what to do when macOS says "Laxmana" Not Opened.
-- **A new look**: the ribbon of the logo fills the start page, near-black unless you choose another theme.
+- **A new look**: the ribbon of the logo fills the start page, near-black unless you choose another theme. Its letters are Figtree, a free font that comes with
+  Laxmana, so no page ever asks a font service.
 
 **Fixed**
 

@@ -60,6 +60,8 @@
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 html, body { height: 100%; }
+/* Figtree, under the SIL Open Font License in figtree-license.txt. It is here, so that no page ever asks a font service. */
+@font-face { font-family: Figtree; src: url(/figtree.ttf) format("truetype"); font-weight: 300 900; font-display: block; }
 :root { --text: Figtree, "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", Ubuntu, system-ui, sans-serif; --title: Figtree, "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", Ubuntu, system-ui, sans-serif;
   --well: var(--soft); --key: color-mix(in srgb, var(--fg) 11%, transparent); --left: 56px; --right: 44px; }
 body { margin: 0; overflow: hidden; background: var(--bg); color: var(--fg); font: 17px/1.55 var(--text); }

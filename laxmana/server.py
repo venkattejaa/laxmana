@@ -25,7 +25,7 @@ from .router import Rests
 from .store import Store
 
 WEB = Path(__file__).parent / "web"
-PUBLIC = {("GET", "/"), ("GET", "/app.js"), ("GET", "/theme.js"), ("GET", "/app.css"), ("POST", "/api/pair")}
+PUBLIC = {("GET", "/"), ("GET", "/app.js"), ("GET", "/theme.js"), ("GET", "/app.css"), ("GET", "/figtree.ttf"), ("POST", "/api/pair")}
 SESSION = r"^[\w\-]{1,64}$"
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 PAIR_SECONDS = 300
@@ -92,7 +92,7 @@ class AuthMiddleware:
                 message["headers"] = [*message["headers"],
                     (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"),
-                    (b"content-security-policy", b"default-src 'none'; script-src 'self'; style-src 'self'; "
+                    (b"content-security-policy", b"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
                      b"connect-src 'self'; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")]
             await send(message)
 
@@ -230,6 +230,10 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     @app.get("/app.css")
     async def style():
         return FileResponse(WEB / "app.css")
+
+    @app.get("/figtree.ttf")
+    async def font():
+        return FileResponse(WEB / "figtree.ttf", media_type="font/ttf")
 
     @app.get("/api/status")
     async def status(request: Request):
