@@ -12,7 +12,7 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from laxmana import agent, context, engine, models, pictures, providers
+from laxmana import agent, context, engine, models, pictures, providers, readers
 from laxmana.config import Settings
 from laxmana.server import Bus, State, create_app
 from test_pictures import png
@@ -174,6 +174,17 @@ def test_a_timer_waits_as_long_as_you_said(desk):
     print("asked for:", [(c["tool"], c["args"]) for c in desk.cards()])
     for r in desk.client.get("/api/reminders").json():
         print("due in", round(r["due"] - time.time()), "seconds:", r)
+
+
+def test_why_is_it_slow(desk, monkeypatch):
+    big = {(n, 0.0): (name, size * 2**30, 0.0, 0.0) for n, (name, size) in enumerate([("chrome", 1)] * 30 + [("notes", 2), ("Laxmana", 1)])}
+    monkeypatch.setattr(readers, "_programs", lambda: big)
+    monkeypatch.setattr(readers, "WINDOWS", True)
+    use(desk)
+    said = str(desk.say("Why is this computer slow?"))
+    print("why:", said)
+    if os.environ.get("LAXMANA_LLAMA_MODEL"):  # the smallest one is only there to be quick
+        assert "chrome" in said.lower() and "memory" in said.lower()
 
 
 def test_it_gives_the_memory_back_and_wakes_up(desk, monkeypatch):

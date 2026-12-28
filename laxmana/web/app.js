@@ -288,7 +288,7 @@ function hello() {
   const last = chats.find((c) => c.id !== session && c.title);
   box.id = "hello";
   title.append(hour < 5 || hour > 16 ? "Good evening." : hour < 12 ? "Good morning." : "Good afternoon.", el("br"), "What do you need?");
-  write("How is this laptop doing?");
+  write("Why is this computer slow?");
   write("Find my newest notes");
   if (last) idea(`Go on with “${last.title}”`, () => openChat(last.id)); else write("Remind me tomorrow at 9:00 to ");
   box.append(title, el("p", "Talk or type. I read your documents on my own, and I ask before I change anything, use an app or visit a web page."), tries);
