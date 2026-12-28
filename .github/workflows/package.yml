@@ -29,7 +29,7 @@ jobs:
           name: laxmana-windows
           path: dist/*
           if-no-files-found: error
-      - run: uv run --frozen python packaging/try_it.py
+      - run: uv run --frozen --group page python packaging/try_it.py
   mac:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -45,7 +45,7 @@ jobs:
           name: laxmana-mac
           path: dist/*
           if-no-files-found: error
-      - run: uv run --frozen python packaging/try_it.py
+      - run: uv run --frozen --group page python packaging/try_it.py
       - name: What the window looks like
         if: always()
         run: |  # small, so that it can be looked at without a download

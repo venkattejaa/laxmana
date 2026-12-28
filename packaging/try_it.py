@@ -1,7 +1,7 @@
 """Installs the finished download like a user would, uses it, updates it and removes it. For GitHub's computers only, because it
 changes the computer it runs on:
 
-    uv run --frozen python packaging/try_it.py"""
+    uv run --frozen --group page python packaging/try_it.py"""
 
 import functools
 import http.server
