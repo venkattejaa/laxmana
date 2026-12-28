@@ -78,6 +78,7 @@ def _in_words(content: str) -> str:
 class OpenAIProvider:
     """Any server that speaks OpenAI's language"""
     streams = True
+    watches = False  # for a small model that repeats itself without end
     tries = 3
     retry_wait = 3.0  # seconds
     name = "The model server"
@@ -100,15 +101,16 @@ class OpenAIProvider:
     def _hide(self, text: str) -> str:
         return redact(text.replace(self.key, "[REDACTED]") if self.key else text)
 
-    async def complete(self, messages, tools, show=None, final=False) -> Reply:
+    async def complete(self, messages, tools, show=None, final=False, more: dict = {}) -> Reply:
         """show(text) gets the answer so far, again and again while it is written. An empty text means it starts again. final: it
-        should answer now and use no more tools. Some servers want them named all the same, as long as the chat has calls."""
+        should answer now and use no more tools. Some servers want them named all the same, as long as the chat has calls. more:
+        settings for this request only."""
         messages, most = context.tidy(messages), self.most
         while True:
             if not most and any(p.new for m in messages for p in m.get("pictures", ())):
                 raise Unavailable(f"{self.model} can't look at pictures. Press the Model button to choose or add a model that can.", "blind")
             fitting = pictures.fewer(messages, most)
-            body = {"model": self.model, "messages": [pictures.parts(m) for m in fitting], **self.limits, **self.extra}
+            body = {"model": self.model, "messages": [pictures.parts(m) for m in fitting], **self.limits, **self.extra, **more}
             if tools:
                 body |= {"tools": tools, "tool_choice": "none" if final else "auto"}
             if show and self.streams:
@@ -187,7 +189,7 @@ class OpenAIProvider:
 
     async def _read(self, r, show) -> dict:
         """Puts a streamed answer back together, so the rest works as if it had come in one piece."""
-        text, calls, reason, done, last, thought = "", [], None, False, float("-inf"), False
+        text, calls, reason, done, last, thought, stuck = "", [], None, False, float("-inf"), False, False
         async with aclosing(_lines(r)) as lines:
             async for line in lines:
                 kind, _, data = line.partition(":")
@@ -209,13 +211,16 @@ class OpenAIProvider:
                         reason = choice.get("finish_reason") or reason
                 except UNREADABLE:
                     raise _cant_read(data) from None
+                if self.watches and (_repeats(text) or _repeats("".join(c["function"]["name"] + c["function"]["arguments"] for c in calls))):
+                    reason, stuck = "length", True  # it would go on like this to the end of its room
+                    break
                 if show and time.monotonic() - last >= SHOW_EVERY:
                     if seen := visible(text, self.text_calls):
                         show(seen)
                         last = time.monotonic()
         if not (done or reason):  # it broke off, so a call in it may be only half there
             raise httpx.RemoteProtocolError("the answer has no end")
-        return {"message": {"content": text, "tool_calls": calls, "reasoning": thought}, "finish_reason": reason}
+        return {"message": {"content": text, "tool_calls": calls, "reasoning": thought}, "finish_reason": reason, "stuck": stuck}
 
     def _reply(self, choice: dict, raw: str) -> Reply:
         try:
@@ -223,8 +228,13 @@ class OpenAIProvider:
         except UNREADABLE:
             raise _cant_read(raw or json.dumps(choice)) from None
         if choice.get("finish_reason") == "length":
+            if whole := reply.calls[:-1]:  # only the last one is cut. The others are good, and after them it can go on
+                return Reply(reply.text, [c for i, c in enumerate(whole) if (c.name, c.args) not in [(b.name, b.args) for b in whole[:i]]])
+            if choice.get("stuck"):
+                raise _Stuck
             if reply.calls or not reply.text.strip():
-                raise RuntimeError(f"the model ran out of room ({self.max_tokens} tokens) before finishing")
+                raise RuntimeError(f"{self.model} used all its room for one answer ({self.max_tokens:,} tokens) and did not finish. Ask for a "
+                                   "smaller part, or press the Model button to choose another model.")
             reply.text += "\n\n[cut short: the model reached its length limit]"
         return reply
 
@@ -233,6 +243,7 @@ class LocalProvider(OpenAIProvider):
     """A model on this computer. Its server decides how much it can take in, and quietly cuts off the start of anything
     longer, which is where the tools and rules are. So ask the server first."""
     NEEDS = 8000  # the tools and rules take about half of this
+    watches = True
 
     def __init__(self, base_url: str, model: str, **options):
         super().__init__(base_url, model, text_calls=True, max_tokens=1024, **options)
@@ -240,6 +251,16 @@ class LocalProvider(OpenAIProvider):
         self.base_url, self.asked, self.looked = base_url, float("-inf"), False
 
     async def complete(self, messages, tools, show=None, final=False) -> Reply:
+        for more in ({}, UNSTUCK):
+            try:
+                return await self._complete(messages, tools, show, final, more)
+            except _Stuck:
+                if show:
+                    show("")
+        raise RuntimeError(f"{self.model} got stuck and said the same thing again and again, twice. Ask in other words, or press the "
+                           "Model button to choose another model.")
+
+    async def _complete(self, messages, tools, show, final, more) -> Reply:
         if final:
             tools = []  # some servers here ignore tool_choice, and small models use what they see
         if not self.looked and any(m.get("pictures") for m in messages):
@@ -247,7 +268,7 @@ class LocalProvider(OpenAIProvider):
             if await connect.sees_pictures(self.base_url, self.model) is False:  # some would just ignore them
                 self.most = 0
         try:
-            return await super().complete(messages, tools, show)
+            return await super().complete(messages, tools, show, more=more)
         except _ThoughtTooLong:
             pass
         # Some models think first, and with little room even a simple question leaves none for the answer.
@@ -255,8 +276,8 @@ class LocalProvider(OpenAIProvider):
             show("")
         self.extra = {"reasoning_effort": "none"}  # Ollama knows this. Most other servers ignore it
         try:
-            return await super().complete(messages, tools, show)
-        except _ThoughtTooLong:
+            return await super().complete(messages, tools, show, more=more)
+        except (_ThoughtTooLong, _Stuck):
             pass
         except Unavailable:
             raise
@@ -351,6 +372,20 @@ class BuiltinProvider(LocalProvider):
 
 class _ThoughtTooLong(Exception):
     pass
+
+
+class _Stuck(Exception):
+    """It repeats itself."""
+
+
+UNSTUCK = {"repeat_penalty": 1.1}  # llama.cpp, LM Studio and Ollama know this
+LOOP = 1200  # letters
+
+
+def _repeats(text: str) -> bool:
+    """The end is the same up to 150 letters, at least eight times in a row, for longer than anybody would write that on purpose."""
+    end = text[-LOOP:]
+    return len(end) == LOOP and any(end.startswith(end[n:]) for n in range(1, LOOP // 8 + 1))
 
 
 REFUSALS = (400, 404, 413, 415, 422, 500)

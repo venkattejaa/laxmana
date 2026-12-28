@@ -137,8 +137,56 @@ def test_an_error_in_the_middle_is_reported_without_secrets():
 
 def test_running_out_of_room_is_reported():
     assert "cut short" in ask(sse(chunks({"content": "partial"}, "length")))[1].text
-    with pytest.raises(RuntimeError, match="ran out of room"):
+    with pytest.raises(RuntimeError, match="used all its room"):
         ask(sse(chunks({"tool_calls": [call("run_command", {"command": "x"})]}, "length")))
+
+
+def local(*responses):
+    """The same with a model on this computer: what it was asked, what the user was shown, and the reply."""
+    asked, shown, left = [], [], list(responses)
+
+    def server(request):
+        asked.append(json.loads(request.content))
+        return left.pop(0)
+    p = providers.LocalProvider("http://model.test/v1", "Tiny", retry_wait=0, transport=httpx.MockTransport(server))
+    try:
+        return asked, shown, asyncio.run(p.complete([{"role": "user", "content": "hi"}], [], shown.append))
+    except RuntimeError as e:
+        return asked, shown, e
+
+
+def test_whole_calls_before_a_cut_one_are_used_once():
+    a, b = call("read_file", {"path": "a.txt"}, "1"), call("read_file", {"path": "b.txt"}, "2")
+    cut = {"id": "4", "type": "function", "function": {"name": "write_file", "arguments": '{"path": "c.txt", "content": "Dear'}}
+    reply = ask(sse(chunks({"content": "Let me look.", "tool_calls": [a, b, a, cut]}, "length")))[1]
+    assert [(c.name, c.args) for c in reply.calls] == [("read_file", {"path": "a.txt"}), ("read_file", {"path": "b.txt"})]
+
+
+@pytest.mark.parametrize("message", [
+    {"content": "Sure. " + "\n" * 9000}, {"content": "Look: " + "and then the file " * 900},
+    {"tool_calls": [{"id": "1", "function": {"name": "search_files", "arguments": '{"query": "' + "tesseract " * 900}}]}])
+def test_a_model_that_repeats_itself_is_stopped_and_gets_one_more_try(message):
+    stuck = chunks(message, "length")
+    asked, shown, reply = local(sse(stuck), sse(chunks({"content": "It draws a cube."})))
+    assert reply.text == "It draws a cube." and shown[-1] == "It draws a cube." and "" in shown
+    assert "repeat_penalty" not in asked[0] and asked[1]["repeat_penalty"] > 1
+    assert max(map(len, shown)) < 1500  # stopped long before the end
+    asked, _, problem = local(sse(stuck), sse(stuck))
+    assert len(asked) == 2 and "Tiny got stuck" in str(problem) and "Model button" in str(problem)
+
+
+def test_the_same_call_again_and_again_counts_once():
+    many = [call("list_dir", {"path": "Documents"}, str(n)) for n in range(200)]
+    asked, _, reply = local(sse(chunks({"tool_calls": many}, "length")))
+    assert [(c.name, c.args) for c in reply.calls] == [("list_dir", {"path": "Documents"})] and len(asked) == 1
+
+
+def test_long_answers_are_not_taken_for_a_loop():
+    table = "\n".join(f"| {n} | {n * n} | {'-' * 40} |" for n in range(200))
+    for text in ("=" * 1100, table, "".join(f"def f{n}():\n    return {n}\n\n\n" for n in range(200))):
+        assert local(sse(chunks({"content": text})))[2].text == text.strip()
+    # A model from a service is not watched. It pays for its own mistakes, and big ones do not make this one.
+    assert ask(sse(chunks({"content": "ha" * 2000})))[1].text == "ha" * 2000
 
 
 def test_a_server_that_cannot_stream_with_tools_is_asked_again():

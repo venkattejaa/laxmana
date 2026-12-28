@@ -5,6 +5,9 @@
 - **"Why is my laptop slow?"** Laxmana now sees which programs use the most memory and processor time, and finds the reason itself, so a
   small model gets it right too. Its own share is in the list. Because a program chooses its own name, Laxmana asks before it saves
   anything to its memory after such a look.
+- A small model that gets stuck and repeats itself is stopped after a few seconds, and tried once more in another way. Before, it used
+  up all its room, and the answer was only "the model ran out of room (4096 tokens) before finishing". If a call for a tool is cut
+  short, the whole calls before it are still used.
 - After an update, a button shows once what is new. If an update does not start, Laxmana says so after three minutes, and you can try again.
 - On a Mac, "Update now" quits Laxmana and starts the new version. In 0.3.1 it stopped halfway, so there is no Mac file of 0.3.1.
 

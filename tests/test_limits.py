@@ -44,10 +44,10 @@ def test_slow_and_unreachable_models_give_clear_errors():
 
 
 def test_running_out_of_tokens_is_reported():
-    with pytest.raises(RuntimeError, match="ran out of room"):
+    with pytest.raises(RuntimeError, match="used all its room"):
         ask(answer({"content": ""}, "length"))
     cut_call = {"tool_calls": [{"id": "1", "function": {"name": "run_command", "arguments": '{"command": "Remove-'}}]}
-    with pytest.raises(RuntimeError, match="ran out of room"):
+    with pytest.raises(RuntimeError, match="used all its room"):
         ask(answer(cut_call, "length"))
     assert "cut short" in ask(answer({"content": "partial"}, "length")).text
 
