@@ -188,9 +188,10 @@ def test_an_update_is_announced_and_only_the_button_installs_it(page, laxmana):
     place = page.locator("#updates")
     expect(place).to_contain_text(f"You have {package.__version__}. Laxmana knows of no newer version.")
     expect(page.locator("#newer")).to_be_hidden()
-    place.get_by_role("checkbox").uncheck()
-    expect(place.get_by_role("checkbox")).not_to_be_checked()
+    with page.expect_response("**/api/update/automatic"):
+        place.get_by_role("checkbox").uncheck()
     assert new.wanted is False
+    expect(place.get_by_role("checkbox")).not_to_be_checked()
     place.get_by_role("button", name="Look now").click()
     expect(place).to_contain_text(f"Laxmana 9.9.9 is out. You have {package.__version__}.")
     page.get_by_role("button", name="Close").click()
