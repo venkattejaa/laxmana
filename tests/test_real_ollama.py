@@ -70,6 +70,14 @@ class Desk:
         print(f"> {text[:80]!r}\n< {said}")
         return said[-1]
 
+    def ask_for(self, tool, task, approve=False):
+        """Until the model asks to use this tool. A very small one sometimes talks about it instead, and that is not Laxmana's fault."""
+        for n in range(4):
+            self.say(task, approve=approve, chat=f"{tool}-{approve}-{n}")
+            if self.cards() and self.cards()[0]["tool"] == tool:
+                return
+        raise AssertionError(f"it never asked to use {tool}")
+
     def cards(self):
         return [e["approval"] for e in self.events if e["type"] == "approval"]
 
@@ -103,9 +111,9 @@ def test_answers_appear_while_they_are_written_and_a_no_counts(ollama, desk):
 
     file = desk.state.settings.roots[0] / "hello.txt"
     task = "Use write_file to create hello.txt with the text: hi"
-    desk.say(task)
-    assert desk.cards()[0]["tool"] == "write_file" and not file.exists()
-    desk.say(task, approve=True, chat="another")  # after a no in the same chat, a small model may think it still counts
+    desk.ask_for("write_file", task)
+    assert not file.exists()
+    desk.ask_for("write_file", task, approve=True)  # in another chat: after a no, a small model may think it still counts
     assert file.read_text().strip() == "hi"
 
 

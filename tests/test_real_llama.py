@@ -115,9 +115,9 @@ def test_a_no_and_a_yes(desk):
     use(desk)
     file = desk.state.settings.roots[0] / "hello.txt"
     task = "Use write_file to create hello.txt with the text: hi"
-    desk.say(task)
-    assert desk.cards()[0]["tool"] == "write_file" and not file.exists()
-    desk.say(task, approve=True, chat="another")
+    desk.ask_for("write_file", task)
+    assert not file.exists()
+    desk.ask_for("write_file", task, approve=True)  # in another chat: after a no, a small model may think it still counts
     assert file.read_text().strip() == "hi"
     for name, words in (("note", "meet Ravi at five"), ("todo", "buy rice")):  # and nothing of what Laxmana adds itself
         desk.say(f"Use write_file to create {name}.txt with the text: {words}", approve=True, chat=name)
