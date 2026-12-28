@@ -14,6 +14,7 @@ A new look, on the laptop and the phone.
 - Fixed: a message or a request that came at the very moment a chat was being opened could stay invisible until the page was loaded again.
 - **Harder to trick:** some browsers show two pages side by side, and name the window after only one of them. If the other one was Laxmana's
   own page, a model could ask to work in that window, where the **Allow once** button is. Such a window is now off limits.
+- Fixed: the first time Laxmana read a browser window, it saw the browser's own buttons but not the page.
 
 ## 0.2.0 (28 December 2026)
 

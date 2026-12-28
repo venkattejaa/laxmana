@@ -104,7 +104,11 @@ public static class LaxmanaUia {
 
   static List<string> Describe(AutomationElement root) {
     var items = Collect(root);
-    if (items.Count < 8) { Thread.Sleep(1000); items = Collect(root); }  // browsers build this on first request
+    if (items.Count < 8) { Thread.Sleep(1000); items = Collect(root); }  // some windows build this on first request
+    // Browsers, and apps made like them, first show only their own buttons. The page comes a moment after the first request.
+    string kind = root.Current.ClassName;
+    if (kind.StartsWith("Chrome_WidgetWin") || kind.StartsWith("Mozilla"))
+      for (int tries = 0; tries < 5 && !items.Any(i => i.Type == "Document"); tries++) { Thread.Sleep(400); items = Collect(root); }
     if (ShowsBlocked(items)) throw new Exception(OffLimits);
     var lines = new List<string>();
     foreach (var i in items) {

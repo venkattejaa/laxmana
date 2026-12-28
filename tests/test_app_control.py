@@ -249,6 +249,31 @@ def test_real_window_with_laxmanas_page_next_to_another_one(form, opens, then):
 
 
 @real
+def test_real_browser_page_is_there_at_the_first_look():
+    """Also checks what the rule about two pages in one window relies on: a browser names each page after its title."""
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+    title = f"Dosa prices {uuid.uuid4().hex[:8]}"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=False, args=["--disable-gpu", "--window-size=500,400", "--window-position=20,20"])
+        try:
+            page = browser.new_page()
+            page.set_content(f"<!doctype html><title>{title}</title><h1>Today</h1><button>Next</button>")
+            for _ in range(50):
+                if any(title in w.title for w in app_control.open_windows()):
+                    break
+                time.sleep(0.2)
+            args = {"window": title, **app_control.prepare_window({"window": title})}
+            r = app_control.read_window(args, None, threading.Event())
+            assert r["ok"] and f'Document "{title}"' in r["controls"] and 'Button "Next"' in r["controls"], r
+            page.evaluate("document.querySelector('button').textContent = 'Allow once'")
+            time.sleep(1)
+            r = app_control.read_window(args, None, threading.Event())
+            assert not r["ok"] and "off limits" in json.dumps(r) and "Next" not in json.dumps(r), r
+        finally:
+            browser.close()
+
+
+@real
 def test_real_window_button_that_opens_a_dialog(form):
     r = form(step("click", "Button", "Ask"))
     assert r["new_windows"] == ["Question"], r
