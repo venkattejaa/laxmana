@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from laxmana import agent, gate, paths, providers
+from laxmana import agent, context, gate, paths, providers
 from laxmana.config import Settings
 from laxmana.store import Store
 
@@ -170,7 +170,7 @@ def test_history_is_newest_and_not_duplicated(env):
             seen.extend(messages)
             return providers.Reply("ok")
     asyncio.run(agent.Agent(P(), g, g.store, events.append).turn("s", "latest"))
-    contents = [m["content"].split("\n\n<background>")[0] for m in seen]
+    contents = [context.without_background(m["content"]) for m in seen]
     assert contents.count("latest") == 1 and "m49" in contents and "m0" not in contents
 
 

@@ -127,7 +127,7 @@ class Agent:
         for a in actions:
             a["params"] = set(tools[a["tool"]].params) - {"steps"} if a["tool"] in tools else set()
         messages = [{"role": "system", "content": system}, *history,
-                    {"role": "user", "content": text + context.background(actions, time.strftime("%H:%M")), **self._pictures(media, True)}]
+                    {"role": "user", "content": context.with_background(text, actions, time.strftime("%H:%M")), **self._pictures(media, True)}]
         turn_start = len(messages) - 1
         messages += context.known(text, self.store.recall(text))
 

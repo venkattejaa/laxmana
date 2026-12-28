@@ -48,7 +48,7 @@ class FakeProvider:
             last = messages[-3]  # the user's message, in front of the lookup and its result
         if last["role"] == "tool":
             return Reply(_in_words(last["content"]))
-        said = last["content"].split("\n\n<background>")[0]
+        said = context.without_background(last["content"])
         for prefix, name, arg in (("run:", "run_command", "command"), ("read:", "read_file", "path")):
             if said.lower().startswith(prefix):
                 return Reply("", [Call("fake-1", name, {arg: said[len(prefix):].strip()})])

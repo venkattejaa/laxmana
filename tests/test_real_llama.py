@@ -119,6 +119,11 @@ def test_a_no_and_a_yes(desk):
     assert desk.cards()[0]["tool"] == "write_file" and not file.exists()
     desk.say(task, approve=True, chat="another")
     assert file.read_text().strip() == "hi"
+    for name, words in (("note.txt", "meet Ravi at five"), ("todo.txt", "buy rice")):  # and nothing of what Laxmana adds itself
+        desk.say(f"Use write_file to create {name} with the text: {words}", approve=True, chat=name)
+        wrote = file.with_name(name)
+        assert not wrote.exists() or "background" not in wrote.read_text() and "time now" not in wrote.read_text()
+        print(name, "->", wrote.read_text() if wrote.exists() else "not written")
 
 
 def test_a_picture_reaches_the_model(desk, monkeypatch):

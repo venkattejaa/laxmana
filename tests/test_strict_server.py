@@ -11,7 +11,7 @@ import time
 import httpx
 import pytest
 
-from laxmana import agent, gate, providers
+from laxmana import agent, gate
 from laxmana.config import Settings
 from laxmana.providers import OpenAIProvider
 from laxmana.store import Store
@@ -135,7 +135,7 @@ def test_odd_names_and_arguments(world):
 
 
 def without_clock(text):
-    return re.sub(r"\n\n<background>\nThe time now: \d\d:\d\d\n</background>", "", text)
+    return re.sub(r"<background>\nThe time now: \d\d:\d\d\n</background>\n\n", "", text)
 
 
 def test_the_rules_are_the_same_in_the_next_minute(world, monkeypatch):
