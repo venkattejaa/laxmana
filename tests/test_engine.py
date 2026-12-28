@@ -246,9 +246,19 @@ def test_the_graphics_card(tmp_path):
     assert Engine(tmp_path, None, command=FAKE).graphics() == 8151
 
 
+@pytest.mark.parametrize("name, real", [
+    ("NVIDIA GeForce RTX 5050 Laptop GPU", True), ("Apple M2 Pro", True), ("Intel(R) Arc(TM) A770 Graphics", True), ("AMD Radeon RX 7600M XT", True),
+    ("AMD Radeon RX 6600", True), ("Intel(R) UHD Graphics 770", False), ("Intel(R) Iris(R) Xe Graphics", False), ("Intel(R) Graphics", False),
+    ("AMD Radeon(TM) Graphics", False), ("AMD Radeon 780M Graphics", False), ("AMD Radeon Vega 8 Graphics (RADV RAVEN)", False),
+    ("llvmpipe (LLVM 19.1, 256 bits)", False)])
+def test_graphics_inside_the_processor_do_not_count(name, real):
+    assert (not engine.BUILT_IN.search(name)) == real
+
+
 def test_which_model_fits_best():
     assert [models.best(mb) for mb in (0, 3000, 4000, 8151, 9999, 24000)] == [
         "qwen3.5-2b", "qwen3.5-2b", "qwen3.5-2b", "qwen3.5-4b", "qwen3.5-4b", "qwen3.5-9b"]
+    assert models.best(10_922) == "qwen3.5-4b"  # a Mac with 16 GB, where other programs need memory too
 
 
 # Downloads
@@ -420,6 +430,7 @@ def until(what, seconds=20):
 
 
 def test_one_press_downloads_loads_and_answers(desk):
+    until(lambda: desk.get("/api/builtin").json()["models"][0]["best"])  # as soon as it has looked at the graphics card
     before = desk.get("/api/builtin").json()
     assert before["there"] and before["used"] == "" and [(m["id"], m["here"], m["best"]) for m in before["models"]] == [("tiny", False, True)]
     assert desk.post("/api/builtin/tiny").json() == {"ok": True}

@@ -109,7 +109,8 @@ class State:
         self.gate = Gate(settings, self.store, self.bus.publish)
         self.shelf = models.Shelf(settings, self.bus.publish)
         self.engine = engine.Engine(settings.data_dir, self.shelf.files, self.bus.publish, self.gate.private)
-        self.graphics: int | None = None  # MB, asked once
+        self.graphics: int | None = None  # MB, once it is known
+        self.looking: asyncio.Task | None = None
         self.wanted = ""  # the download that will be used as soon as it is here
         self.agent = Agent(provider, self.gate, self.store, self.bus.publish)
         self.rests = Rests()
@@ -301,11 +302,19 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
             work(state.engine.stop())  # gives its memory back
         return now
 
-    def work(job):
+    def work(job) -> asyncio.Task:
         """Goes on without the page that asked for it."""
         task = asyncio.create_task(job)
         state.jobs.add(task)
         task.add_done_callback(state.jobs.discard)
+        return task
+
+    async def look_at_graphics():
+        try:
+            state.graphics = await asyncio.to_thread(state.engine.graphics)
+        except OSError:
+            state.graphics = 0
+        state.bus.publish({"type": "builtin"})
 
     async def warm(id: str):
         """Loads the model now, so that the first question does not have to wait for it."""
@@ -317,11 +326,8 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         """The models that Laxmana can run itself, and how far a download or the loading is."""
         owner(request)
         e, s = state.engine, state.shelf
-        if state.graphics is None:
-            try:
-                state.graphics = await asyncio.to_thread(e.graphics)
-            except OSError:
-                state.graphics = 0
+        if state.looking is None:  # that takes a moment, so the page does not wait for it
+            state.looking = work(look_at_graphics())
         used = [state.settings.builtin_model] if state.settings.provider == "builtin" else []
         return {"there": e.there, "state": e.state, "problem": s.problem or e.problem, "failed": s.failed or e.id, "getting": s.progress(),
                 "used": used[0] if used else "", "models": await asyncio.to_thread(s.describe, state.graphics)}

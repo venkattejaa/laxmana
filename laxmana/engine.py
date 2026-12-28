@@ -30,6 +30,8 @@ LOADING = 600  # seconds. A slow disk needs minutes for a big model
 # Settings of the user's own llama.cpp could switch on its tools or open it to the network. Keys are nobody's business.
 NOT_FOR_IT = re.compile(r"^(LLAMA|GGML|MTMD|HF|HUGGING)|KEY|TOKEN|SECRET|PASS|CREDENTIAL", re.I)
 NO_MEMORY = re.compile(r"out of memory|OutOf\w*Memory|failed to allocate|unable to allocate|bad_alloc|insufficient memory|cannot allocate", re.I)
+# Graphics inside the processor say how much of the computer's memory they could take, but they are much slower than a real card.
+BUILT_IN = re.compile(r"\b(UHD|Iris|HD)\b.*Graphics|Intel\(R\) Graphics|Radeon(\(TM\))? (Vega \d+ )?Graphics|Radeon(\(TM\))? \d{3}M\b|llvmpipe", re.I)
 TOO_NEW = re.compile(r"unknown model architecture|unknown pre-tokenizer|unsupported model", re.I)
 
 
@@ -212,4 +214,5 @@ class Engine:
             proc.kill()
             proc.communicate()
             return 0
-        return max((int(n) for n in re.findall(r"^\s+\w+: .+ \((\d+) MiB", said, re.M)), default=0)
+        found = re.findall(r"^\s+\w+: (.+) \((\d+) MiB", said, re.M)
+        return max((int(size) for name, size in found if not BUILT_IN.search(name)), default=0)

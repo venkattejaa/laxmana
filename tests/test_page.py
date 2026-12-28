@@ -503,7 +503,7 @@ def test_a_model_on_this_computer_is_found_and_used(page, laxmana, passwords, mo
     monkeypatch.setattr(connect, "LOCAL", {"Ollama": ollama.server_port})
     laxmana.settings.nvidia_url = "http://127.0.0.1:9/v1"  # nothing answers there, which must not get in the way
     page.locator("#connect").click()
-    here = page.locator("#panel section", has_text="On this computer")
+    here = page.locator("#panel section", has_text="From Ollama or LM Studio")
     here.get_by_label("Model", exact=True).select_option("qwen3:8b")
     here.get_by_role("button", name="Use this model").click()
     expect(page.locator("#panel")).to_be_hidden()
@@ -549,7 +549,7 @@ def test_backups_can_be_added_moved_and_removed(page, laxmana, passwords, model_
     monkeypatch.setattr(connect, "LOCAL", {"Ollama": ollama.server_port})
     laxmana.settings.nvidia_url = "http://127.0.0.1:9/v1"
     page.locator("#connect").click()
-    here, order = (page.locator("#panel section", has_text=t) for t in ("On this computer", "Who answers"))
+    here, order = (page.locator("#panel section", has_text=t) for t in ("From Ollama or LM Studio", "Who answers"))
     here.get_by_label("Model", exact=True).select_option("one:8b")
     here.get_by_role("button", name="Use this model").click()
     page.locator("#connect").click()

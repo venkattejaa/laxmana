@@ -250,6 +250,7 @@ function show() {
     : waiting ? ["waiting", "Waiting for your answer"]
     : recording ? ["listening", "Listening"]
     : running ? ["working", "Working: " + step.dataset.words]
+    : loads() ? ["thinking", "Loading " + model.name.replace("This computer: ", "")]
     : draft?.isConnected ? ["thinking", "Answering"]
     : busy.has(session) ? ["thinking", "Thinking"]
     : speechSynthesis.speaking || sound ? ["speaking", "Speaking"]
@@ -291,7 +292,8 @@ function hello() {
   write("Find my newest notes");
   if (last) idea(`Go on with “${last.title}”`, () => openChat(last.id)); else write("Remind me tomorrow at 9:00 to ");
   box.append(title, el("p", "Talk or type. I read your documents on my own, and I ask before I change anything, use an app or visit a web page."), tries);
-  if (model.provider === "fake") {
+  if (model.provider === "fake" && builtin?.there) firstModel(box);
+  else if (model.provider === "fake") {
     const b = el("button", "Connect a model", "main");
     b.onclick = connect;
     box.replaceChildren(el("h2", "Connect a model to start"), el("p", "Laxmana needs an AI model to understand you. Use one on this computer, or one in the cloud. Until then this is test mode, which only repeats what you type."), b);
@@ -467,6 +469,7 @@ function handle(e) {
   if (e.type === "idle") busy.delete(e.session_id);
   if (e.type === "notice") return say("note", e.detail);
   if (e.type === "update") return askUpdate();
+  if (e.type === "builtin") return askBuiltin();
   if (e.type === "paired") {
     if ($("start-pairing")) phonePanel(); // takes the used code away and shows the new phone
     return say("note", "Phone paired: " + e.name);
@@ -508,6 +511,144 @@ const plain = ({ provider, model, url }) => (provider === "local" ? { provider, 
 async function setBackups(list, place) {
   try { showModel(await api("POST", "/api/backups", { backups: list.map(plain) })); fillOrder(); }
   catch (e) { place.append(problem(e.message)); }
+}
+
+// The models that Laxmana runs itself. One press downloads a model, loads it and uses it.
+let builtin = null, asked = 0;
+const gb = (bytes) => (bytes / 1e9).toFixed(1) + " GB";
+const loads = () => builtin?.state === "loading" && model.provider === "builtin";
+async function askBuiltin() {
+  const mine = ++asked, before = builtin;
+  let now;
+  try { now = await api("GET", "/api/builtin"); } catch { return; }
+  if (mine !== asked) return; // a newer answer is on its way
+  builtin = now;
+  // A download that has ended switches to its model by itself.
+  if (now.used !== (model.provider === "builtin" ? model.model : "")) try { showModel((await api("GET", "/api/status")).model); } catch { /* the next event asks again */ }
+  if (before && now.problem && now.problem !== before.problem && !$("hello")) say("note", now.problem);
+  fillBuiltin();
+  if (model.provider === "fake" && $("hello") && !moved($("hello"))) { $("hello").remove(); hello(); }
+  show();
+}
+// While a download goes on, only its bar moves. Everything else stays as it is, with the keyboard where it was.
+const face = () => JSON.stringify([builtin.state, builtin.used, builtin.problem, builtin.getting?.id, builtin.models.map((m) => [m.id, m.here, m.best])]);
+function moved(box) {
+  if (box.dataset.face !== face()) return false;
+  const way = box.querySelector(".way"), g = builtin.getting;
+  if (way) {
+    const bar = way.querySelector("progress");
+    bar.max = g.size;
+    bar.value = g.have;
+    way.querySelector("span").textContent = { checking: "Checking the file…", waiting: "The connection broke. Trying again…" }[g.step]
+      || `${gb(g.have)} of ${gb(g.size)}`;
+  }
+  return true;
+}
+function onItsWay() {
+  const box = el("div", undefined, "way"), bar = el("progress"), line = el("div", undefined, "line"), stop = el("button", "Stop");
+  bar.setAttribute("aria-label", "Download");
+  stop.onclick = () => { stop.disabled = true; api("POST", "/api/builtin/stop").catch(() => { stop.disabled = false; }); };
+  line.append(el("span"), stop);
+  box.append(bar, line);
+  return box;
+}
+const getModel = (m, place) => async (ev) => {
+  ev.currentTarget.disabled = true;
+  place.querySelector(".problem")?.remove();
+  try { await api("POST", "/api/builtin/" + m.id); } catch (e) { ev.target.disabled = false; place.append(problem(e.message)); }
+};
+const getting = (m) => (m.part ? "Go on with the download" : "Download") + " · " + gb(m.size - m.part);
+
+// The first thing somebody sees who has no model yet.
+function firstModel(box) {
+  const g = builtin.getting, here = builtin.models.find((m) => m.here), best = builtin.models.find((m) => m.best), m = here || best;
+  const nodes = [el("h2", "Choose a model to start")], other = el("button", "Other models"), line = el("div", undefined, "line");
+  const why = "It runs inside Laxmana, so nothing you write leaves this computer.";
+  if (g) nodes.push(el("p", `Getting ${builtin.models.find((x) => x.id === g.id).name}. It answers as soon as it is here.`), onItsWay());
+  else {
+    if (m) {
+      const go = el("button", here ? "Use " + m.name : getting(m), "main");
+      go.onclick = here ? () => useModel({ provider: "builtin", model: m.id }, box) : getModel(m, box);
+      line.append(go);
+    }
+    nodes.push(el("p", here ? `${m.name} is already here. ${why}` : m ? `${m.name} suits this computer best. ${why}` : "Looking at what this computer can run…"));
+  }
+  other.onclick = connect;
+  line.append(other);
+  nodes.push(line);
+  if (builtin.problem) nodes.push(problem(builtin.problem));
+  box.replaceChildren(...nodes);
+  box.dataset.face = face();
+  moved(box);
+}
+
+function fillBuiltin() {
+  const box = $("builtin");
+  if (!box || !builtin || moved(box)) return;
+  if (!builtin.there) {
+    return box.replaceChildren(el("p", "This copy of Laxmana came without llama.cpp, so it can't run a model itself. The installers have it. If you started Laxmana from the source, run this once and start it again:"),
+      el("pre", "uv run python packaging/llama.py"));
+  }
+  const nodes = [el("p", "One press downloads a model, and Laxmana runs it here. Nothing you write leaves this computer.")];
+  const button = (label, work, cls) => { const b = el("button", label, cls); b.onclick = work; return b; };
+  for (const m of builtin.models) {
+    const card = el("div", undefined, "pick"), text = el("div"), name = el("b", m.name), all = el("div", undefined, "buttons"), choice = { provider: "builtin", model: m.id };
+    card.dataset.id = m.id;
+    if (m.best) name.append(el("small", "Best for this computer"));
+    text.append(name, el("p", m.about + (m.here && m.size ? ` ${m.own ? "·" : "Takes"} ${gb(m.size)}` : ""), "quiet"));
+    card.append(text);
+    if (builtin.getting?.id === m.id) card.append(onItsWay());
+    else {
+      if (builtin.used === m.id) all.append(el("span", builtin.state === "loading" ? "Loading…" : "In use", "quiet"));
+      else if (m.here) {
+        all.append(button("Use", () => useModel(choice, card), m.best ? "main" : ""));
+        if (model.provider !== "fake" && !(model.backups || []).some((b) => b.provider === "builtin" && b.model === m.id)) {
+          all.append(button("Add as backup", () => setBackups([...(model.backups || []), choice], card)));
+        }
+        all.append(button(m.own ? "Forget" : "Delete", async () => {
+          if (!m.own && !confirm(`Delete ${m.name} from this computer? You can download it again.`)) return;
+          try { await api("DELETE", "/api/builtin/" + m.id); } catch (e) { card.append(problem(e.message)); }
+        }));
+      } else if (m.own) {
+        all.append(el("span", "The file is gone", "quiet"), button("Forget", () => api("DELETE", "/api/builtin/" + m.id).catch((e) => card.append(problem(e.message)))));
+      } else {
+        const b = button(getting(m), getModel(m, card), m.best ? "main" : "");
+        b.disabled = !!builtin.getting;
+        all.append(b);
+      }
+      card.append(all);
+    }
+    nodes.push(card);
+  }
+  if (builtin.problem) nodes.push(problem(builtin.problem));
+  const from = el("p", "The files come from ", "quiet");
+  from.append(outside("huggingface.co", "https://huggingface.co/unsloth"), ". Qwen made these models, and everybody may use them (Apache 2.0). llama.cpp runs them.");
+  nodes.push(from);
+  box.replaceChildren(...nodes);
+  box.dataset.face = face();
+  moved(box);
+}
+
+// A model file from somewhere else. It is only used when somebody chooses it here.
+function ownFile() {
+  const all = el("details"), box = el("div"), where = el("input"), go = el("button", "Use this file"), line = el("div", undefined, "line");
+  const use = async (path) => {
+    all.querySelector(".problem")?.remove();
+    try { await useModel({ provider: "builtin", model: (await api("POST", "/api/builtin/own", { path })).id }, all); } catch (e) { all.append(problem(e.message)); }
+  };
+  where.placeholder = mac ? "/Users/you/Downloads/model.gguf" : "C:\\Users\\you\\Downloads\\model.gguf";
+  where.setAttribute("aria-label", "Where the model file is");
+  go.onclick = () => use(where.value);
+  where.onkeydown = (ev) => { if (ev.key === "Enter") go.click(); };
+  line.append(where, go);
+  all.append(el("summary", "Use a model file you already have"), box, line,
+    el("p", "Any .gguf file made for llama.cpp. It stays where it is. Only use files from people you trust.", "quiet"));
+  all.ontoggle = async () => {
+    if (!all.open || box.childNodes.length) return;
+    try { box.replaceChildren(...(await api("GET", "/api/builtin/nearby")).map((f) => row(`${f.name}  (${gb(f.size)})`, "Use", () => use(f.path)))); }
+    catch (e) { box.replaceChildren(problem(e.message)); }
+  };
+  return all;
 }
 
 // Who answers, and who takes over when that one can't.
@@ -573,7 +714,7 @@ async function fillLocal(box, address = "") {
   }
   if (wrong) nodes.push(problem(wrong));
   else if (!found.length) nodes.push(el("p", address ? "No model server answered at that address."
-    : "None found. Install Ollama or LM Studio, download a model that can use tools, start its server, then scan again."));
+    : "None found. You don't need one of these apps. If you use one, download a model that can use tools in it, start its server, then scan again."));
   const where = el("input"), again = el("button", "Scan again"), line = el("div", undefined, "line");
   where.placeholder = "Other address, such as 127.0.0.1:9000";
   where.setAttribute("aria-label", "Address of another model server on this computer");
@@ -670,12 +811,16 @@ async function fillCloud(place, wanted) {
 
 function connect() {
   mark("show-models");
-  const here = el("div"), cloud = el("div"), test = el("div"), off = el("button", "Use test mode");
+  const inside = el("div"), here = el("div"), cloud = el("div"), test = el("div"), off = el("button", "Use test mode");
+  inside.id = "builtin";
   off.onclick = () => useModel({ provider: "fake" }, test);
   test.append(el("p", "Repeats what you type, and understands run: and read:. Nothing leaves this computer."), off);
   order = el("div");
-  open("Models", part("Who answers", order), part("On this computer", here), part("In the cloud", cloud), part("Test mode, no AI", test));
+  open("Models", part("Who answers", order), part("Inside Laxmana", inside, ...(builtin?.there ? [ownFile()] : [])),
+    part("From Ollama or LM Studio", here), part("In the cloud", cloud), part("Test mode, no AI", test));
   fillOrder();
+  if (builtin) fillBuiltin(); else inside.append(el("p", "Loading…"));
+  askBuiltin();
   fillLocal(here);
   fillCloud(cloud);
 }
@@ -748,6 +893,7 @@ async function reload(tries = 5) {
   show();
   $("status").textContent = "Connected" + (status.phone_access ? ", phone access on" : "");
   askUpdate();
+  askBuiltin();
 }
 
 // The link is new on every start, so an old tab or a bookmark ends up here.

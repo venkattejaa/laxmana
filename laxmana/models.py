@@ -52,7 +52,7 @@ MODELS = {
                         "unsloth/Qwen3.5-4B-GGUF", "e87f176479d0855a907a41277aca2f8ee7a09523", (
         File("Qwen3.5-4B-Q4_K_M.gguf", 2_740_937_888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"),
         File("mmproj-F16.gguf", 672_423_616, "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864"))),
-    "qwen3.5-9b": Model("Qwen 3.5 9B", "The best answers of the three. For a strong graphics card or a Mac with much memory.", 10_000,
+    "qwen3.5-9b": Model("Qwen 3.5 9B", "The best answers of the three. For a strong graphics card, or a Mac with 24 GB or more.", 11_500,
                         "unsloth/Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5", (
         File("Qwen3.5-9B-Q4_K_M.gguf", 5_680_522_464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"),
         File("mmproj-F16.gguf", 918_166_080, "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"))),
@@ -129,8 +129,9 @@ class Shelf:
         eyes = [p for p in path.parent.glob("*.gguf") if "mmproj" in p.name.lower()]
         return path, eyes[0] if len(eyes) == 1 else None  # with more, nobody can tell which one belongs to it
 
-    def describe(self, graphics: int) -> list[dict]:
-        fits, out = best(graphics), []
+    def describe(self, graphics: int | None) -> list[dict]:
+        """None: nobody knows yet what the graphics card can do, so none of them is the best one."""
+        fits, out = "" if graphics is None else best(graphics), []
         for id, m in MODELS.items():
             here = self.here(id)
             part = 0 if here else sum(self._size(self._path(id, f)) or self._size(self._part(id, f)) for f in m.files)
