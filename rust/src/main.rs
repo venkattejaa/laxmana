@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use laxmana::config::{Settings, usual_data_dir};
 use laxmana::server::{Laxmana, serve};
-use laxmana::{clock, services, tools};
+use laxmana::{clock, tools};
 
 const HELP: &str = "Laxmana, a personal assistant that runs on your computer.
 
@@ -38,10 +38,8 @@ async fn run(mut settings: Settings, port: Option<u16>, open: bool) -> Result<()
     // Before anything is printed, so that a second Laxmana never says that it is running.
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await
         .with_context(|| format!("Port {port} can't be used. If Laxmana is already running, use its page. To use another port, add --port {}", port.saturating_add(10)))?;
-    settings.provider = "fake".into(); // until this version can start a model
-    let keys = services::all_keys(&settings);
     let laxmana = Laxmana::open(settings)?;
-    laxmana.assistant.gate.world.private.write().unwrap_or_else(|e| e.into_inner()).extend(keys);
+    let engine = laxmana.engine.clone();
     let link = format!("http://127.0.0.1:{port}/#{}", laxmana.token);
     println!("Laxmana is running. Open this link on this computer, and keep it private:\n  {link}");
     let reminders = tokio::spawn(clock::run(laxmana.assistant.clone()));
@@ -52,5 +50,6 @@ async fn run(mut settings: Settings, port: Option<u16>, open: bool) -> Result<()
         let _ = tokio::signal::ctrl_c().await;
     }).await?;
     reminders.abort();
+    engine.stop().await; // gives the memory back
     Ok(())
 }

@@ -26,7 +26,7 @@ impl Site {
         let base = dunce::canonicalize(dir.path()).unwrap();
         std::fs::create_dir_all(base.join("Documents")).unwrap();
         std::fs::create_dir_all(base.join("data")).unwrap();
-        let laxmana = Laxmana::open(Settings { roots: vec![base.join("Documents")], data_dir: base.join("data"), approval_seconds: 10, ..Default::default() }).unwrap();
+        let laxmana = Laxmana::with(Settings { roots: vec![base.join("Documents")], data_dir: base.join("data"), approval_seconds: 10, ..Default::default() }, env!("CARGO_BIN_EXE_fake-llama").into()).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (_end, ends) = tokio::sync::oneshot::channel();
@@ -194,7 +194,8 @@ async fn a_phone_can_chat_but_not_change_settings() {
     let site = Site::open().await;
     let phone = site.laxmana.assistant.store.add_device("Phone").unwrap();
     for (method, path) in [("DELETE", "/api/sessions/main"), ("GET", "/api/now"), ("GET", "/api/files"), ("POST", "/api/files/restore"), ("GET", "/api/instructions"), ("POST", "/api/instructions"),
-                           ("POST", "/api/model"), ("GET", "/api/services"), ("GET", "/api/builtin"), ("GET", "/api/voice"), ("GET", "/api/update"), ("GET", "/api/phone"), ("GET", "/api/devices"),
+                           ("POST", "/api/model"), ("GET", "/api/services"), ("POST", "/api/services"), ("DELETE", "/api/services/own-x"), ("POST", "/api/backups"), ("GET", "/api/models/local"), ("GET", "/api/models/groq"), ("POST", "/api/keys/groq"), ("DELETE", "/api/keys/groq"),
+                           ("GET", "/api/builtin"), ("GET", "/api/builtin/nearby"), ("POST", "/api/builtin/stop"), ("POST", "/api/builtin/own"), ("POST", "/api/builtin/qwen3.5-2b"), ("DELETE", "/api/builtin/qwen3.5-2b"), ("GET", "/api/voice"), ("GET", "/api/update"), ("GET", "/api/phone"), ("GET", "/api/devices"),
                            ("DELETE", "/api/devices/1"), ("POST", "/api/pair/start")] {
         let r = site.raw(&phone, method, path, "{}").await;
         assert_eq!(r.status().as_u16(), 403, "{method} {path}");
@@ -253,6 +254,65 @@ async fn a_message_during_an_answer_is_added_to_it() {
     assert_eq!((first, second), (json!({"started": true}), json!({"started": false, "added": true})));
     site.event("idle").await;
     assert!(!site.laxmana.assistant.gate.world.settings().roots[0].join("a.txt").exists());
+}
+
+#[tokio::test]
+async fn a_model_on_this_computer_is_chosen_and_answers() {
+    let site = Site::open().await;
+    let dir = site.laxmana.assistant.gate.world.settings().data_dir;
+    let file = |name: &str| { let p = dir.join(name); std::fs::write(&p, "GGUF").unwrap(); json!({"path": p}) };
+    let (_, first) = site.ask("POST", "/api/builtin/own", file("First.gguf")).await;
+    let (_, second) = site.ask("POST", "/api/builtin/own", file("Second.gguf")).await;
+    assert_eq!((&first["id"], &second["id"]), (&json!("own-first"), &json!("own-second")));
+    assert_eq!(site.ask("POST", "/api/builtin/own", json!({"path": "C:\\none.gguf"})).await.0, 422);
+
+    let (status, now) = site.ask("POST", "/api/model", json!({"provider": "builtin", "model": "own-first"})).await;
+    assert_eq!((status, now["name"].as_str()), (200, Some("This computer: First")));
+    site.ask("POST", "/api/chat", json!({"session_id": "main", "text": "What is the capital of France?"})).await;
+    site.event("idle").await;
+    let (_, m) = site.ask("GET", "/api/sessions/main/messages", Value::Null).await;
+    assert!(m[1]["content"].as_str().unwrap().starts_with("I heard "), "{m}");
+    let (_, b) = site.ask("GET", "/api/builtin", Value::Null).await;
+    assert!(b["there"] == true && b["state"] == "ready" && b["used"] == "own-first" && b["models"].as_array().unwrap().len() == 5, "{b}");
+    assert!(!b.to_string().contains("127.0.0.1"), "neither the address nor the key of the engine");
+
+    // The second one as a backup. What is in use can't be removed.
+    let (_, now) = site.ask("POST", "/api/backups", json!({"backups": [{"provider": "builtin", "model": "own-second"}, {"provider": "builtin", "model": "own-second"}]})).await;
+    assert_eq!(now["backups"].as_array().map(Vec::len), Some(1));
+    for id in ["own-first", "own-second"] {
+        assert_eq!(site.ask("DELETE", &format!("/api/builtin/{id}"), Value::Null).await.0, 409);
+    }
+    assert_eq!(site.ask("POST", "/api/backups", json!({"backups": []})).await.0, 200);
+    assert_eq!(site.ask("DELETE", "/api/builtin/own-second", Value::Null).await.0, 200);
+    assert!(dir.join("Second.gguf").exists(), "only forgotten");
+
+    // Refused choices change nothing.
+    for (choice, want) in [(json!({"provider": "builtin", "model": "own-second"}), 409), (json!({"provider": "groq", "model": "x"}), 409), (json!({"provider": "nobody", "model": "x"}), 422),
+                           (json!({"provider": "local", "model": "x", "url": "http://192.168.1.9:80"}), 422)] {
+        assert_eq!(site.ask("POST", "/api/model", choice.clone()).await.0, want, "{choice}");
+    }
+    assert_eq!(site.ask("POST", "/api/keys/groq", json!({"key": "short"})).await.0, 422);
+    assert_eq!(site.ask("GET", "/api/status", Value::Null).await.1["model"]["name"], "This computer: First");
+
+    // It is remembered, and test mode gives the memory back.
+    let kept = Settings::load(&dir).unwrap();
+    assert_eq!((kept.provider.as_str(), kept.builtin_model.as_str()), ("builtin", "own-first"));
+    site.ask("POST", "/api/model", json!({"provider": "fake"})).await;
+    site.laxmana.engine.stop().await;
+    assert_eq!(site.ask("GET", "/api/builtin", Value::Null).await.1["state"], "off");
+}
+
+#[tokio::test]
+async fn services_of_the_user() {
+    let site = Site::open().await;
+    let (_, new) = site.ask("POST", "/api/services", json!({"url": "https://api.example.com/v1"})).await;
+    assert_eq!(new["id"], "own-api-example-com-v1");
+    assert_eq!(site.ask("POST", "/api/services", json!({"url": "http://api.example.com/v1"})).await.0, 422);
+    let (_, all) = site.ask("GET", "/api/services", Value::Null).await;
+    assert!(all.as_array().unwrap().iter().any(|s| s["own"] == true && s["name"] == "api.example.com" && s["keys"] == json!([])));
+    assert_eq!(site.ask("DELETE", "/api/services/groq", Value::Null).await.0, 404);
+    assert_eq!(site.ask("DELETE", "/api/services/own-api-example-com-v1", Value::Null).await.0, 200);
+    assert_eq!(site.ask("GET", "/api/models/own-api-example-com-v1", Value::Null).await.0, 404);
 }
 
 #[tokio::test]

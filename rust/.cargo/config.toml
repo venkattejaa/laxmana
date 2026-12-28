@@ -1,0 +1,3 @@
+# Tests and trial runs never look at the keys that are saved on this computer.
+[env]
+LAXMANA_TEST_NO_KEYS = "1"

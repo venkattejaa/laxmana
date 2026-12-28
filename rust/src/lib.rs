@@ -1,12 +1,16 @@
 //! Laxmana: a personal assistant that runs on your computer. docs/design.md explains how the parts work together.
 
+pub mod brain;
 pub mod bus;
 #[cfg(test)]
 mod chats;
 pub mod check;
 pub mod clock;
 pub mod config;
+pub mod connect;
+pub mod engine;
 pub mod gate;
+pub mod gguf;
 pub mod ledger;
 pub mod model;
 pub mod pictures;

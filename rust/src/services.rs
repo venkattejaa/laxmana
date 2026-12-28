@@ -74,7 +74,7 @@ pub fn own(text: &str) -> Result<(String, String), String> {
 }
 
 /// The names its saved keys can have, oldest first.
-fn key_names(s: &Settings, service: &Service) -> Vec<String> {
+pub fn key_names(s: &Settings, service: &Service) -> Vec<String> {
     let mut names = vec![service.key.clone()];
     for n in s.keys.get(&service.id).into_iter().flatten() {
         if !names.contains(n) {

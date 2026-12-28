@@ -70,6 +70,12 @@ impl Server {
         }
     }
 
+    /// For a model that is known to see nothing.
+    pub fn without_pictures(self) -> Server {
+        self.learn(|h| h.pictures = 0);
+        self
+    }
+
     fn habits(&self) -> Habits {
         *self.habits.lock().unwrap_or_else(|e| e.into_inner())
     }

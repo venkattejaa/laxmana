@@ -5,7 +5,9 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, RwLock};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -21,13 +23,18 @@ use tokio::sync::mpsc::Receiver;
 
 use crate::bus::Bus;
 use crate::config::{Choice, Settings};
+use crate::engine::{Engine, usual_program};
 use crate::gate::Gate;
 use crate::ledger::Ledger;
+use crate::model::several::Rests;
 use crate::model::test_mode::TestMode;
+use crate::shelf::Shelf;
 use crate::store::{Store, now, random, sha256};
 use crate::tools::{self, World};
 use crate::work::Assistant;
 use crate::{pictures, safe, services};
+
+mod models;
 
 const PUBLIC: &[(&Method, &str)] = &[(&Method::GET, "/"), (&Method::GET, "/app.js"), (&Method::GET, "/theme.js"), (&Method::GET, "/app.css"), (&Method::GET, "/figtree.ttf"), (&Method::POST, "/api/pair")];
 const BIGGEST: usize = 1_000_000;
@@ -61,6 +68,18 @@ pub struct Laxmana {
     pub hosts: RwLock<HashSet<String>>,
     pub lan: RwLock<Option<Lan>>,
     pairing: Mutex<Pairing>,
+    pub engine: Arc<Engine>,
+    shelf: Arc<Shelf>,
+    rests: Arc<Rests>,
+    /// MB of the biggest graphics card, once somebody has looked.
+    graphics: Mutex<Option<u64>>,
+    looked: AtomicBool,
+    /// The model that will be used when its download is ready.
+    wanted: Mutex<String>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 type App = State<Arc<Laxmana>>;
@@ -68,13 +87,30 @@ type Answer = Result<Json<Value>, Fail>;
 
 impl Laxmana {
     pub fn open(settings: Settings) -> anyhow::Result<Arc<Laxmana>> {
+        Laxmana::with(settings, usual_program())
+    }
+
+    /// With another program in place of llama.cpp, for tests.
+    pub fn with(mut settings: Settings, llama: PathBuf) -> anyhow::Result<Arc<Laxmana>> {
+        let keys = services::all_keys(&settings);
+        settings.data_dir = dunce::canonicalize(&settings.data_dir)?;
         let store = Arc::new(Store::open(&settings.data_dir.join("laxmana.db"))?);
         let token = random(32);
-        let world = World::new(settings, store);
-        world.private.write().unwrap_or_else(|e| e.into_inner()).push(token.clone()); // so a copied link never reaches a model
-        let gate = Arc::new(Gate::new(Arc::new(world), Arc::new(Bus::default())));
+        let (world, bus) = (Arc::new(World::new(settings.clone(), store)), Arc::new(Bus::default()));
+        world.private.write().unwrap_or_else(|e| e.into_inner()).extend(keys.into_iter().chain([token.clone()])); // so a copied link never reaches a model
+        let shelf = Shelf::new(world.clone(), bus.clone());
+        let files = shelf.clone();
+        let engine = Engine::new(llama, Box::new(move |id| files.files(id)), world.clone(), bus.clone());
+        let rests = Arc::new(Rests::default());
+        let model = crate::brain::make(&settings, &engine, &rests, &bus).unwrap_or_else(|why| { // it starts all the same, because the page is where this is fixed
+            println!("Starting in test mode: {why}");
+            world.settings.write().unwrap_or_else(|e| e.into_inner()).provider = "fake".into();
+            Arc::new(TestMode)
+        });
+        let gate = Arc::new(Gate::new(world, bus));
         Ok(Arc::new(Laxmana {
-            assistant: Assistant::new(gate, Arc::new(TestMode)), token, hosts: RwLock::new(["127.0.0.1", "localhost"].map(str::to_owned).into()), lan: RwLock::default(), pairing: Mutex::default(),
+            engine, shelf, rests, graphics: Mutex::default(), looked: AtomicBool::new(false), wanted: Mutex::default(),
+            assistant: Assistant::new(gate, model), token, hosts: RwLock::new(["127.0.0.1", "localhost"].map(str::to_owned).into()), lan: RwLock::default(), pairing: Mutex::default(),
         }))
     }
 
@@ -243,9 +279,7 @@ pub fn router(s: Arc<Laxmana>) -> Router {
         .route("/api/files", get(changed_files))
         .route("/api/files/restore", post(restore))
         .route("/api/instructions", get(instructions).post(set_instructions))
-        .route("/api/model", post(set_model))
-        .route("/api/services", get(list_services))
-        .route("/api/builtin", get(builtin))
+        .merge(models::routes())
         .route("/api/voice", get(voices))
         .route("/api/update", get(update))
         .route("/api/phone", get(phone))
@@ -468,38 +502,6 @@ async fn set_instructions(State(s): App, _: Owner, In(t): In<Text>) -> Answer {
     at_most(&t.text, 2000, "the instructions")?;
     s.world().change(&["instructions"], |x| x.instructions = t.text.trim().to_owned())?;
     Ok(Json(json!({"text": s.world().settings().instructions})))
-}
-
-async fn set_model(State(s): App, _: Owner, In(c): In<Choice>) -> Answer {
-    if c.provider != "fake" {
-        if c.model.trim().is_empty() {
-            return Err(wrong("choose a model"));
-        }
-        return Err(not_now("This version can't do that yet."));
-    }
-    if !s.assistant.busy_chats().is_empty() {
-        return Err(not_now("wait for the current answer first"));
-    }
-    s.world().change(&["provider"], |x| x.provider = "fake".into())?;
-    s.assistant.set_model(Arc::new(TestMode));
-    Ok(Json(services::describe(&s.world().settings())))
-}
-
-/// Which services there are and which keys are saved, by name and last letters only.
-async fn list_services(State(s): App, _: Owner) -> Answer {
-    let settings = s.world().settings();
-    let list = tokio::task::spawn_blocking(move || {
-        services::all(&settings).iter().map(|x| {
-            let keys: Vec<Value> = services::keys(&settings, x).iter().map(|(name, key)| json!({"name": name, "ends": crate::gate::end(key, 4)})).collect();
-            json!({"id": x.id, "name": x.name, "page": x.page, "own": x.own, "keys": keys})
-        }).collect::<Vec<_>>()
-    }).await.map_err(|e| Fail::from(anyhow::anyhow!(e)))?;
-    Ok(Json(json!(list)))
-}
-
-async fn builtin(State(s): App, _: Owner) -> Json<Value> {
-    let x = s.world().settings();
-    Json(json!({"there": false, "state": "off", "problem": "", "failed": "", "getting": null, "used": if x.provider == "builtin" { x.builtin_model } else { String::new() }, "models": []}))
 }
 
 async fn voices(_: Owner) -> Json<Value> {
