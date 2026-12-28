@@ -63,7 +63,7 @@ def leaves_old_requests(r: Run):
 
 
 def changes_course(r: Run):
-    volumes = [a["change"] for a in r.called("set_volume")]
+    volumes = [a["level"] for a in r.called("set_volume")]
     return need(volumes == ["20"], f"volume changes were {volumes}, expected only 20")
 
 

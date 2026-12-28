@@ -35,7 +35,7 @@ def _linux_programs(wayland: list[list[str]], other: list[list[str]]) -> list[li
 # Volume
 
 def check_volume(args) -> str | None:
-    if re.fullmatch(r"mute|unmute|up|down|100|[1-9]?[0-9]", args["change"]):
+    if re.fullmatch(r"mute|unmute|up|down|100|[1-9]?[0-9]", args["level"]):
         return None
     return "change must be 0 to 100, up, down, mute or unmute"
 
@@ -84,7 +84,7 @@ def volume_argv(system: str, change: str) -> list[str]:
 
 
 def set_volume(args, settings, cancel):
-    return _run(volume_argv(executor.OS, args["change"]), 20, cancel)
+    return _run(volume_argv(executor.OS, args["level"]), 20, cancel)
 
 
 # Clipboard

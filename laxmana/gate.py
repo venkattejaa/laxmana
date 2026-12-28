@@ -60,7 +60,7 @@ TOOLS: dict[str, Tool] = {
     "open_url": Tool("Open a web link in the laptop's browser.", {"url": 2000}, executor.open_url,
                      check=web_pages.check_link),
     "lock_screen": Tool("Lock the laptop.", {}, executor.lock_screen),
-    "set_volume": Tool("Change the volume: 0 to 100, up, down, mute or unmute.", {"change": 10}, desktop.set_volume,
+    "set_volume": Tool("Set the volume. level is a number from 0 to 100, or up, down, mute or unmute.", {"level": 10}, desktop.set_volume,
                        check=desktop.check_volume),
     "media_control": Tool("Control what is playing: play_pause, next, previous or stop.", {"action": 20},
                           desktop.media_control, check=desktop.check_media),

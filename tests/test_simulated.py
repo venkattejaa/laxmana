@@ -351,7 +351,7 @@ def test_every_tool_gives_an_answer_and_never_a_windows_call(make, system):
         "run_command": {"command": "ls"}, "run_admin": {"command": "ls"}, "write_file": {"path": "b.txt", "content": "x"},
         "edit_file": {"path": "a.txt", "old": "two", "new": "2"}, "restore_file": {"path": "a.txt"}, "delete_file": {"path": "b.txt"},
         "open_app": {"name": "Text Editor"}, "open_url": {"url": "https://example.com/"}, "lock_screen": {},
-        "set_volume": {"change": "30"}, "media_control": {"action": "next"}, "get_clipboard": {}, "set_clipboard": {"text": "x"},
+        "set_volume": {"level": "30"}, "media_control": {"action": "next"}, "get_clipboard": {}, "set_clipboard": {"text": "x"},
         "notify": {"title": "t", "message": "m"}, "screenshot": {}, "list_windows": {}, "read_window": {"window": "Notes"},
         "type_text": {"window": "Notes", "text": "x"}, "press_key": {"window": "Notes", "keys": "ctrl+s"},
         "do_steps": {"window": "Notes", "steps": json.dumps([{"do": "click", "type": "Button", "name": "OK"}])},
@@ -366,7 +366,7 @@ def test_every_tool_gives_an_answer_and_never_a_windows_call(make, system):
 @BOTH
 def test_volume(make, system):
     c = make(system)
-    seen = [(c.do("set_volume", change=x)["ok"], c.volume, c.muted) for x in ("95", "up", "0", "down", "mute", "unmute")]
+    seen = [(c.do("set_volume", level=x)["ok"], c.volume, c.muted) for x in ("95", "up", "0", "down", "mute", "unmute")]
     assert seen == [(True, 95, False), (True, 100, False), (True, 0, False), (True, 0, False), (True, 0, True), (True, 0, False)]
 
 

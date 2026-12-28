@@ -41,8 +41,8 @@ def test_longest_text_fits_on_a_windows_command_line():
 
 
 @pytest.mark.parametrize("tool,args,ok", [
-    ("set_volume", {"change": "55"}, True), ("set_volume", {"change": "mute"}, True), ("set_volume", {"change": "101"}, False),
-    ("set_volume", {"change": "5; calc"}, False), ("set_timer", {"after": "0 s", "message": "x"}, False),
+    ("set_volume", {"level": "55"}, True), ("set_volume", {"level": "mute"}, True), ("set_volume", {"level": "101"}, False),
+    ("set_volume", {"level": "5; calc"}, False), ("set_timer", {"after": "0 s", "message": "x"}, False),
     ("set_timer", {"after": "25 hours", "message": "x"}, False), ("set_timer", {"after": "-5 minutes", "message": "x"}, False),
     ("set_timer", {"after": "10", "message": "x"}, False), ("set_timer", {"after": "10 minutes; calc", "message": "x"}, False),
     ("set_timer", {"after": "10 minutes", "message": "x"}, True), ("set_timer", {"after": "24 hours", "message": "x"}, True),

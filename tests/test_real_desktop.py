@@ -130,11 +130,11 @@ def test_volume(do):
     if MAC and "output volume:missing value" in ask("osascript", "-e", "get volume settings"):
         pytest.skip("this Mac has no loudspeaker whose volume can be changed")
     for change, expected in (("40", 40), ("up", 50), ("down", 40), ("100", 100), ("up", 100), ("0", 0), ("30", 30)):
-        result = do("set_volume", change=change)
+        result = do("set_volume", level=change)
         assert result["ok"], result
         assert abs(volume()[0] - expected) <= 2, change
     for change in ("mute", "unmute"):
-        assert do("set_volume", change=change)["ok"]
+        assert do("set_volume", level=change)["ok"]
         assert volume()[1] == (change == "mute")
 
 

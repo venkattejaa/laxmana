@@ -34,6 +34,15 @@ def desk(tmp_path, shelf, monkeypatch):
     events, publish = [], Bus.publish
     monkeypatch.setattr(Bus, "publish", lambda self, e: (events.append(e), publish(self, e))[1])
     monkeypatch.setattr(models, "MODELS", {ID: SMALL if ID == "small" else models.MODELS[ID]})
+    complete = providers.BuiltinProvider.complete
+
+    async def seen(self, messages, tools, *more, **options):
+        if messages[-1]["role"] == "tool":
+            print("   result:", messages[-1]["content"][:200])
+        reply = await complete(self, messages, tools, *more, **options)
+        print("   model:", [(c.name, c.args) for c in reply.calls] or reply.text[:200])
+        return reply
+    monkeypatch.setattr(providers.BuiltinProvider, "complete", seen)
     (tmp_path / "files").mkdir()
     s = Settings(data_dir=tmp_path / "data", roots=[tmp_path / "files"], protected=[], owner="Asha")
     s.data_dir.mkdir()
