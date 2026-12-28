@@ -3,6 +3,7 @@ prints before it ends), sees, room, ends_after (answers) and says. What it was s
 
 import json
 import os
+import socketserver
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -66,4 +67,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer((option("--host"), int(option("--port"))), Handler).serve_forever()
+class Server(ThreadingHTTPServer):
+    def server_bind(self):  # Python's own one also asks the network for this computer's name. On a Mac that can take half a minute
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
+Server((option("--host"), int(option("--port"))), Handler).serve_forever()
