@@ -133,6 +133,18 @@ def page(browser, laxmana):
     assert [w for w in wrong if "Failed to load resource" not in w] == []
 
 
+def test_a_long_wait_shows_that_something_goes_on(page, laxmana):
+    answer = Answer()
+    laxmana.model.steps = [answer]
+    send(page, "hard question")
+    expect(page.locator("#doing")).to_have_text("Thinking")
+    page.evaluate("asked.set(session, Date.now() - 75_000)")
+    expect(page.locator("#doing")).to_have_text(re.compile(r"Thinking for 1:1\d\. Escape stops it"))
+    page.keyboard.press("Escape")
+    expect(page.locator("#doing")).to_have_text("Ready")
+    answer.done = True
+
+
 def command(text):
     return Reply("", [Call("c", "run_command", {"command": text})])
 

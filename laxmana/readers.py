@@ -2,7 +2,9 @@
 
 import contextlib
 import fnmatch
+import functools
 import os
+import platform
 import re
 import time
 from collections import deque
@@ -15,7 +17,7 @@ from . import paths, textfiles
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "site-packages"}
 WINDOWS = os.name == "nt"
 # Parts of Windows that nobody can close, in words that people and small models understand
-PARTS = {"svchost": "Windows services", "MsMpEng": "Windows virus scanner", "MemCompression": "Windows memory compression",
+PARTS = {"llama-server": "the AI model on this computer", "svchost": "Windows services", "MsMpEng": "Windows virus scanner", "MemCompression": "Windows memory compression",
          "dwm": "Windows desktop", "explorer": "Windows desktop", "SearchHost": "Windows search", "SearchIndexer": "Windows search",
          "vmmem": "Linux on Windows (WSL)", "vmmemWSL": "Linux on Windows (WSL)"}
 PART = 11_000  # characters of a file per call; the gate would cut the middle out of anything longer than 12,000
@@ -208,6 +210,19 @@ def _most(amounts) -> list[tuple[str, float, int]]:
     return sorted(((name, sum(a), len(a)) for name, a in total.items()), key=lambda x: -x[1])[:6]
 
 
+@functools.cache
+def _processor() -> str:
+    """Its name, such as "Intel(R) Core(TM) i5-14450HX"."""
+    with contextlib.suppress(OSError):
+        if WINDOWS:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+                return " ".join(winreg.QueryValueEx(k, "ProcessorNameString")[0].split())
+        if found := re.search(r"(?m)^model name\s*: (.+)$", Path("/proc/cpuinfo").read_text(encoding="utf-8")):
+            return found[1].strip()
+    return platform.processor() or platform.machine()
+
+
 def system_info(args, settings, store):
     mem, disk, power = psutil.virtual_memory(), psutil.disk_usage(Path.home().anchor), getattr(psutil, "sensors_battery", lambda: None)()
     cpu, programs = psutil.cpu_percent(interval=0.2), _programs()
@@ -229,7 +244,8 @@ def system_info(args, settings, store):
         why.append(f"The processor is busy at {cpu:.0f} %.")
     if disk.free < 5 * 2**30:
         why.append(f"The disk is almost full: {disk.free / 2**30:.1f} GB are free.")
-    return {"ok": True, "cpu_percent": cpu, "ram_free_gb": round(mem.available / 2**30, 1), "ram_total_gb": round(mem.total / 2**30, 1),
+    return {"ok": True, "processor": _processor(), "hours_since_start": round((time.time() - psutil.boot_time()) / 3600, 1),
+            "cpu_percent": cpu, "ram_free_gb": round(mem.available / 2**30, 1), "ram_total_gb": round(mem.total / 2**30, 1),
             "disk_free_gb": round(disk.free / 2**30, 1),
             "battery_percent": power.percent if power else None, "plugged_in": power.power_plugged if power else None,
             "why_slow": why or ["Nothing stands out right now."], "most_memory": big, **({"most_processor": busy} if busy else {})}

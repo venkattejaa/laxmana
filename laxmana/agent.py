@@ -17,8 +17,9 @@ LAST_WORD = {"role": "user", "content": "<background>\nNo more tools for this me
 PROMISE = re.compile(r"(?i)\b(?:let me|i['\u2019]?ll|i will|i['\u2019]?m going to|i am going to|i need to)\s+(?:(?:now|first|just|quickly|also|start by|have to)\s+)*"
                      r"(?:(?:check|look|search|find|read|open|list|inspect|scan|investigat|explor|examin|brows|locat)(?:n?ing|e)?\b"
                      r"|(?:use|call|run|using|calling|running)\b.{0,30}(?:\btool\b|\b[a-z]+_[a-z]+))")
-DO_IT = {"role": "user", "content": "<background>\nYou said what you will do, but you did not call a tool, so nothing happened. Call the tool now. "
-                                    "If you need no tool, give the whole answer.\n</background>"}
+BLOCK = re.compile(r"(?m)^[ \t]*(?:```(?:json|text|plaintext|output|console)?[ \t]*|\{[ \t]*)$")
+DO_IT = {"role": "user", "content": "<background>\nYou said what you will do, but you did not call a tool, so nothing happened, and a result that you "
+                                    "write yourself is made up. Call the tool now. If you need no tool, give the whole answer.\n</background>"}
 
 SYSTEM = """You are Laxmana, {owner}'s personal assistant, running on their computer ({system}; commands use {shell}).
 Today is {today}.
@@ -38,6 +39,12 @@ def only_promised(text: str) -> bool:
     """Whether an answer ends with what the model is about to do. A question or a condition is for the user, so it is a real answer."""
     end = re.split(r"(?<=[.!?\u2026])\s+|\n+", text.strip()[-600:])[-1]
     return bool(PROMISE.search(end)) and "?" not in end and not re.search(r"(?i)\b(?:if|once|when|after|as soon as|unless)\b", end)
+
+
+def made_up(text: str) -> bool:
+    """Whether an answer announces a look, and then shows a result, although no tool was used: "Let me check: {"CPU": …}"."""
+    block = BLOCK.search(text)
+    return bool(block) and only_promised(text[:block.start()])
 
 
 class Agent:
@@ -146,8 +153,10 @@ class Agent:
                     {"role": "user", "content": context.with_background(text, actions, time.strftime("%H:%M")), **self._pictures(media, True)}]
         turn_start = len(messages) - 1
         messages += context.known(text, self.store.recall(text))
+        if context.about_this_computer(text):
+            messages += context.measured(await self.gate.dispatch(session_id, "system_info", {}))
 
-        steps, repeats, silent, reminded = 0, 0, 0, False
+        steps, repeats, silent, reminded, used = 0, 0, 0, False, False
         tried: dict[str, str] = {}  # exact calls that did not work, and why
         failures: dict[str, int] = {}
         while True:
@@ -171,7 +180,7 @@ class Agent:
             if reply and not reply.calls and not self._inbox.get(session_id):
                 if reply.text.strip():
                     answer = reply.text.strip()
-                    if not reminded and only_promised(answer):
+                    if not reminded and (only_promised(answer) or not used and made_up(answer)):
                         reminded = True
                         self._draft(session_id)
                         messages += [{"role": "assistant", "content": answer}, DO_IT]
@@ -185,7 +194,7 @@ class Agent:
             self._draft(session_id)
             if reply is None or not reply.calls:
                 continue  # a new message made it out of date
-            silent = 0
+            silent, used = 0, True
             messages.append({"role": "assistant", "content": reply.text, "tool_calls": [
                 {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}}
                 for c in reply.calls]})

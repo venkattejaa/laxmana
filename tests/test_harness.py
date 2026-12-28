@@ -1,6 +1,7 @@
 """The loop around the model: what it remembers, how much it is sent, and what happens when things go wrong."""
 
 import asyncio
+import dataclasses
 import json
 
 import httpx
@@ -333,6 +334,48 @@ def test_who_only_promises_is_told_once_to_do_it(env):
     assert [e["content"] for e in events if e["type"] == "message"] == ["find my tesseract project", "It is there."]
     p = Script("I'll search for it.", "I'll search for it.")  # not for ever
     assert talk(p, "find it") == ["I'll search for it."] and len(p.seen) == 2
+
+
+INVENTED = """I can see the laptop is running Windows 11. Let me check the system status for you:
+
+```json
+{
+  "CPU": "Intel Core i7-13700K",
+  "Memory": "16 GB RAM"
+}
+```
+
+The laptop appears to be running normally with no obvious issues."""  # word for word, from a user's chat
+
+
+def test_a_result_that_no_tool_gave_is_not_an_answer(env):
+    talk, *_ = env
+    assert agent.made_up(INVENTED) and agent.made_up(INVENTED.replace("```json", "").replace("```", ""))
+    assert not agent.made_up("This is how you write it:\n```json\n{\"a\": 1}\n```") and not agent.made_up("Let me look at it.\n\n```python\nx = 1\n```")
+    p = Script(INVENTED, call("search_files", query="x"), "Nothing there.")
+    assert talk(p, "what happened?") == ["Nothing there."] and "made up" in p.seen[1][-1]["content"]
+    p = Script(call("search_files", query="x"), INVENTED)  # it did look, so it may show what it found
+    assert talk(p, "and now?") == [INVENTED]
+
+
+def test_the_computer_is_measured_before_the_model_answers(env, monkeypatch):
+    talk, _, events, *_ = env
+    monkeypatch.setitem(gate.TOOLS, "system_info", dataclasses.replace(gate.TOOLS["system_info"], run=lambda *_: {"ok": True, "processor": "i5-14450HX"}))
+    p = Script("It has an i5-14450HX.", "ok")
+    talk(p, "How is this laptop doing?", "thanks")
+    assert [m["role"] for m in p.seen[0]][-3:] == ["user", "assistant", "tool"] and "i5-14450HX" in p.seen[0][-1]["content"]
+    assert [e["state"] for e in events if e["type"] == "tool"] == ["running", "done"], "the user sees that it looked"
+    assert p.seen[1][-1]["role"] == "user", "only when it was asked for"
+    assert talk(providers.FakeProvider(), "How is this laptop doing?")[0].endswith("You said: How is this laptop doing?")
+
+
+@pytest.mark.parametrize("text,measure", [
+    ("How is this laptop doing?", True), ("why is my pc so slow", True), ("whats my battery", True), ("How much RAM is free?", True),
+    ("which processor do I have?", True), ("is there enough disk space", True), ("Check my computer", True), ("How\u2019s the computer?", True),
+    ("Lock my computer", False), ("find the tax file on my laptop", False), ("what is love?", False), ("What is in my notes about the laptop?", False),
+    ("Remind me to check my battery", False), ("How do I write an email?", False), ("what happened?", False), ("how is the weather", False)])
+def test_when_to_measure(text, measure):
+    assert context.about_this_computer(text) is measure
 
 
 def test_an_empty_answer_is_asked_for_once_more(env):

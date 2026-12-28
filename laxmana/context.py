@@ -6,7 +6,11 @@ import re
 from . import pictures
 
 OLD_RESULT, NOTE = 300, "\n...[shortened to save space]...\n"
-FACTS = "saved-facts"  # the id of the lookup that Laxmana adds itself
+FACTS, MEASURED = AHEAD = ("saved-facts", "measured")  # ids of what Laxmana looks up itself, before the model is asked
+_THING = re.compile(r"\b(?:(?:this|my|the|your) (?:\w+ )?(?:computer|laptop|pc|mac|macbook|machine|system)|battery|ram|cpu|processor|(?:disk|storage) space"
+                    r"|(?:my|the|this|free|much|enough) (?:memory|disk|storage))\b")
+_ASKS = re.compile(r"\b(?:how|why|which|what|what's|whats|is|are|check|status|slow|slower|lag|lagging|laggy|health|specs|hot)\b")
+_ELSE = re.compile(r"\b(?:files?|folders?|documents?|notes?|code|project|search|find|open|install|remind|photos?|pictures?|write|buy)\b")
 EARLIER = "(My older messages in this chat, shortened. They were dealt with at the time, so don't do or answer them again. " \
           "Wishes and rules in them still count.)"
 
@@ -123,6 +127,18 @@ def known(text: str, facts: list[str]) -> list[dict]:
     return [{"role": "assistant", "content": "", "tool_calls": [{"id": FACTS, "type": "function", "function": {
                 "name": "recall", "arguments": json.dumps({"query": text[:200]}, ensure_ascii=False)}}]},
             {"role": "tool", "tool_call_id": FACTS, "content": json.dumps({"ok": True, "facts": facts}, ensure_ascii=False)}]
+
+
+def about_this_computer(text: str) -> bool:
+    """"How is this laptop doing?" Then Laxmana measures before the model answers, because small models rather invent a processor."""
+    text = text.lower().replace("\u2019", "'")
+    return len(text) < 200 and bool(_THING.search(text) and _ASKS.search(text)) and not _ELSE.search(text)
+
+
+def measured(result: dict) -> list[dict]:
+    """How the computer is, as if the model had asked for it."""
+    return [{"role": "assistant", "content": "", "tool_calls": [{"id": MEASURED, "type": "function", "function": {"name": "system_info", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": MEASURED, "content": json.dumps(result, ensure_ascii=False)}]
 
 
 def with_background(text: str, actions: list[dict], clock: str = "") -> str:

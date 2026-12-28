@@ -30,6 +30,11 @@ def computer(monkeypatch):
     return running
 
 
+def test_it_says_what_computer_this_is():
+    r = readers.system_info({}, None, None)
+    assert len(r["processor"]) > 2 and r["hours_since_start"] >= 0
+
+
 def test_too_many_programs_for_the_memory(computer, monkeypatch):
     monkeypatch.setattr(readers, "WINDOWS", True)
     r = computer(*[("chrome", 0.5, 0)] * 30, ("ChatGPT", 3, 0), ("Laxmana", 0.3, 0), ("notes", 4, 0))

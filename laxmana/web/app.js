@@ -244,6 +244,13 @@ const kind = (tool) => Object.keys(KINDS).find((k) => KINDS[k].includes(tool)) |
 const busy = new Set();
 let recording = null; // the microphone, while it is on
 let online = false, step = null;
+const asked = new Map(); // chat -> when something happened in it last
+// Some models on this computer take minutes. Then it must be seen that something goes on, and that it can be stopped.
+const since = () => {
+  const s = Math.floor((Date.now() - (asked.get(session) || Date.now())) / 1000);
+  return s < 10 ? "" : ` for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` + (s < 60 ? "" : ". Escape stops it");
+};
+setInterval(() => { if (busy.has(session)) show(); }, 1000);
 function show() {
   const waiting = document.querySelector(".approval"), running = step?.isConnected && step.classList.contains("running");
   const [state, text] = !online ? ["offline", "Not connected"]
@@ -252,7 +259,7 @@ function show() {
     : running ? ["working", "Working: " + step.dataset.words]
     : loads() ? ["thinking", "Loading " + model.name.replace("This computer: ", "")]
     : draft?.isConnected ? ["thinking", "Answering"]
-    : busy.has(session) ? ["thinking", "Thinking"]
+    : busy.has(session) ? ["thinking", "Thinking" + since()]
     : speechSynthesis.speaking || sound ? ["speaking", "Speaking"]
     : busy.size ? ["thinking", "Busy in another chat"] : ["ready", "Ready"];
   document.body.dataset.state = state;
@@ -466,6 +473,7 @@ function onEvent(e) {
 }
 function handle(e) {
   if (e.type === "message" && e.role === "user") busy.add(e.session_id);
+  if (e.type === "message" || e.type === "tool") asked.set(e.session_id, Date.now());
   if (e.type === "idle") busy.delete(e.session_id);
   if (e.type === "notice") return say("note", e.detail);
   if (e.type === "update") return askUpdate();

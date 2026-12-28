@@ -44,8 +44,9 @@ class FakeProvider:
 
     async def complete(self, messages, tools) -> Reply:
         last = messages[-1]
-        if last.get("tool_call_id") == context.FACTS:
-            last = messages[-3]  # the user's message, in front of the lookup and its result
+        while last.get("tool_call_id") in context.AHEAD:
+            messages = messages[:-2]
+            last = messages[-1]  # the user's message, in front of the lookup and its result
         if last["role"] == "tool":
             return Reply(_in_words(last["content"]))
         said = context.without_background(last["content"])

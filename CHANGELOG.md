@@ -2,6 +2,10 @@
 
 ## 0.3.3 (not released yet)
 
+- **"How is this laptop doing?"** Laxmana now measures this itself before the model answers, and gives it the real numbers: processor, memory,
+  disk, battery and the biggest programs. Before, a small model could invent them, or think for minutes and say nothing.
+- A model that writes "Let me check:" and then makes up a result, without using a tool, is told to really look.
+- When a model takes long, the page shows for how long, and how to stop it.
 - On Windows, Laxmana asks about the microphone in its own words, no longer on behalf of "127.0.0.1:47800". After a no, the next press
   asks again. And if there is no microphone, it says so.
 - The phone app says when the laptop has a newer version than the phone, and opens the page with the new one.
