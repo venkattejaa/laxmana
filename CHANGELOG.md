@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 (28 December 2026)
+
+If you have 0.3.0, open **About** and press **Update now**.
+
+- Laxmana asks in its own window before it deletes a chat or a model, no longer in a grey box of the browser that says "127.0.0.1:47800".
+  Only the **Delete** button deletes. Enter, Escape and a click beside it mean no.
+- On Windows, the window opens at once. Before, nothing was to be seen for some seconds while Laxmana started.
+- On Windows, a right click no longer offers a browser's "Save as", "Print" and "Refresh".
+
 ## 0.3.0 (28 December 2026)
 
 An app with its own window, its own AI model and its own updates.
