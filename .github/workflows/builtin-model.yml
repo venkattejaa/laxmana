@@ -4,7 +4,7 @@ name: builtin model
 on:
   push:
     branches: ["**"]  # not for version tags: that commit was tested already
-    paths: ["laxmana/engine.py", "laxmana/models.py", "laxmana/providers.py", "laxmana/pictures.py", "packaging/llama.py",
+    paths: ["laxmana/agent.py", "laxmana/readers.py", "laxmana/engine.py", "laxmana/models.py", "laxmana/providers.py", "laxmana/pictures.py", "packaging/llama.py",
             "tests/test_real_llama.py", ".github/workflows/builtin-model.yml"]
   workflow_dispatch:
 permissions:
@@ -49,4 +49,4 @@ jobs:
           python-version: "3.12"
       - run: pip install uv
       - run: uv run --frozen python packaging/llama.py
-      - run: uv run --frozen pytest -v -rA tests/test_real_llama.py -k "one_press or a_yes or picture or timer"
+      - run: uv run --frozen pytest -v -rA tests/test_real_llama.py -k "one_press or a_yes or picture or timer or project or slow"

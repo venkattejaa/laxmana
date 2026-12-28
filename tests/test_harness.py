@@ -313,6 +313,28 @@ def test_the_same_call_may_repeat_when_it_works(env):
     assert talk(Script(*[call("read_file", path="a.txt")] * 6, "ok"), "watch it") == ["ok"]
 
 
+@pytest.mark.parametrize("answer,promise", [
+    ("I'll search your documents for it.", True), ("Sure! Let me check the tesseract folder first:", True), ("I\u2019m going to read the README\u2026", True),
+    ("Found it.\n\nNow I will look at README.md.", True), ("I'll start by exploring the project", True), ("I will use the search_files tool.", True),
+    ("Let me know if you need more.", False), ("Shall I search your documents? I'll read what I find?", False), ("Done. I'll use metric units.", False),
+    ("If you give me the path, I'll read it.", False), ("Let me check. It is a kitchen timer.", False), ("I'll remind you at five.", False),
+    ("I could not find it.", False), ("", False)])
+def test_a_promise_is_not_an_answer(answer, promise):
+    assert agent.only_promised(answer) is promise
+
+
+def test_who_only_promises_is_told_once_to_do_it(env):
+    talk, _, events, docs, _ = env
+    (docs / "tesseract").mkdir()
+    p = Script("I'll search your documents for it.", call("search_files", query="tesseract"), "It is there.")
+    assert talk(p, "find my tesseract project") == ["It is there."]
+    assert [m["role"] for m in p.seen[1]][-3:] == ["user", "assistant", "user"] and "nothing happened" in p.seen[1][-1]["content"]
+    assert "tesseract" in p.seen[2][-1]["content"]
+    assert [e["content"] for e in events if e["type"] == "message"] == ["find my tesseract project", "It is there."]
+    p = Script("I'll search for it.", "I'll search for it.")  # not for ever
+    assert talk(p, "find it") == ["I'll search for it."] and len(p.seen) == 2
+
+
 def test_an_empty_answer_is_asked_for_once_more(env):
     talk, _, events, docs, said = env
     said["yes"] = True

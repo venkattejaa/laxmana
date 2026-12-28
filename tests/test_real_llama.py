@@ -176,6 +176,22 @@ def test_a_timer_waits_as_long_as_you_said(desk):
         print("due in", round(r["due"] - time.time()), "seconds:", r)
 
 
+def test_what_is_this_project_for(desk):
+    """Asked by a user, word for word. The answer then was that the model ran out of room."""
+    use(desk)
+    root = desk.state.settings.roots[0]
+    for name, text in {"tesseract/README.md": "# Tesseract\n\nA kitchen timer for people who bake bread. It counts down each stage of the dough.\n",
+                       "tesseract/src/main.py": "STAGES = {'knead': 10, 'rise': 90, 'bake': 40}  # minutes\n",
+                       "holiday/list.txt": "sun cream, hat\n"}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    began = time.monotonic()
+    said = str(desk.say("can you check my tesseract code base and tell me what it is for it's in document directory"))
+    print(f"project ({time.monotonic() - began:.0f} s):", said)
+    if os.environ.get("LAXMANA_LLAMA_MODEL"):
+        assert any(word in said.lower() for word in ("bread", "dough", "bak"))
+
+
 def test_why_is_it_slow(desk, monkeypatch):
     big = {(n, 0.0): (name, size * 2**30, 0.0, 0.0) for n, (name, size) in enumerate([("chrome", 1)] * 30 + [("notes", 2), ("Laxmana", 1)])}
     monkeypatch.setattr(readers, "_programs", lambda: big)

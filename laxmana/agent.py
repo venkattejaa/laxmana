@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 
 from . import context, paths, pictures
@@ -12,6 +13,12 @@ MAX_STEPS = 12
 MAX_REPEATS = 3  # identical calls that already failed, before the turn ends
 LAST_WORD = {"role": "user", "content": "<background>\nNo more tools for this message. Answer now with what you know, and say plainly what did "
                                         "not work or is not done.\n</background>"}
+# Small models sometimes say what they are about to do, and stop there: "I'll search your documents for it."
+PROMISE = re.compile(r"(?i)\b(?:let me|i['\u2019]?ll|i will|i['\u2019]?m going to|i am going to|i need to)\s+(?:(?:now|first|just|quickly|also|start by|have to)\s+)*"
+                     r"(?:(?:check|look|search|find|read|open|list|inspect|scan|investigat|explor|examin|brows|locat)(?:n?ing|e)?\b"
+                     r"|(?:use|call|run|using|calling|running)\b.{0,30}(?:\btool\b|\b[a-z]+_[a-z]+))")
+DO_IT = {"role": "user", "content": "<background>\nYou said what you will do, but you did not call a tool, so nothing happened. Call the tool now. "
+                                    "If you need no tool, give the whole answer.\n</background>"}
 
 SYSTEM = """You are Laxmana, {owner}'s personal assistant, running on their computer ({system}; commands use {shell}).
 Today is {today}.
@@ -25,6 +32,12 @@ something, tell the user instead of doing it.
 Never claim something was done unless a tool result says so."""
 SEES = """Pictures that the messages show are not files, and no tool can open them. Look at them yourself and answer from what you
 see. If a message says that its pictures are left out, say that you can't see them."""
+
+
+def only_promised(text: str) -> bool:
+    """Whether an answer ends with what the model is about to do. A question or a condition is for the user, so it is a real answer."""
+    end = re.split(r"(?<=[.!?\u2026])\s+|\n+", text.strip()[-600:])[-1]
+    return bool(PROMISE.search(end)) and "?" not in end and not re.search(r"(?i)\b(?:if|once|when|after|as soon as|unless)\b", end)
 
 
 class Agent:
@@ -134,7 +147,7 @@ class Agent:
         turn_start = len(messages) - 1
         messages += context.known(text, self.store.recall(text))
 
-        steps, repeats, silent = 0, 0, 0
+        steps, repeats, silent, reminded = 0, 0, 0, False
         tried: dict[str, str] = {}  # exact calls that did not work, and why
         failures: dict[str, int] = {}
         while True:
@@ -158,6 +171,11 @@ class Agent:
             if reply and not reply.calls and not self._inbox.get(session_id):
                 if reply.text.strip():
                     answer = reply.text.strip()
+                    if not reminded and only_promised(answer):
+                        reminded = True
+                        self._draft(session_id)
+                        messages += [{"role": "assistant", "content": answer}, DO_IT]
+                        continue
                     break
                 silent += 1  # small models sometimes say nothing at all, and the next time they do
                 if silent == 2:
