@@ -63,7 +63,7 @@ def fetch(target: Path = TARGET):
     if kind not in FILES:
         raise SystemExit(f"There is no llama.cpp for this computer here ({' '.join(kind)}). Use Ollama, or a model in the cloud.")
     name, sha256 = FILES[kind]
-    print(f"Getting llama.cpp {VERSION} from github.com…", flush=True)
+    print(f"Getting llama.cpp {VERSION} from github.com ...", flush=True)
     with urllib.request.urlopen(f"{PAGE}{VERSION}/llama-{VERSION}-{name}", timeout=60) as r:
         data = r.read()
     if hashlib.sha256(data).hexdigest() != sha256:
