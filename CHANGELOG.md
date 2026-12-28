@@ -9,6 +9,14 @@
 - The Mac download explains what to do when macOS says "Laxmana" Not Opened.
 - **A new look**: the ribbon of the logo fills the start page, near-black unless you choose another theme.
 
+**Fixed**
+
+- Very small models sometimes copied Laxmana's own notes, such as the list of what was done before, into the file they were asked to write.
+  In 0.2.1 that could happen after an earlier action in the same chat.
+- "Remind me in 10 minutes" could become ten seconds with a small model. A timer now needs its unit, and the request shows it.
+- A model that gets stuck, or needs too many steps, now says what it knows so far instead of only that it stopped.
+- The page needs less than half the power while an answer is written, which matters on computers without a graphics card.
+
 ## 0.2.1 (28 December 2026)
 
 Fixes for problems in 0.2.0, one of them about security, and a new look on the laptop and the phone. If you use 0.2.0, please update.
