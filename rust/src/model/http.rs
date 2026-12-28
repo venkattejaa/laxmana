@@ -34,6 +34,8 @@ pub struct Server {
     pub answer: usize,
     pub seconds: u64,
     pub strong: bool,
+    /// OpenAI's newer models refuse the older name for the longest answer, and any temperature but their own.
+    pub openai: bool,
     pub client: reqwest::Client,
     habits: Mutex<Habits>,
 }
@@ -48,6 +50,8 @@ enum End {
 struct Answer {
     text: String,
     calls: Vec<(String, String)>,
+    /// The number and the id that the server gave each call.
+    marks: Vec<(Option<u64>, String)>,
     reason: Option<String>,
     thought: bool,
     circles: bool,
@@ -61,7 +65,7 @@ impl Server {
             client = client.no_proxy(); // a chat with a model on this computer must not leave through a proxy
         }
         Server {
-            name: name.into(), url: url.trim_end_matches('/').into(), key, model: model.into(), room: 128_000, answer: 8192, seconds: 1200, strong: !here,
+            name: name.into(), url: url.trim_end_matches('/').into(), key, model: model.into(), room: 128_000, answer: 8192, seconds: 1200, strong: !here, openai: false,
             client: client.build().expect("a web client"), habits: Mutex::new(Habits { streams: true, schemas: true, pictures: MOST_PICTURES, no_thoughts: false }),
         }
     }
@@ -98,6 +102,12 @@ impl Server {
         }
         for (k, v) in more {
             body[k] = v.clone();
+        }
+        if self.openai && let Some(b) = body.as_object_mut() {
+            b.remove("temperature");
+            if let Some(most) = b.remove("max_tokens") {
+                b.insert("max_completion_tokens".into(), most);
+            }
         }
         body
     }
@@ -312,13 +322,20 @@ impl Server {
 }
 
 impl Answer {
-    /// Puts the parts of a streamed call together.
+    /// Puts the parts of a streamed call together. The name comes first, then the arguments bit by bit. Servers differ in the rest: some
+    /// leave out the number, give every call the same one, or put a new id on every part.
     fn add(&mut self, part: &Value) {
-        let i = part["index"].as_u64().map_or(self.calls.len(), |i| i as usize).min(100);
-        while self.calls.len() <= i {
-            self.calls.push(Default::default());
-        }
         let f = &part["function"];
+        let (number, id, name) = (part["index"].as_u64(), part["id"].as_str().unwrap_or_default(), f["name"].as_str().unwrap_or_default());
+        let old = self.marks.iter().rposition(|m| number.is_none() || m.0 == number);
+        let i = match old.filter(|i| name.is_empty() || self.calls[*i].0.is_empty() || (!id.is_empty() && id == self.marks[*i].1)) {
+            Some(i) => i,
+            None => {
+                self.calls.push(Default::default());
+                self.marks.push((number, id.to_owned()));
+                self.calls.len() - 1
+            }
+        };
         if let Some(name) = f["name"].as_str().filter(|_| self.calls[i].0.is_empty()) {
             self.calls[i].0 = name.into();
         }

@@ -160,3 +160,28 @@ async fn drafts_come_while_it_writes() {
     server(&f).ask(Ask { show: &show, ..Ask::of(&m) }).await.unwrap();
     assert!(seen.lock().unwrap().iter().all(|t| "One two".starts_with(t.as_str())), "{seen:?}");
 }
+
+#[tokio::test]
+async fn servers_number_their_calls_in_odd_ways() {
+    let part = |more: Value, name: &str, args: &str| {
+        let mut p = json!({"function": {"name": name, "arguments": args}});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"tool_calls": [p]})
+    };
+    let (m, t) = ([Message::user("read both")], tools());
+    for marks in [[json!({"index": 0, "id": "a"}), json!({"index": 0, "id": "b"})], [json!({}), json!({})], [json!({"index": 0}), json!({"index": 1})]] {
+        let f = fake(vec![stream(&[part(marks[0].clone(), "read_file", "{\"path\":"), part(marks[0].clone(), "", "\"a\"}"), part(marks[1].clone(), "read_file", "{\"path\":"), part(marks[1].clone(), "", "\"b\"}")], Some("tool_calls"))]).await;
+        let r = server(&f).ask(Ask { tools: &t, ..Ask::of(&m) }).await.unwrap();
+        assert_eq!(r.calls.iter().map(|c| c.args["path"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b"], "{marks:?}");
+    }
+}
+
+#[tokio::test]
+async fn openai_has_its_own_names() {
+    let f = fake(vec![whole("hi")]).await;
+    let mut s = server(&f);
+    s.openai = true;
+    s.ask(Ask::of(&[Message::user("x")])).await.unwrap();
+    let asked = f.asked.lock().unwrap();
+    assert!(asked[0]["max_completion_tokens"] == 8192 && asked[0].get("max_tokens").is_none() && asked[0].get("temperature").is_none(), "{}", asked[0]);
+}
