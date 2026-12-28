@@ -1,17 +1,19 @@
 # Changelog
 
-## 0.3.2 (not released yet)
+## 0.3.2 (28 December 2026)
+
+If you have 0.3.0 or 0.3.1 on Windows, open **About** and press **Update now**.
 
 - **"Why is my laptop slow?"** Laxmana now sees which programs use the most memory and processor time, and finds the reason itself, so a
   small model gets it right too. Its own share is in the list. Because a program chooses its own name, Laxmana asks before it saves
   anything to its memory after such a look.
 - "Check my tesseract project in Documents" works. The search for files now finds folders too, understands "Documents" and patterns such
   as `*.pdf`, looks at what is near first, and says when a folder does not exist. Before, it only said that there was nothing.
-- A small model that gets stuck and repeats itself is stopped after a few seconds, and tried once more in another way. Before, it used
-  up all its room, and the answer was only "the model ran out of room (4096 tokens) before finishing". If a call for a tool is cut
-  short, the whole calls before it are still used.
+- "Documents/list.txt" now means the file in your Documents folder, for reading and for writing. The card that asks you shows the whole path.
+- A small model that repeats itself without end is stopped after a few seconds, and tried once more in another way. If an answer is cut
+  short, the calls for tools that were already whole are still used. And the message about it says what you can do.
 - After an update, a button shows once what is new. If an update does not start, Laxmana says so after three minutes, and you can try again.
-- On a Mac, "Update now" quits Laxmana and starts the new version. In 0.3.1 it stopped halfway, so there is no Mac file of 0.3.1.
+- On a Mac, "Update now" stopped halfway in 0.3.1, so there was no Mac file of it. That is corrected, but not yet tried on a real Mac.
 
 ## 0.3.1 (28 December 2026)
 
