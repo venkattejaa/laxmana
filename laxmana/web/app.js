@@ -137,9 +137,14 @@ let atEnd = true, tall = 0;
 const toEnd = () => { $("chat").scrollTop = $("chat").scrollHeight; atEnd = true; };
 $("chat").onscroll = () => { const c = $("chat"); if (c.clientHeight === tall) atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
 new ResizeObserver(() => { tall = $("chat").clientHeight; if (atEnd) toEnd(); }).observe($("chat")); // an approval card takes room from the chat
-function bubble(role, text, media) {
+function bubble(role, text, media, did) {
   const node = role === "assistant" ? rich(text, true) : el("div", text);
   node.className = "msg " + role + (role === "user" && text.length <= 60 && !text.includes("\n") ? " short" : "");
+  if (role === "assistant" && did?.length) { // written by the program, not by the model
+    const list = el("ul", undefined, "did");
+    for (const d of did) { const li = el("li"); li.append(icon("check"), el("span", d)); list.append(li); }
+    node.append(list);
+  }
   if (role === "assistant" && text) {
     const acts = el("div", undefined, "acts");
     acts.append(copyButton("Copy the answer", text));
@@ -151,8 +156,8 @@ function bubble(role, text, media) {
   both.append(gallery(media), ...(text ? [node] : []));
   return both;
 }
-function say(role, text, fresh = true, media) {
-  const node = bubble(role, text, media);
+function say(role, text, fresh = true, media, did) {
+  const node = bubble(role, text, media, did);
   if (role === "assistant" && draft?.isConnected) { swap(node); draft = null; } else add(node, fresh);
 }
 
@@ -169,7 +174,7 @@ function older(first) {
     if (!b.isConnected) return; // another chat was opened meanwhile
     const c = $("chat"), below = c.scrollHeight - c.scrollTop;
     if (list.length === AT_ONCE) b.before(older(list[0].id));
-    b.replaceWith(...list.map((m) => bubble(m.role, m.content, m.media)));
+    b.replaceWith(...list.map((m) => bubble(m.role, m.content, m.media, m.did)));
     c.scrollTop = c.scrollHeight - below;
     $("older")?.focus({ preventScroll: true });
   };
@@ -229,12 +234,14 @@ const WORDS = {
   press_key: "press a key", list_windows: "list open windows", read_window: "read a window", do_steps: "use an app",
   read_web_page: "read a web page", search_text: "search inside files", read_file: "read a file", list_dir: "look in a folder",
   search_files: "find files", system_info: "check this computer", remember: "save to memory", recall: "check its memory",
+  web_search: "search the web", read_unsaved_notes: "read the unsaved notes", save_unsaved_notes: "save the unsaved notes",
+  list_reminders: "look at the reminders", cancel_reminder: "cancel a reminder",
 };
 const words = (tool) => (Object.hasOwn(WORDS, tool) ? WORDS[tool] : "use " + tool);
 const KINDS = {
   terminal: ["run_command", "run_admin", "run_python", "system_info"],
-  file: ["write_file", "edit_file", "restore_file", "delete_file", "read_file", "list_dir", "search_files", "search_text"],
-  globe: ["open_url", "read_web_page"], bell: ["set_timer", "set_reminder", "notify"], memory: ["remember", "recall"],
+  file: ["write_file", "edit_file", "restore_file", "delete_file", "read_file", "list_dir", "search_files", "search_text", "read_unsaved_notes", "save_unsaved_notes"],
+  globe: ["open_url", "read_web_page", "web_search"], bell: ["set_timer", "set_reminder", "list_reminders", "cancel_reminder", "notify"], memory: ["remember", "recall"],
   window: ["open_app", "close_app", "list_windows", "read_window", "do_steps", "type_text", "press_key", "screenshot", "lock_screen"],
   speaker: ["set_volume", "media_control", "play_media"], copy: ["get_clipboard", "set_clipboard"],
 };
@@ -243,7 +250,7 @@ const kind = (tool) => Object.keys(KINDS).find((k) => KINDS[k].includes(tool)) |
 // What Laxmana is doing. Waiting for an answer comes first, whichever chat it is in.
 const busy = new Set();
 let recording = null; // the microphone, while it is on
-let online = false, step = null;
+let online = false;
 const lastSign = new Map(); // chat -> when something happened in it last
 // Some models on this computer take minutes. Then it must be seen that something goes on, and that it can be stopped.
 const since = () => {
@@ -252,11 +259,11 @@ const since = () => {
 };
 setInterval(() => { if (busy.has(session)) show(); }, 1000);
 function show() {
-  const waiting = document.querySelector(".approval"), running = step?.isConnected && step.classList.contains("running");
+  const waiting = document.querySelector(".approval"), running = steps().pop();
   const [state, text] = !online ? ["offline", "Not connected"]
     : waiting ? ["waiting", "Waiting for your answer"]
     : recording ? ["listening", "Listening"]
-    : running ? ["working", "Working: " + step.dataset.words]
+    : running ? ["working", "Working: " + running.dataset.words]
     : loads() ? ["thinking", "Loading " + model.name.replace("This computer: ", "")]
     : draft?.isConnected ? ["thinking", "Answering"]
     : busy.has(session) ? ["thinking", "Thinking" + since()]
@@ -271,21 +278,34 @@ function show() {
   if ($("doing").textContent !== text) $("doing").textContent = text;
 }
 
-function showStep(tool, state) {
-  if (state === "running") {
-    step = el("div", undefined, "step running");
-    step.dataset.words = words(tool);
-    step.began = Date.now();
+const steps = () => [...document.querySelectorAll("#chat .step.running")];
+// The same tool several times at once, such as four pages of a research, has one line.
+function showStep(tool, state, why) {
+  let s = steps().find((x) => x.dataset.tool === tool);
+  if (!s) {
+    s = el("div", undefined, "step running");
+    Object.assign(s.dataset, { tool, words: words(tool) });
+    Object.assign(s, { began: Date.now(), open: 0, count: 0, good: false });
     const sign = el("i");
     sign.append(icon(kind(tool)));
-    step.append(sign, el("span", step.dataset.words));
-    return add(step, true);
+    s.append(sign, el("span", s.dataset.words));
+    add(s, true);
   }
-  if (!step?.isConnected) return;
-  step.classList.replace("running", state);
-  const took = (Date.now() - step.began) / 1000;
-  if (state !== "done") step.lastChild.textContent += ` (${state})`;
-  else if (took >= 1) step.append(el("small", took < 60 ? took.toFixed(1) + " s" : Math.round(took / 60) + " min"));
+  if (state === "running") {
+    s.open++;
+    if (++s.count > 1) s.children[1].textContent = `${s.dataset.words} × ${s.count}`;
+    return;
+  }
+  s.good ||= state === "done";
+  if (--s.open <= 0) endStep(s, s.good ? "done" : state, why);
+}
+function endStep(s, state, why) {
+  s.classList.replace("running", state);
+  const took = (Date.now() - s.began) / 1000;
+  if (state !== "done") {
+    s.children[1].textContent += ` (${state})`;
+    if (state === "failed" && why) s.append(el("small", why.length > 160 ? why.slice(0, 160) + "…" : why));
+  } else if (took >= 1) s.append(el("small", took < 60 ? took.toFixed(1) + " s" : Math.round(took / 60) + " min"));
 }
 
 function hello() {
@@ -489,12 +509,12 @@ function handle(e) {
   if (e.session_id !== session) return;
   if (e.type === "draft") return showDraft(e.content);
   if (e.type === "message") {
-    say(e.role, e.content, true, e.media);
+    say(e.role, e.content, true, e.media, e.did);
     quiet();
     if (e.role === "assistant" && !e.stopped) speak(e.content);
   }
-  if (e.type === "tool") showStep(e.tool, e.state);
-  if (e.type === "idle" && step?.classList.contains("running")) showStep("", "stopped"); // stopped part-way
+  if (e.type === "tool") showStep(e.tool, e.state, e.why);
+  if (e.type === "idle") for (const s of steps()) endStep(s, "stopped"); // part-way
   if (e.type === "error") say("note", e.detail);
 }
 
@@ -893,7 +913,7 @@ async function reload(tries = 5) {
   $("chat").replaceChildren();
   $("approvals").replaceChildren();
   if (messages.length === AT_ONCE) $("chat").append(older(messages[0].id));
-  messages.forEach((m) => say(m.role, m.content, false, m.media));
+  messages.forEach((m) => say(m.role, m.content, false, m.media, m.did));
   if (!messages.length) hello();
   approvals.forEach(showApproval);
   busy.clear();

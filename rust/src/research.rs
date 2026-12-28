@@ -146,22 +146,23 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     // The searches gave parts of the pages. For a research, or if that is little, the best pages are read as a whole, all at the same time.
     let little = pages.iter().map(|p| p.text.len()).sum::<usize>() < 1500;
     if deep || little {
-        let reads = pages.iter().take(READ).map(|p| {
-            let (args, session) = (reading(&p.url, &question), &session);
-            async move {
-                let mut ledger = Ledger::default();
-                let r = assistant.gate.run(session, "read_web_page", &args, &mut ledger).await;
-                (r, ledger)
+        let mut next = 0..pages.len().min(READ);
+        for _ in 0..2 { // some sites let no program in. Then the pages after them get a turn
+            let reads = pages[next.clone()].iter().map(|p| {
+                let (args, session) = (reading(&p.url, &question), &session);
+                async move { assistant.gate.run(session, "read_web_page", &args, &mut Ledger::default()).await }
+            });
+            let answers = join_all(reads).await;
+            let failed = answers.iter().filter(|r| r["ok"] != true).count();
+            for (page, r) in pages[next.clone()].iter_mut().zip(answers) { // a page that could not be read still has its part from the search
+                if r["ok"] == true && let Some(whole) = r["text"].as_str().filter(|t| t.len() > page.text.len()) {
+                    page.text = whole.to_owned();
+                }
             }
-        });
-        let answers = join_all(reads).await;
-        for (page, (r, _)) in pages.iter_mut().zip(answers) { // a page that could not be read still has its part from the search
-            if r["ok"] == true && let Some(whole) = r["text"].as_str().filter(|t| t.len() > page.text.len()) {
-                page.text = whole.to_owned();
+            if turn.has_new() {
+                return Ok(End::NewMessage);
             }
-        }
-        if turn.has_new() {
-            return Ok(End::NewMessage);
+            next = next.end..(next.end + failed).min(pages.len());
         }
     }
 

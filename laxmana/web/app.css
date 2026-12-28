@@ -164,6 +164,9 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; vertical-align: top; padding: 8px 36px 8px 0; min-width: 60px; }
 td { border-top: 1px solid var(--line); }
 th { font-weight: 500; font-size: 15.5px; color: var(--quiet); padding-bottom: 5px; }
+.assistant > .did { list-style: none; padding: 0; font-size: 15.5px; color: var(--quiet); }
+.did li { display: flex; gap: 9px; }
+.did .i { flex: none; width: 17px; height: 17px; margin-top: .22em; color: var(--accent); }
 .acts { display: flex; height: 0; margin: 0 !important; }
 .acts .icon { opacity: 0; transition: opacity .15s; margin: -3px 0 0 -6px; padding: 5px; height: 28px; z-index: 1; }
 .acts .i { width: 16px; height: 16px; }
