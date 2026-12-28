@@ -1,9 +1,11 @@
 """Read-only tools. They run without approval, but only inside allowed folders and never on secrets."""
 
 import contextlib
+import fnmatch
 import os
 import re
 import time
+from collections import deque
 from pathlib import Path
 
 import psutil
@@ -20,7 +22,7 @@ PART = 11_000  # characters of a file per call; the gate would cut the middle ou
 
 
 def read_file(args, settings, store):
-    path = paths.resolve(args["path"], settings)
+    path = _place(args["path"], settings)
     if not path.is_file():
         return {"ok": False, "error": f"{path.name} is a folder, not a file" if path.is_dir() else
                 f"there is no file called {path.name}"}
@@ -51,39 +53,109 @@ def read_file(args, settings, store):
     return out
 
 
-def list_dir(args, settings, store):
-    path = paths.resolve(args["path"], settings)
+def _place(raw: str, settings) -> Path:
+    """What the model means by a path. "Documents" is the allowed folder with this name, unless there is one inside it too."""
+    path, (first, *rest) = paths.resolve(raw, settings), (Path(raw.strip()).parts or (".",))
+    if not path.exists():
+        for root in settings.roots:
+            if root.name.lower() == first.lower() and (again := paths.resolve(str(root.joinpath(*rest)), settings)).exists():
+                return again
+    return path
+
+
+def _folder(args, settings) -> Path:
+    raw = args.get("path") or str(settings.roots[0])
+    path = _place(raw, settings)
     if not path.is_dir():
-        return {"ok": False, "error": "not a folder"}
+        what = "is a file, not a folder" if path.exists() else "does not exist"
+        raise NoFolder(f"{raw} {what}. These folders can be used: {paths.allowed(settings)}")
+    return path
+
+
+class NoFolder(ValueError):
+    """The message is for the model."""
+
+
+def _walk(base: Path):
+    """Folder, names of folders and names of files, the nearest first. So a search that runs out of time has seen what is on top."""
+    todo = deque([str(base)])
+    while todo:
+        folder, dirs, files = todo.popleft(), [], []
+        try:
+            with os.scandir(folder) as all_of_it:
+                for e in all_of_it:
+                    if not e.is_dir():
+                        files.append(e.name)
+                    elif e.name.lower() not in SKIP_DIRS:
+                        dirs.append(e.name)
+                        if not e.is_symlink() and not e.is_junction():  # a link could lead round in circles
+                            todo.append(e.path)
+        except OSError:  # not ours to read, or gone meanwhile
+            pass
+        yield folder, dirs, files
+
+
+def list_dir(args, settings, store):
+    try:
+        path = _folder(args, settings)
+    except NoFolder as e:
+        return {"ok": False, "error": str(e)}
     items = [e.name + ("/" if e.is_dir() else "") for e in os.scandir(path) if not paths.is_secret(Path(e.name))]
     return {"ok": True, "items": sorted(items)[:300], "total": len(items)}
 
 
 def search_files(args, settings, store):
-    """Find files whose name contains the query. Stops after 5 seconds."""
-    base = paths.resolve(args.get("path") or str(settings.roots[0]), settings)
-    query, found, stop = args["query"].lower(), [], time.monotonic() + 5
-    for folder, dirs, files in os.walk(base):
-        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
-        for name in files:
-            if query in name.lower():
+    """Find files and folders by name. If no name has all the words, those with the longest of them. Stops after 5 seconds."""
+    query = args["query"].strip().lower()
+    words = [w for w in re.split(r"[\s_-]+", query) if w]
+    if not query:
+        return {"ok": False, "error": "query is empty"}
+
+    def fits(name: str) -> int:
+        """How many letters of the query are in this name."""
+        name = name.lower()
+        if query in name or (("*" in query or "?" in query) and fnmatch.fnmatchcase(name, query)):
+            return len(query)
+        return sum(len(w) for w in words if w in name)
+    try:
+        base = _folder(args, settings)
+    except NoFolder as e:
+        return {"ok": False, "error": str(e)}
+    whole, best, folders, files = sum(map(len, words)), 1, [], []
+    stop, complete = time.monotonic() + 5, True
+    for folder, dirs, names in _walk(base):
+        for found, here in ((folders, dirs), (files, names)):
+            for name in here:
+                if (n := min(fits(name), whole)) < best:
+                    continue
                 try:
-                    found.append(str(paths.resolve(os.path.join(folder, name), settings)))
+                    path = str(paths.resolve(os.path.join(folder, name), settings))
                 except paths.Blocked:
                     continue
-        if len(found) >= 100 or time.monotonic() > stop:
-            return {"ok": True, "files": found[:100], "complete": False}
-    return {"ok": True, "files": found, "complete": True}
+                if n > best:
+                    best = n
+                    folders.clear()
+                    files.clear()
+                found.append(path)
+        if (best == whole and len(folders) + len(files) >= 100) or time.monotonic() > stop:
+            complete = False
+            break
+    out = {"ok": True, "folders": folders[:50], "files": files[:100 - len(folders[:50])], "complete": complete}
+    if (folders or files) and best < whole:
+        out["note"] = "no name has all these words, so these have only some of them"
+    return out
 
 
 def search_text(args, settings, store):
     """Find lines containing the query, ignoring upper and lower case. Stops after 5 seconds."""
-    base = paths.resolve(args.get("path") or str(settings.roots[0]), settings)
     query, found, stop = args["query"].lower(), [], time.monotonic() + 5
     if not query.strip():
         return {"ok": False, "error": "query is empty"}
-    for folder, dirs, files in os.walk(base):
-        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
+    try:
+        base = _folder(args, settings)
+    except NoFolder as e:
+        return {"ok": False, "error": str(e)}
+    for folder, _, files in _walk(base):
         for name in files:
             if len(found) >= 50 or time.monotonic() > stop:
                 return {"ok": True, "matches": found, "complete": False}

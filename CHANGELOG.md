@@ -5,6 +5,8 @@
 - **"Why is my laptop slow?"** Laxmana now sees which programs use the most memory and processor time, and finds the reason itself, so a
   small model gets it right too. Its own share is in the list. Because a program chooses its own name, Laxmana asks before it saves
   anything to its memory after such a look.
+- "Check my tesseract project in Documents" works. The search for files now finds folders too, understands "Documents" and patterns such
+  as `*.pdf`, looks at what is near first, and says when a folder does not exist. Before, it only said that there was nothing.
 - A small model that gets stuck and repeats itself is stopped after a few seconds, and tried once more in another way. Before, it used
   up all its room, and the answer was only "the model ran out of room (4096 tokens) before finishing". If a call for a tool is cut
   short, the whole calls before it are still used.

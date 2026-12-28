@@ -104,7 +104,7 @@ TOOLS: dict[str, Tool] = {
     "read_file": Tool("Read a text file. Long files come in parts: start is the first line to read, 1 if left out.",
                       {"path": 500, "start": 9}, readers.read_file, approve=False, optional=("start",)),
     "list_dir": Tool("List a folder.", {"path": 500}, readers.list_dir, approve=False),
-    "search_files": Tool("Find files by name.", {"query": 200, "path": 500}, readers.search_files,
+    "search_files": Tool("Find files and folders by name.", {"query": 200, "path": 500}, readers.search_files,
                          approve=False, optional=("path",)),
     "system_info": Tool("CPU, memory, disk and battery, which programs use the most, and why the computer is slow.", {}, readers.system_info, approve=False),
     "remember": Tool("Save one fact about the user, in their words. May need the user's approval.", {"fact": 500}, readers.remember, approve=False),
