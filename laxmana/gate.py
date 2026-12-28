@@ -19,8 +19,8 @@ MAX_RESULT = 12_000  # one piece of text
 MAX_TOTAL = 24_000  # one whole result
 NEW_MESSAGE = "not done: the user sent a new message instead"
 # These never show the model text from a file, page, window or program. Any other tool might, your own included.
-NO_OUTSIDE_TEXT = {"remember", "recall", "system_info", "notify", "set_timer", "set_reminder", "set_volume", "media_control",
-                   "set_clipboard", "lock_screen", "screenshot"}
+NO_OUTSIDE_TEXT = {"remember", "recall", "notify", "set_timer", "set_reminder", "set_volume", "media_control", "set_clipboard", "lock_screen",
+                   "screenshot"}
 MEMORY_NOTE = ("This chat has seen files, pictures, pages, windows or programs, so the idea to save this may have come from there. "
                "Allow it only if it is true and you want it kept.")
 REFUSED = (SAID_NO, NO_ANSWER) = "the user said no", "nobody approved in time"
@@ -106,7 +106,7 @@ TOOLS: dict[str, Tool] = {
     "list_dir": Tool("List a folder.", {"path": 500}, readers.list_dir, approve=False),
     "search_files": Tool("Find files by name.", {"query": 200, "path": 500}, readers.search_files,
                          approve=False, optional=("path",)),
-    "system_info": Tool("CPU, memory, disk and battery.", {}, readers.system_info, approve=False),
+    "system_info": Tool("CPU, memory, disk and battery, which programs use the most, and why the computer is slow.", {}, readers.system_info, approve=False),
     "remember": Tool("Save one fact about the user, in their words. May need the user's approval.", {"fact": 500}, readers.remember, approve=False),
     "recall": Tool("Search saved facts.", {"query": 200}, readers.recall, approve=False),
 }

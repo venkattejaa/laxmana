@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 (not released yet)
+
+- **"Why is my laptop slow?"** Laxmana now sees which programs use the most memory and processor time, and finds the reason itself, so a
+  small model gets it right too. Its own share is in the list. Because a program chooses its own name, Laxmana asks before it saves
+  anything to its memory after such a look.
+
 ## 0.3.1 (28 December 2026)
 
 If you have 0.3.0, open **About** and press **Update now**.

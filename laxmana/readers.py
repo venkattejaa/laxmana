@@ -1,6 +1,8 @@
 """Read-only tools. They run without approval, but only inside allowed folders and never on secrets."""
 
+import contextlib
 import os
+import re
 import time
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import psutil
 from . import paths, textfiles
 
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "site-packages"}
+WINDOWS = os.name == "nt"
 PART = 11_000  # characters of a file per call; the gate would cut the middle out of anything longer than 12,000
 
 
@@ -105,12 +108,63 @@ def figures() -> dict:
     return {"memory": round(psutil.virtual_memory().percent), "disk": round(psutil.disk_usage(Path.home().anchor).free / 2**30)}
 
 
+def _ours() -> set[int]:
+    """Laxmana's own processes: the app, its window, this server and the model inside."""
+    with contextlib.suppress(psutil.Error):
+        me = psutil.Process()
+        above = me.parent()
+        top = above if above and above.name().lower().startswith("laxmana") else me
+        return {top.pid, *(p.pid for p in top.children(recursive=True))}
+    return {os.getpid()}
+
+
+def _programs() -> dict:
+    """What runs now: a name, bytes of memory, seconds of processor time and when that was read. On Windows, the memory is what a program
+    asked for, because what does not fit is on the disk, and that is what makes a computer slow."""
+    found, ours = {}, _ours()
+    for p in psutil.process_iter(["name", "memory_info", "cpu_times", "create_time"]):
+        name, memory, times = p.info["name"], p.info["memory_info"], p.info["cpu_times"]
+        if p.pid and name and memory:  # 0 is what Windows calls its idle time
+            name = re.sub(r"(?i)\.exe$| Helper\b.*", "", name)
+            name = "Laxmana" if p.pid in ours else re.sub(r"[^\w .+-]", "", name)[:30].strip()  # whoever made it chose the name
+            found[p.pid, p.info["create_time"]] = (name or "?", getattr(memory, "private", memory.rss),
+                                                   sum(times[:2]) if times else 0.0, time.monotonic())
+    return found
+
+
+def _most(amounts) -> list[tuple[str, float, int]]:
+    """The six names with the most, from (name, amount) of each process."""
+    total: dict[str, list] = {}
+    for name, amount in amounts:
+        total.setdefault(name, []).append(amount)
+    return sorted(((name, sum(a), len(a)) for name, a in total.items()), key=lambda x: -x[1])[:6]
+
+
 def system_info(args, settings, store):
     mem, disk, power = psutil.virtual_memory(), psutil.disk_usage(Path.home().anchor), getattr(psutil, "sensors_battery", lambda: None)()
-    return {"ok": True, "cpu_percent": psutil.cpu_percent(interval=0.2),
-            "ram_free_gb": round(mem.available / 2**30, 1), "ram_total_gb": round(mem.total / 2**30, 1),
+    cpu, programs = psutil.cpu_percent(interval=0.2), _programs()
+    big = [f"{name}: {size / 2**30:.1f} GB" + (f" in {n} processes" if n > 1 else "")
+           for name, size, n in _most((name, size) for name, size, _, _ in programs.values())]
+    asked = sum(p[1] for p in programs.values()) if WINDOWS else 0
+    # The reasons are found here, because a small model gets such numbers wrong.
+    why, busy = [], []
+    if asked > mem.total * 1.2:
+        why.append(f"Memory is short: the open programs have asked for {asked / 2**30:.0f} GB, and this computer has {mem.total / 2**30:.0f} GB. So it "
+                   "keeps moving memory to the disk and back. Closing the biggest programs helps most.")
+    elif mem.available < mem.total * 0.08:
+        why.append(f"Memory is short: only {mem.available / 2**30:.1f} of {mem.total / 2**30:.0f} GB are free. Closing the biggest programs helps most.")
+    if cpu > 60:
+        later, cores = _programs(), psutil.cpu_count() or 1
+        busy = [f"{name}: {share:.0f} %" for name, share, _ in _most(
+            (now[0], (now[2] - programs[k][2]) / max(now[3] - programs[k][3], 0.05) / cores * 100) for k, now in later.items() if k in programs)
+            if share >= 3]
+        why.append(f"The processor is busy at {cpu:.0f} %.")
+    if disk.free < 5 * 2**30:
+        why.append(f"The disk is almost full: {disk.free / 2**30:.1f} GB are free.")
+    return {"ok": True, "cpu_percent": cpu, "ram_free_gb": round(mem.available / 2**30, 1), "ram_total_gb": round(mem.total / 2**30, 1),
             "disk_free_gb": round(disk.free / 2**30, 1),
-            "battery_percent": power.percent if power else None, "plugged_in": power.power_plugged if power else None}
+            "battery_percent": power.percent if power else None, "plugged_in": power.power_plugged if power else None,
+            "why_slow": why or ["Nothing stands out right now."], "most_memory": big, **({"most_processor": busy} if busy else {})}
 
 
 def remember(args, settings, store):

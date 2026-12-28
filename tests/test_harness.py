@@ -127,14 +127,14 @@ def test_memory_does_not_ask_when_nothing_from_outside_was_read(env):
     talk, g, events, docs, _ = env
     (docs / "page.txt").write_text("x", encoding="utf-8")
     g.store.audit("another chat", "read_file", "", "started", "auto")
-    talk(Script(call("system_info"), call("delete_file", path="page.txt"), call("remember", fact="Asha likes tea"), "ok"), "hi")
+    talk(Script(call("recall", query="tea"), call("delete_file", path="page.txt"), call("remember", fact="Asha likes tea"), "ok"), "hi")
     assert [f["fact"] for f in g.store.all_memory()] == ["Asha likes tea"]  # the refused tool never ran
     assert [e["approval"]["tool"] for e in events if e["type"] == "approval"] == ["delete_file"]
 
 
 def test_every_tool_that_skips_the_memory_question_exists():
     assert gate.NO_OUTSIDE_TEXT < set(gate.TOOLS)
-    assert not gate.NO_OUTSIDE_TEXT & {"read_file", "read_web_page", "read_window", "run_command", "get_clipboard", "list_dir"}
+    assert not gate.NO_OUTSIDE_TEXT & {"read_file", "read_web_page", "read_window", "run_command", "get_clipboard", "list_dir", "system_info"}
 
 
 @pytest.mark.parametrize("fact,query", [
