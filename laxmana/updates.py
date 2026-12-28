@@ -85,10 +85,17 @@ class Updates:
     async def run(self):
         await asyncio.sleep(FIRST)
         while True:
+            if not self.lock.locked() and not self.ready:
+                self._tidy()  # this version came from there, and the file is large
             if self.wanted:
                 with contextlib.suppress(NoUpdate):  # no network now is no news. The owner sees problems only after asking
                     await self.look()
             await asyncio.sleep(AGAIN)
+
+    def _tidy(self):
+        with contextlib.suppress(OSError):  # not there, or the installer is still at work
+            for old in self.folder.iterdir():  # only ever filled by _fetch
+                old.unlink()
 
     async def look(self):
         """Asks GitHub. Raises NoUpdate if that did not work."""

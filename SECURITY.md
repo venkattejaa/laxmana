@@ -31,4 +31,5 @@ it. These must hold even then, and a way around any of them is a security proble
 - A model file (`.gguf`) that you got somewhere else and chose yourself. llama.cpp opens it with your rights, so only use files from people
   you trust. Mistakes in llama.cpp itself belong [there](https://github.com/ggml-org/llama.cpp/security), but please tell us too, so that
   we take the fixed version.
-- A model that is wrong or misunderstands you. Read an action before you approve it.
+- A model that is wrong, misunderstands you, or asks for something bad because a file or page told it to. Small models do that more often.
+  Laxmana asks you first, so read an action before you approve it.

@@ -156,6 +156,11 @@ soon as it is here. There are three to choose from in **Settings > Models**, all
 - It uses the graphics card of NVIDIA, AMD or Intel, or the one in your Mac. Without one it works too, but it
   first has to read Laxmana's rules each time it is loaded. On GitHub's computers, which have none, that took 24 seconds with
   the 2B model, 52 with the 4B and 96 with the 9B. The next answer came after 2 to 6 seconds.
+- **Take the largest one your computer can hold.** Of the 17 made-up tasks in [evals](evals), such as changing one line in a file or
+  accepting a no, the 9B did 16 and the 4B 13. The 2B did 3 of 4: it is fine for short questions, files and reminders, but it is bad at
+  arithmetic and forgets early wishes in a long chat.
+- **Small models are easier to fool.** In one test, the 4B obeyed an order hidden in a file and wanted to delete a folder. Laxmana asked
+  first, as always. Read what it wants to do before you say yes.
 - The files come from [huggingface.co](https://huggingface.co/unsloth), only when you press the button, and are used only if they are
   exactly the ones Laxmana expects. A download that broke goes on where it stopped.
 - After 15 minutes without a question the model leaves the memory completely. The next question loads it again.

@@ -3,12 +3,17 @@ changes the computer it runs on:
 
     uv run --frozen python packaging/try_it.py"""
 
+import functools
+import http.server
 import json
 import os
+import re
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -166,6 +171,68 @@ def opens_as_an_app():
     step("opens in a window of its own")
 
 
+PRESS = """
+
+async def _press(self):  # what the owner does on the page, in About
+    await self.look()
+    await self.install(self.version)
+Updates.run = _press
+"""
+
+
+def updates_itself():
+    """What happens after a press on the button, for real: the installed app fetches a newer version, checks who signed it, installs it
+    and starts it. Only GitHub and the maintainer's key are played, by a small server here and a key made now."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from describe import describe
+    from sign_release import public, signed
+    new, key, port = "99.0.0", Ed25519PrivateKey.generate(), 47920
+    for name, line in (("pyproject.toml", 'version = "'), ("laxmana/__init__.py", '__version__ = "')):
+        f = ROOT / name
+        f.write_text(re.sub(f'^{line}[0-9.]+"', f'{line}{new}"', f.read_text(encoding="utf-8"), count=1, flags=re.M), encoding="utf-8")
+    build = ROOT / "build"
+    with tempfile.TemporaryDirectory() as t:  # it empties its folder first
+        keep = [Path(shutil.copy2(f, t)) for f in (*build.glob("*.png"), build / "windows") if f.exists()]
+        r = run("uv", "run", "--no-project", "--python", "3.12", "python", ROOT / "packaging" / "build.py", seconds=900)
+        assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+        for f in keep:
+            shutil.copy2(f, build)
+    dist, root = ROOT / "dist", f"http://127.0.0.1:{port}/"
+    (dist / "laxmana-update.json").write_text(signed(describe(dist), new, key), encoding="utf-8")
+    (dist / "latest").write_text(json.dumps({"tag_name": f"v{new}", "body": "Newer", "assets": [
+        {"name": f.name, "browser_download_url": root + f.name} for f in dist.iterdir()]}), encoding="utf-8")
+    feed = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(dist)))
+    threading.Thread(target=feed.serve_forever, daemon=True).start()
+
+    inside = INSIDE / "app" / "laxmana"
+    for old in (inside / "__pycache__").glob("updates.*"):  # it would be used without a look at the changed file
+        old.unlink()
+    text = (inside / "updates.py").read_text(encoding="utf-8")
+    text = re.sub('^KEY = "[^"]*"', f'KEY = "{public(key)}"', re.sub('^FEED = "[^"]*"', f'FEED = "{root}latest"', text, flags=re.M), flags=re.M)
+    (inside / "updates.py").write_text(text + PRESS, encoding="utf-8")
+
+    def version() -> str:
+        try:
+            return (inside / "__init__.py").read_text(encoding="utf-8")
+        except OSError:
+            return ""  # just being replaced
+    assert new not in version()
+    began = time.monotonic()
+    open_app()
+    until(lambda: new in version(), 240, f"it was not replaced: {list((DATA / 'updates').glob('*'))}")
+    until(answers, 90, "the new version did not start by itself")
+    print(f"        updated and running again after {time.monotonic() - began:.0f} s")
+    assert public(key) not in (inside / "updates.py").read_text(encoding="utf-8")
+    if MAC:
+        r = run("codesign", "--verify", "--deep", "--strict", APP)
+        assert r.returncode == 0, r.stderr
+        until(lambda: run(build / "windows").stdout.split(), 30, "no window after the update")
+    until(lambda: not list((DATA / "updates").glob("*")), 60, "the downloaded file stays behind")
+    feed.shutdown()
+    quit_app()
+    step("installs an update by itself, and starts again")
+
+
 def quit_app():
     if MAC:
         r = run("osascript", "-e", 'tell application id "app.laxmana.mac" to quit', seconds=60)
@@ -209,7 +276,9 @@ def main():
         until(lambda: not answers(), 30, "the old version still runs")
     open_app()
     quit_app()
-    step("an update keeps the data")
+    step("an update by hand keeps the data")
+    updates_itself()
+    assert note.read_text(encoding="utf-8") == "mine"
 
     if MAC:
         r = run("codesign", "--verify", "--deep", "--strict", APP)

@@ -163,6 +163,21 @@ def test_strange_answers_are_a_clear_problem(make, github):
         look(make(github))
 
 
+def test_the_file_of_an_update_does_not_stay_behind(make, monkeypatch):
+    monkeypatch.setattr(updates, "FIRST", 0)
+    u = make(GitHub())
+    u.folder.mkdir()
+    (u.folder / "Laxmana-0.0.9-Windows-Setup.exe").write_bytes(FILE)
+
+    async def work():
+        task = asyncio.create_task(u.run())
+        while not u.version:
+            await asyncio.sleep(0.01)
+        assert not list(u.folder.iterdir())
+        task.cancel()
+    asyncio.run(asyncio.wait_for(work(), 10))
+
+
 def test_the_daily_look_can_be_turned_off(make, monkeypatch):
     monkeypatch.setattr(updates, "FIRST", 0)
     monkeypatch.setattr(updates, "AGAIN", 0.01)
