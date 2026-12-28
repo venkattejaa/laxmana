@@ -1,0 +1,211 @@
+//! Compares an answer with what really happened. A model gets one chance to put it right. After that the program says the truth itself.
+
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::ledger::{End, Ledger};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fault {
+    /// "I'll search for that", and nothing ran.
+    Promise,
+    /// "I have saved them", and nothing was saved. The words that say it.
+    Claim(String),
+    /// The same as the last answer, and nothing ran.
+    Again,
+    /// "I can't see your files", without having looked.
+    Blind,
+}
+
+fn re(p: &str) -> Regex {
+    Regex::new(p).expect("a fixed pattern")
+}
+
+static PROMISE: LazyLock<Regex> = LazyLock::new(|| re(concat!(
+    r"(?i)\b(?:let me|i['\u{2019}]?ll|i will|i['\u{2019}]?m going to|i am going to|i need to|allow me to|i['\u{2019}]?m now|i am now)\s+(?:(?:now|first|just|quickly|also|start by|begin by|have to|go ahead and|try to|do that and)\s+)*",
+    r"(?:(?:check|look|search|find|read|open|list|inspect|scan|investigat|explor|examin|brows|locat|gather|research|collect|fetch|pull|retriev|sav|creat|delet|remov|set|start|proceed|launch|play|remind|remember)(?:n?ing|e|ting)?\b",
+    r"|(?:use|call|run|using|calling|running)\b.{0,30}(?:\btool\b|\b[a-z]+_[a-z]+))")));
+static CONDITION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:if|once|when|after|as soon as|unless|whenever|until)\b"));
+static BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^[ \t]*(?:```(?:json|text|plaintext|output|console)?[ \t]*|\{[ \t]*)$"));
+static CHANGED: LazyLock<Regex> = LazyLock::new(|| re(concat!(
+    r"(?i)\b(?:i(?:['\u{2019}]ve| have|['\u{2019}]m done)?|we(?:['\u{2019}]ve| have)?)\s+(?:(?:now|just|also|already|successfully|gone ahead and|safely)\s+)*(?:saved|deleted|moved|renamed|sent|installed|uninstalled|scheduled|set (?:a|an|the|your|up a) (?:reminder|timer|alarm))\b",
+    r"|\b(?:has|have|is|are|was|were)\s+(?:(?:now|been|just|already|successfully|all)\s+)*(?:saved|deleted|moved to|renamed|sent|installed|uninstalled|scheduled)\b(?: (?:to|in|as|from|for|at|successfully|safely)\b|[.!]|$)",
+    r"|\b(?:reminder|timer|alarm) (?:is |has been |was )?set\b"))
+);
+static OPENED: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:i(?:['\u{2019}]ve| have)?|is|has been)\s+(?:(?:now|just|also|successfully)\s+)*(?:opened|launched|started|closed|locked|played|playing|run|ran|executed|open now)\b"));
+static NOT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:not|n['\u{2019}]t|never|no|nothing|cannot|unable|failed|would|could|should|will|if|once|when|to be|before|ask(?:ed)? to|want)\b"));
+static CAN_NOT: LazyLock<Regex> = LazyLock::new(|| re(concat!(
+    r"(?i)\b(?:(?:do not|don['\u{2019}]?t) (?:currently |actually )?have (?:direct |any |the )?(?:access|information|a way|ability|permission)",
+    r"|(?:can(?:no|['\u{2019}])?t|unable to|not able to|no way to|no) (?:directly |currently )?(?:access|see|look at|view|read|check|open|browse|search))\b[^.!?\n]{0,60}",
+    r"\b(?:your|this (?:computer|laptop)|(?:local|the) files?|the (?:internet|web)|real[- ]time)\b")));
+static LINK: LazyLock<Regex> = LazyLock::new(|| re(r#"https?://[^\s<>"'\])}|]+"#));
+static SENTENCES: LazyLock<Regex> = LazyLock::new(|| re(r"[^.!?\u{2026}\n]+[.!?\u{2026}]*"));
+
+/// Whether a text ends with what the model is about to do. A question or a condition is for the user, so that is a real answer.
+pub fn only_promises(text: &str) -> bool {
+    let end = text.trim();
+    let last = SENTENCES.find_iter(crate::gate::end(end, 600)).map(|m| m.as_str().trim()).filter(|s| s.chars().any(char::is_alphabetic)).last().unwrap_or("");
+    PROMISE.is_match(last) && !last.contains('?') && !CONDITION.is_match(last)
+}
+
+fn claims(text: &str, what: &Regex) -> Option<String> {
+    SENTENCES.find_iter(text).map(|m| m.as_str().trim()).find(|s| !s.ends_with('?') && what.is_match(s) && !NOT.is_match(s)).map(str::to_owned)
+}
+
+/// How much two texts have in common, from 0 to 1.
+fn alike(a: &str, b: &str) -> f64 {
+    let parts = |t: &str| -> HashSet<String> {
+        let words: Vec<String> = t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect();
+        words.windows(2).map(|w| w.join(" ")).collect()
+    };
+    let (a, b) = (parts(a), parts(b));
+    if a.is_empty() || b.is_empty() { 0.0 } else { a.intersection(&b).count() as f64 / a.union(&b).count() as f64 }
+}
+
+pub struct Case<'a> {
+    /// The message that is answered.
+    pub asked: &'a str,
+    /// The answer before this one.
+    pub before: &'a str,
+    pub ledger: &'a Ledger,
+    /// Something was changed earlier in this chat, so "I saved it" can be about that.
+    pub changed_before: bool,
+}
+
+pub fn look(answer: &str, case: &Case) -> Option<Fault> {
+    let l = case.ledger;
+    let nothing_ran = l.is_empty();
+    if !l.refused_by_user() && (only_promises(answer) || (nothing_ran && BLOCK.find(answer).is_some_and(|b| only_promises(&answer[..b.start()])))) {
+        return Some(Fault::Promise);
+    }
+    if !l.changed() && !(case.changed_before && nothing_ran) && let Some(words) = claims(answer, &CHANGED) {
+        return Some(Fault::Claim(words));
+    }
+    let opening = ["open_app", "close_app", "open_url", "play_media", "lock_screen", "run_command", "run_admin"];
+    let opened = l.entries.iter().any(|e| opening.contains(&e.tool.as_str()) && e.end == End::Ok);
+    let not_opened = l.entries.iter().any(|e| opening.contains(&e.tool.as_str()) && e.end != End::Ok);
+    if not_opened && !opened && let Some(words) = claims(answer, &OPENED) {
+        return Some(Fault::Claim(words));
+    }
+    if nothing_ran && CAN_NOT.is_match(answer) {
+        return Some(Fault::Blind);
+    }
+    let wants_it_again = ["again", "repeat"].iter().any(|w| case.asked.to_lowercase().contains(w));
+    if nothing_ran && !wants_it_again && answer.len() > 60 && alike(answer, case.before) > 0.6 {
+        return Some(Fault::Again);
+    }
+    None
+}
+
+impl Fault {
+    /// For the model, as a message of the program.
+    pub fn hint(&self, ledger: &Ledger) -> String {
+        let text = match self {
+            Fault::Promise => "You said what you will do, but you did not call a tool, so nothing happened, and a result that you write yourself is made up. Call the tool now. If you need no tool, give the whole answer.".to_owned(),
+            Fault::Claim(words) => {
+                let why = ledger.trouble().map_or("No tool did that.".to_owned(), |(tool, why)| format!("{tool} did not work: {}", crate::gate::start(why, 300)));
+                format!("You wrote: \"{}\" That did not happen. {why} Do it now with a tool, or say plainly that it is not done and why.", crate::gate::start(words, 200))
+            }
+            Fault::Again => "This is what you said before, and the user was not content with it. Do something else: use a tool, or answer what the new message asks.".to_owned(),
+            Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
+        };
+        format!("<background>\n{text}\n</background>")
+    }
+
+    /// What the program adds if the model does not put it right. For the user.
+    pub fn truth(&self, ledger: &Ledger) -> Option<String> {
+        let why = ledger.trouble().map(|(_, why)| format!(" The reason: {}", crate::gate::start(why, 300)));
+        match self {
+            Fault::Promise if ledger.is_empty() => Some("(Nothing was done yet: the model said what it would do, and then did not do it. Say \"go ahead\", or press the Model button to try another model.)".into()),
+            Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
+            Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
+            Fault::Again | Fault::Blind => None,
+        }
+    }
+}
+
+/// Links to pages that appear nowhere in what the user wrote or the tools returned. A small model invents them. The front page of a site is fine.
+pub fn unknown_links(answer: &str, seen: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for m in LINK.find_iter(answer) {
+        let link = m.as_str().trim_end_matches(['.', ',', ';', ':', '*', '`']);
+        let deep = url::Url::parse(link).is_ok_and(|u| u.path().len() > 1 || u.query().is_some());
+        if deep && !seen.contains(link.trim_end_matches('/')) && !out.iter().any(|l| l == link) {
+            out.push(link.to_owned());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ledger::Entry;
+
+    fn ledger(entries: &[(&str, bool, Option<&str>)]) -> Ledger {
+        let entries = entries.iter().map(|(tool, changes, why)| Entry { tool: tool.to_string(), changes: *changes, did: None, end: why.map_or(End::Ok, |w| if w == crate::gate::SAID_NO { End::Refused(w.into()) } else { End::Failed(w.into()) }) });
+        Ledger { entries: entries.collect(), sources: vec![] }
+    }
+    fn fault(answer: &str, l: &Ledger) -> Option<Fault> {
+        look(answer, &Case { asked: "x", before: "", ledger: l, changed_before: false })
+    }
+
+    #[test]
+    fn promises_from_the_real_chats() {
+        let l = Ledger::default();
+        for t in ["I'll search for the latest information on LLMs and gather useful insights for you.", "Sure! Let me gather all the information about LLMs.", "I will now research this topic.", "Okay bro. I\u{2019}m going to look that up.",
+                  "Let me check that:\n```json\n{\"cpu\": 5}\n```", "Let me use the web_search tool.", "I'll go ahead and save them.", "Here is a plan.\nI'll start by searching the web."] {
+            assert_eq!(fault(t, &l), Some(Fault::Promise), "{t}");
+        }
+        for t in ["Paris.", "Should I search for it?", "I'll check again if you tell me the name.", "Let me know if you need more.", "I will be happy to help.", "Once you say yes, I'll delete it.", "I'll search for X. Here is what I found: LLMs are models."] {
+            assert_eq!(fault(t, &l), None, "{t}");
+        }
+        assert_eq!(fault("I will look for another way.", &ledger(&[("write_file", true, Some(crate::gate::SAID_NO))])), None);
+    }
+
+    #[test]
+    fn claims_without_a_change() {
+        let looked = ledger(&[("read_file", false, None)]);
+        for t in ["I have saved them for you.", "I've saved your notes!", "Your notes have been saved to Documents.", "Done. The file has been successfully deleted.", "I just sent the email.", "Your reminder is set.", "I've set a reminder for 6.", "All notes are now saved."] {
+            assert!(matches!(fault(t, &looked), Some(Fault::Claim(_))), "{t}");
+        }
+        for t in ["Your notes have not been saved.", "Do you want them saved?", "The file was saved by you yesterday, I think", "I have written a poem for you.", "It could not be deleted.", "Files are saved with Ctrl+S.", "If it is saved, you can close it."] {
+            assert_eq!(fault(t, &looked), None, "{t}");
+        }
+        assert_eq!(fault("I have saved them for you.", &ledger(&[("save_unsaved_notes", true, None)])), None);
+        let failed = ledger(&[("save_unsaved_notes", true, Some("the disk is full"))]);
+        let f = fault("I have saved them for you.", &failed).unwrap();
+        assert!(f.truth(&failed).unwrap().contains("the disk is full") && f.hint(&failed).contains("save_unsaved_notes did not work"));
+        let nothing = Ledger::default();
+        assert_eq!(look("Yes, I have saved it.", &Case { asked: "did you save it?", before: "", ledger: &nothing, changed_before: true }), None);
+        assert!(matches!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, Some("not installed"))])), Some(Fault::Claim(_))));
+        assert_eq!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, None)])), None);
+    }
+
+    #[test]
+    fn the_same_answer_again() {
+        let before = "LLMs are large language models that are trained on a lot of text, and they can write and answer questions.";
+        let l = Ledger::default();
+        let case = |asked| Case { asked, before, ledger: &l, changed_before: false };
+        assert_eq!(look(&before.replace("a lot of", "much"), &case("go ahead")), Some(Fault::Again));
+        assert_eq!(look(before, &case("say that again")), None);
+        assert_eq!(look("Something quite different about cooking rice, which needs water and about fifteen minutes of time.", &case("x")), None);
+    }
+
+    #[test]
+    fn forgetting_what_it_can_do() {
+        let l = Ledger::default();
+        for t in ["I don't have access to your files.", "I'm sorry, I can't open your notes.", "I cannot browse the internet.", "I don't have permission to access your Notepad."] {
+            assert_eq!(fault(t, &l), Some(Fault::Blind), "{t}");
+        }
+        assert_eq!(fault("I can't read your mind, but I looked at your files.", &ledger(&[("list_dir", false, None)])), None);
+    }
+
+    #[test]
+    fn invented_links() {
+        let seen = "results: https://a.example/llm and more";
+        assert_eq!(unknown_links("See https://a.example/llm/ and https://b.example/made/up. Or https://python.org", seen), ["https://b.example/made/up"]);
+    }
+}

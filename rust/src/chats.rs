@@ -1,0 +1,342 @@
+//! Whole chats with a model that says what the test tells it to. The first ones are real chats that went wrong with the Python version.
+
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use futures_util::{FutureExt, future::BoxFuture};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::Receiver;
+
+use crate::bus::Bus;
+use crate::config::Settings;
+use crate::gate::Gate;
+use crate::model::test_mode::{Script, TestMode};
+use crate::model::{Ask, Model, Reply, Role, Trouble};
+use crate::store::{Message, Store};
+use crate::tools::World;
+use crate::tools::notes::tests::made;
+use crate::work::Assistant;
+
+const MAIN: &str = "main";
+
+/// Notepad's folder and the results of a web search, prepared once for all tests.
+static PREPARED: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+    let dir = tempfile::tempdir().unwrap();
+    let notepad = dir.path().join("TabState");
+    std::fs::create_dir(&notepad).unwrap();
+    std::fs::write(notepad.join("a.bin"), made(None, "Shopping list\rmilk\reggs", true, &[])).unwrap();
+    std::fs::write(notepad.join("b.bin"), made(None, "", true, &[(0, 0, "Ideas for the robot arm: use an ESP32")])).unwrap();
+    std::fs::write(notepad.join("b.0.bin"), b"NP").unwrap();
+    let page = |n: usize, text: &str| json!({"title": format!("Page {n}"), "url": format!("https://p{n}.invalid/llm"), "text": text});
+    let found = json!([page(1, "Large language models learn from text. They have billions of parameters."), page(2, "LLMs can be adapted with fine-tuning. LoRA needs little memory."), page(3, "Problems: hallucination and cost.")]);
+    std::fs::write(dir.path().join("search.json"), found.to_string()).unwrap();
+    // Safe: this runs once, before any test reads these.
+    unsafe {
+        std::env::set_var("LAXMANA_TEST_NOTEPAD", &notepad);
+        std::env::set_var("LAXMANA_TEST_SEARCH", dir.path().join("search.json"));
+        std::env::set_var("LAXMANA_TEST_NO_OPEN", "1");
+    }
+    dir
+});
+
+struct Place {
+    dir: tempfile::TempDir,
+    a: Arc<Assistant>,
+    model: Arc<Script>,
+    events: Receiver<Value>,
+    seen: Vec<Value>,
+}
+
+fn place(answers: Vec<Reply>) -> Place {
+    LazyLock::force(&PREPARED);
+    let dir = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(dir.path()).unwrap();
+    for d in ["Documents", "data"] {
+        std::fs::create_dir(base.join(d)).unwrap();
+    }
+    let s = Settings { roots: vec![base.join("Documents")], data_dir: base.join("data"), approval_seconds: 8, ..Default::default() };
+    let store = Arc::new(Store::open(&s.data_dir.join("laxmana.db")).unwrap());
+    let bus = Arc::new(Bus::default());
+    let events = bus.listen(true);
+    let model = Arc::new(Script::new(answers));
+    Place { a: Assistant::new(Arc::new(Gate::new(Arc::new(World::new(s, store)), bus)), model.clone()), dir, model, events, seen: vec![] }
+}
+
+fn text(t: &str) -> Reply {
+    Script::text(t)
+}
+fn call(name: &str, args: Value) -> Reply {
+    Script::call(name, args)
+}
+
+impl Place {
+    fn then(&self, answers: Vec<Reply>) {
+        self.model.answers.lock().unwrap().extend(answers);
+        self.model.asked.lock().unwrap().clear();
+    }
+
+    async fn event(&mut self) -> Value {
+        let e = tokio::time::timeout(Duration::from_secs(20), self.events.recv()).await.expect("nothing happens any more").unwrap();
+        self.seen.push(e.clone());
+        e
+    }
+
+    fn answer_card(&self, card: &Value, yes: bool) {
+        assert_eq!(self.a.gate.answer(card["id"].as_str().unwrap(), card["digest"].as_str().unwrap(), yes, "laptop"), "ok");
+    }
+
+    /// Sends a message, answers every card, and waits for the end. The cards come back.
+    async fn say(&mut self, said: &str, yes: bool) -> (Message, Vec<Value>) {
+        self.a.hear(MAIN, said, vec![]).unwrap();
+        self.finish(yes).await
+    }
+
+    async fn finish(&mut self, yes: bool) -> (Message, Vec<Value>) {
+        let mut cards = vec![];
+        loop {
+            let e = self.event().await;
+            match e["type"].as_str().unwrap() {
+                "approval" => {
+                    self.answer_card(&e["approval"], yes);
+                    cards.push(e["approval"].clone());
+                }
+                "idle" => break,
+                "error" => panic!("{e}"),
+                _ => {}
+            }
+        }
+        (self.last(), cards)
+    }
+
+    fn last(&self) -> Message {
+        self.a.store.messages(MAIN, 1, i64::MAX).unwrap().pop().unwrap()
+    }
+
+    /// The tools that the model could choose from, each time it was asked.
+    fn offered(&self) -> Vec<Vec<String>> {
+        self.model.asked.lock().unwrap().iter().map(|a| a.1.clone()).collect()
+    }
+
+    fn told(&self, n: usize) -> String {
+        self.model.asked.lock().unwrap()[n].0.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join("\n")
+    }
+
+    fn files(&self) -> Vec<String> {
+        let mut all: Vec<String> = walk(&self.dir.path().join("Documents"));
+        all.sort();
+        all
+    }
+}
+
+fn walk(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(dir).unwrap().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.file_name().to_string_lossy().into_owned()] }).collect()
+}
+
+const SAVED: &str = "I have saved them for you.";
+
+#[tokio::test]
+async fn unsaved_notes_are_really_saved() {
+    let mut p = place(vec![text(SAVED), call("save_unsaved_notes", json!({})), text(SAVED)]);
+    let (m, cards) = p.say("can you check my unsaved notes and save them?", true).await;
+    assert_eq!(p.files(), ["Ideas for the robot arm use an ESP32.txt", "Shopping list.txt"]);
+    assert_eq!(cards.len(), 1);
+    assert!(cards[0]["args"]["save"].as_str().unwrap().contains("Shopping list.txt"), "{}", cards[0]);
+    assert!(m.content == SAVED && m.did.len() == 1 && m.did[0].starts_with("Saved 2 notes in "), "{m:?}");
+    assert!(p.told(1).contains("You wrote: \"I have saved them for you.\" That did not happen."), "the first claim was not believed");
+    assert!(p.offered()[0].iter().any(|t| t == "save_unsaved_notes") && !p.offered()[0].iter().any(|t| t == "search_files"), "{:?}", p.offered());
+
+    // What it did stays known, so a later question about it is no false claim.
+    p.then(vec![text(r#"{"kind": "talk", "second": "none", "continues": true}"#), text("Yes, I have saved both of them.")]);
+    let (m, _) = p.say("did it work?", true).await;
+    assert_eq!(m.content, "Yes, I have saved both of them.");
+    assert!(p.told(1).contains("- save_unsaved_notes"));
+}
+
+#[tokio::test]
+async fn a_false_claim_never_stands_alone() {
+    let mut p = place(vec![text(SAVED), text(SAVED)]);
+    let (m, _) = p.say("can you check my unsaved notes and save them?", true).await;
+    assert!(m.content.starts_with(SAVED) && m.content.contains("(This is not right: nothing was saved, sent or changed.)") && m.did.is_empty(), "{}", m.content);
+}
+
+#[tokio::test]
+async fn a_correction_keeps_the_request() {
+    let mut p = place(vec![text("What would you like me to check?")]);
+    p.say("can you check my unsaved notes and save them?", true).await;
+    for said in ["bro that's not what I meant in notepad application", "bro like see notepad is a windows application"] {
+        p.then(vec![call("read_unsaved_notes", json!({})), text("You have a shopping list and an idea for a robot arm.")]);
+        let (m, cards) = p.say(said, true).await;
+        assert!(m.content.contains("shopping list") && cards.len() == 1);
+        assert!(p.offered()[0].contains(&"read_unsaved_notes".to_owned()), "{said}: {:?}", p.offered());
+        assert!(p.told(0).contains("The whole request:\ncan you check my unsaved notes and save them?"));
+        assert!(p.told(1).contains("milk") && p.told(1).contains("ESP32"));
+    }
+}
+
+const PLAN: &str = r#"{"question": "What are LLMs and what can be built with them?", "searches": ["what are large language models", "llm fine-tuning LoRA", "llm problems 2026"]}"#;
+
+#[tokio::test]
+async fn research_is_really_done() {
+    let mut p = place(vec![text(PLAN), text("LLMs learn from text [1]. LoRA makes them cheap to adapt [2].")]);
+    let (m, cards) = p.say("hey can you research on llms", true).await;
+    assert_eq!(cards.len(), 1, "one question for the whole research: {cards:?}");
+    assert_eq!(cards[0]["args"]["search for"], "1. what are large language models\n2. llm fine-tuning LoRA\n3. llm problems 2026");
+    assert!(cards[0]["args"]["goes to"].as_str().unwrap().contains("parallel.ai"));
+    assert!(m.content.ends_with("Sources:\n[1] Page 1 - https://p1.invalid/llm\n[2] Page 2 - https://p2.invalid/llm"), "{}", m.content);
+    assert!(p.offered().iter().all(Vec::is_empty), "whoever reads pages has no tools");
+    assert!(p.told(1).contains("LoRA needs little memory"));
+    let tools: Vec<&str> = p.seen.iter().filter(|e| e["type"] == "tool" && e["state"] == "running").filter_map(|e| e["tool"].as_str()).collect();
+    assert_eq!(tools, ["web_search", "read_web_page", "read_web_page", "read_web_page"], "the page shows the steps");
+
+    for said in ["you did say what llm is but i meant research means gathering all info and making it useful to develop something new", "go ahead", "search naa"] {
+        p.then(vec![text("I'll search for that."), text("Here is more about LLMs, with what you could build next [3].")]); // not even a plan
+        let (m, cards) = p.say(said, true).await;
+        assert!(cards.len() == 1 && cards[0]["args"]["search for"] == "llms", "{said}: {cards:?}");
+        assert!(m.content.contains("[3] Page 3"), "{said}: {}", m.content);
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_only_promises_still_gives_results() {
+    let mut p = place(vec![text("I'll search for the latest on LLMs."), text("I'll search for the latest on LLMs."), text("Let me gather the information.")]);
+    let (m, _) = p.say("hey can you research on llms", true).await;
+    assert!(m.content.contains("here is what the pages say") && m.content.contains("billions of parameters") && m.content.contains("https://p1.invalid/llm"), "{}", m.content);
+}
+
+#[tokio::test]
+async fn a_promise_to_search_is_kept_by_the_program() {
+    // The words do not say "search", so the model chose the web itself, and then found that no search is needed.
+    let mut p = place(vec![text(r#"{"kind": "web", "second": "none", "continues": false}"#), text(r#"{"question": "q", "searches": []}"#), text("I'll search for that."), text(PLAN), text("They are models [1].")]);
+    let (m, cards) = p.say("what are llms good for these days", true).await;
+    assert!(cards.len() == 1 && m.content.starts_with("They are models [1]."), "{}", m.content);
+}
+
+#[tokio::test]
+async fn no_means_no_search() {
+    let mut p = place(vec![text(PLAN)]);
+    let (m, cards) = p.say("research llms", false).await;
+    assert!(cards.len() == 1 && m.content.starts_with("Okay, I did not search the web."));
+}
+
+#[tokio::test]
+async fn a_simple_question_needs_no_tool() {
+    let mut p = place(vec![text(r#"{"kind": "talk", "second": "none", "continues": false}"#), text("Paris.")]);
+    let (m, cards) = p.say("What is the capital of France?", true).await;
+    assert!(m.content == "Paris." && cards.is_empty());
+    assert_eq!(p.offered(), [vec![], vec!["other_tools".to_owned()]]);
+}
+
+#[tokio::test]
+async fn it_can_ask_for_other_tools() {
+    let mut p = place(vec![text(r#"{"kind": "talk", "second": "none", "continues": false}"#), call("other_tools", json!({"kind": "files"})), call("list_dir", json!({"path": "."})), text("There is nothing in it.")]);
+    let (m, _) = p.say("anything interesting in my things?", true).await;
+    assert_eq!(m.content, "There is nothing in it.");
+    assert!(p.offered()[2].contains(&"list_dir".to_owned()));
+}
+
+#[tokio::test]
+async fn i_can_not_see_it_is_no_answer() {
+    let mut p = place(vec![text("oops, no json"), text("I don't have access to your files."), call("list_dir", json!({"path": "."})), text("Your documents folder is empty.")]);
+    let (m, _) = p.say("what do i have to do today", true).await;
+    assert_eq!(m.content, "Your documents folder is empty.");
+}
+
+#[tokio::test]
+async fn an_app_that_is_not_there_is_not_opened() {
+    let mut p = place(vec![call("open_app", json!({"name": "Zzqx Editor"})), text("I've opened Zzqx Editor for you."), text("I've opened Zzqx Editor for you.")]);
+    let (m, cards) = p.say("open zzqx editor", true).await;
+    assert!(cards.is_empty() && m.content.contains("This is not right") && m.content.contains("not installed"), "{}", m.content);
+}
+
+#[tokio::test]
+async fn the_same_failing_step_ends() {
+    let again = || call("read_file", json!({"path": "nothing.txt"}));
+    let mut p = place(vec![again(), again(), again(), again(), again(), text("I could not find nothing.txt.")]);
+    let (m, _) = p.say("read nothing.txt", true).await;
+    assert!(m.content.starts_with("I could not find nothing.txt.") && m.content.contains("kept repeating a step"), "{}", m.content);
+}
+
+#[tokio::test]
+async fn a_new_message_takes_over() {
+    let mut p = place(vec![call("write_file", json!({"path": "a.txt", "content": "one"}))]);
+    p.a.hear(MAIN, "write the file a.txt", vec![]).unwrap();
+    loop {
+        if p.event().await["type"] == "approval" {
+            break;
+        }
+    }
+    p.then(vec![call("write_file", json!({"path": "b.txt", "content": "two"})), text("Written to b.txt.")]);
+    p.a.hear(MAIN, "no, write the file b.txt", vec![]).unwrap();
+    let (m, _) = p.finish(true).await;
+    assert_eq!((m.content.as_str(), p.files()), ("Written to b.txt.", vec!["b.txt".to_owned()]));
+    assert!(p.seen.iter().any(|e| e["type"] == "approval_closed"));
+    assert!(p.told(0).contains("the user sent a new message instead"));
+    assert_eq!(p.seen.iter().filter(|e| e["type"] == "idle").count(), 1);
+}
+
+/// Writes a little and then never ends.
+struct Endless;
+impl Model for Endless {
+    fn strong(&self) -> bool {
+        true
+    }
+    fn room(&self) -> BoxFuture<'_, Result<usize, Trouble>> {
+        async { Ok(9000) }.boxed()
+    }
+    fn ask<'a>(&'a self, ask: Ask<'a>) -> BoxFuture<'a, Result<Reply, Trouble>> {
+        async move {
+            (ask.show)("Once upon a time");
+            std::future::pending().await
+        }.boxed()
+    }
+}
+
+#[tokio::test]
+async fn stop_keeps_what_was_read() {
+    let mut p = place(vec![]);
+    p.a.set_model(Arc::new(Endless));
+    p.a.hear(MAIN, "tell me a story", vec![]).unwrap();
+    while p.event().await["type"] != "draft" {}
+    assert_eq!(p.a.drafts()[0]["content"], "Once upon a time");
+    assert!(p.a.stop(MAIN) && !p.a.stop("another"));
+    let (m, _) = p.finish(true).await;
+    assert_eq!(m.content, "Once upon a time\n\n[stopped]");
+    assert!(!p.a.busy(MAIN) && !p.a.stop(MAIN) && p.a.drafts().is_empty());
+}
+
+#[tokio::test]
+async fn a_strong_model_gets_all_tools_and_leads_itself() {
+    let mut p = place(vec![call("web_search", json!({"query": "llm"})), text("They are models. See https://p1.invalid/llm and https://p1.invalid/made-up")]);
+    let strong = Arc::new(Script { strong: true, ..Script::new(p.model.answers.lock().unwrap().drain(..).collect()) });
+    p.a.set_model(strong.clone());
+    let (m, cards) = p.say("hey can you research on llms", true).await;
+    assert_eq!(cards.len(), 1);
+    assert!(m.content.ends_with("(Not checked, so they may not exist: https://p1.invalid/made-up)"), "{}", m.content);
+    let asked = strong.asked.lock().unwrap();
+    assert!(asked[0].1.len() >= 20 && !asked[0].1.contains(&"other_tools".to_owned()));
+    assert_eq!(asked[1].0.last().unwrap().role, Role::Tool);
+}
+
+#[tokio::test]
+async fn the_test_mode_works_without_a_model() {
+    let mut p = place(vec![]);
+    p.a.set_model(Arc::new(TestMode));
+    let (m, cards) = p.say("write notes.txt: hello", true).await;
+    assert!(cards.len() == 1 && p.files() == ["notes.txt"], "{}", m.content);
+    let (m, _) = p.say("read notes.txt", true).await;
+    assert_eq!(m.content, "hello");
+}
+
+#[tokio::test]
+async fn trouble_with_the_model_is_said() {
+    let mut p = place(vec![]);
+    p.a.hear(MAIN, "open notepad", vec![]).unwrap();
+    loop {
+        let e = p.event().await;
+        if e["type"] == "error" {
+            assert!(e["detail"].as_str().unwrap().contains("no more answers"));
+            break;
+        }
+    }
+    while p.event().await["type"] != "idle" {}
+}

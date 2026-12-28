@@ -107,6 +107,10 @@ async fn one(query: &str, goal: &str, key: Option<&str>) -> Result<Vec<Found>, S
 
 /// All searches at the same time. The results of each come in turn, every page once.
 pub async fn all(queries: &[String], goal: &str, key: Option<&str>, most: usize) -> Result<Vec<Found>, String> {
+    if let Some(file) = std::env::var_os("LAXMANA_TEST_SEARCH") {
+        let found: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
+        return Ok(list(&found, |r| r["text"].as_str().unwrap_or_default().to_owned()));
+    }
     let answers = join_all(queries.iter().map(|q| one(q, goal, key))).await;
     let trouble: Vec<String> = answers.iter().filter_map(|a| a.as_ref().err().cloned()).collect();
     let found = mix(answers.into_iter().flatten().collect(), most);

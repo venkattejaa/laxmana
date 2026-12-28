@@ -25,8 +25,8 @@ message -> Route -> Work -> Check -> answer
    Otherwise the model answers one small question whose answer can only be one of the kinds (a JSON schema, which llama.cpp enforces).
    "go ahead" and "search naa" belong to the request before them.
 2. **Work.** The model gets only the tools of that kind, 3 to 9 instead of 33, and one that asks for another kind.
-   Research is not left to the model: the program asks it for search words, searches, reads the best pages at the same time, has it note
-   what each page says about the question, and lets it write from those notes with numbered sources.
+   Research is not left to the model: the program asks it for search words, searches, reads the best pages at the same time, picks the
+   parts that fit the question and the room of the model, and lets it write from those with numbered sources.
 3. **Check.** Every tool reports to a ledger what it did: looked, changed (what), failed (why), refused. The answer is compared with it:
    - it says something is saved, sent, deleted or set, and the ledger has no such change
    - it says what it will do, and nothing ran
