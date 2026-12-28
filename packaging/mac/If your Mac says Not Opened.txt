@@ -1,0 +1,14 @@
+If your Mac says: "Laxmana" Not Opened
+
+macOS says this about every app whose maker has no paid Apple developer account. Laxmana does not have one yet.
+You only have to do this once for each version:
+
+1. Drag Laxmana into Applications, and open it there.
+2. In the message, press Done. Do not press "Move to Bin".
+3. Open System Settings > Privacy & Security, and scroll down to Security.
+4. Next to the line about Laxmana, press Open Anyway, and confirm.
+
+Only do this if you downloaded Laxmana from its own page:
+https://github.com/venkattejaa/laxmana/releases
+That page shows the SHA-256 of every file, so you can check yours in the Terminal:
+shasum -a 256 ~/Downloads/Laxmana-*.dmg

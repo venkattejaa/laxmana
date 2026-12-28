@@ -13,8 +13,8 @@
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-    <!-- It lives in the menu bar. While its window is open, it has an icon in the Dock too. -->
-    <key>LSUIElement</key><true/>
+    <!-- The window shows Laxmana's own server, which is on this Mac and speaks http. Nothing outside is allowed by this. -->
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>Laxmana uses this for actions you allowed, such as closing an app.</string>
     <key>NSMicrophoneUsageDescription</key><string>Laxmana listens only while you press the microphone button.</string>

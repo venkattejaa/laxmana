@@ -46,3 +46,11 @@ jobs:
           path: dist/*
           if-no-files-found: error
       - run: uv run --frozen python packaging/try_it.py
+      - name: What the window looks like
+        if: always()
+        run: |  # small, so that it can be looked at without a download
+          for f in build/window.png build/screen.png; do
+            [ -f $f ] || continue
+            sips -s format jpeg -s formatOptions 60 -Z 1200 $f --out small.jpg > /dev/null
+            echo "PICTURE $f $(base64 -i small.jpg | tr -d '\n')"
+          done

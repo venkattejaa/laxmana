@@ -8,6 +8,7 @@ import hmac
 import io
 import json
 import secrets
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlencode
@@ -664,6 +665,8 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         token, client = request.scope["token"], request.scope["client"]
         queue: asyncio.Queue = asyncio.Queue(maxsize=200)
         state.bus.queues[queue] = drafts
+        if request.scope["identity"]["owner"] and request.headers.get("user-agent", "").endswith(" Laxmana"):
+            print("Laxmana's own window opened the page", file=sys.stderr, flush=True)  # for the log, if somebody sees an empty window
 
         async def stream():
             try:

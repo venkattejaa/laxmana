@@ -108,6 +108,7 @@ def mac(make_installer: bool):
     run("codesign", "--verify", "--deep", "--strict", app)
     if make_installer:
         (STAGE / "Applications").symlink_to("/Applications")
+        shutil.copy2(HERE / "mac" / "If your Mac says Not Opened.txt", STAGE)
         for tries in range(5):  # a Mac sometimes still looks at the new files and says "Resource busy"
             try:
                 run("hdiutil", "create", "-volname", "Laxmana", "-srcfolder", STAGE, "-ov", "-format", "UDZO",

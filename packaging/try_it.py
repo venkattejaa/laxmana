@@ -123,6 +123,42 @@ if sys.platform == "win32":
     step("Python programs, certificates and the password store work with what is inside")
 
 
+WINDOWS = """
+import CoreGraphics
+import Foundation
+let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+for w in all where w[kCGWindowOwnerName as String] as? String == "Laxmana" && w[kCGWindowLayer as String] as? Int == 0 {
+    let size = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    print(w[kCGWindowNumber as String]!, size["Width"]!, size["Height"]!)
+}
+"""
+
+
+def opens_as_an_app():
+    """A double click, as a person does it: a window of its own with the page in it, an icon in the Dock, and no browser."""
+    look = ROOT / "build" / "windows"
+    look.with_suffix(".swift").write_text(WINDOWS, encoding="utf-8")
+    r = run("swiftc", "-o", look, look.with_suffix(".swift"))
+    assert r.returncode == 0, r.stderr
+    log = DATA / "laxmana.log"
+    began = time.monotonic()
+    assert run("open", APP).returncode == 0
+    number, *size = until(lambda: run(look).stdout.split(), 30, "no window of its own")[:3]
+    print(f"        a window of {' x '.join(size)} after {time.monotonic() - began:.1f} s")
+    kind = run("lsappinfo", "info", "-only", "ApplicationType", "app.laxmana.mac").stdout
+    until(lambda: "own window opened the page" in log.read_text(encoding="utf-8", errors="replace"), 60, "the window did not show the page")
+    print(f"        the page was in it after {time.monotonic() - began:.1f} s; {kind.strip()}")
+    time.sleep(3)  # for the picture
+    picture = ROOT / "build" / "window.png"
+    r = run("screencapture", "-x", "-o", "-l", number, picture)
+    if r.returncode or not picture.exists():
+        print("        no picture:", r.stderr.strip())
+    run("screencapture", "-x", ROOT / "build" / "screen.png")
+    assert "Foreground" in kind, "no icon in the Dock"
+    quit_app()
+    step("opens in a window of its own")
+
+
 def quit_app():
     if MAC:
         r = run("osascript", "-e", 'tell application id "app.laxmana.mac" to quit', seconds=60)
@@ -143,6 +179,8 @@ def main():
         use_the_server(Path(t))
         use_the_python(Path(t))
 
+    if MAC:
+        opens_as_an_app()
     open_app()
     assert httpx.get(f"http://127.0.0.1:{PORT}/", trust_env=False).status_code == 200
     step("the app starts it")

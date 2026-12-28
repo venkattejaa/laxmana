@@ -52,13 +52,26 @@ Only your computer can open the page. What leaves the computer depends on the mo
 | For | File | The first time |
 |---|---|---|
 | Windows 10 or 11 | `…-Windows-Setup.exe` | Run it. It needs no administrator. If Windows says "Windows protected your PC", choose **More info > Run anyway**. |
-| Mac with Apple silicon (M1 or newer), macOS 12 or newer | `…-Mac-AppleSilicon.dmg` | Open it and drag Laxmana to **Applications**. macOS stops the first start: go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. |
+| Mac with Apple silicon (M1 or newer), macOS 12 or newer | `…-Mac-AppleSilicon.dmg` | Open it, drag Laxmana to **Applications** and open it there. macOS stops the first start: see [below](#laxmana-not-opened-on-a-mac). |
 | Android 11 or newer | `…-Android.apk` | Open it on the phone and allow your browser to install apps. Then see [Phone access](#phone-access). |
 | Linux, a Mac with an Intel chip, or to change the code | | [Start it from the source](#start-it-from-the-source) |
 
 Windows and macOS warn because the files are not signed with a paid certificate yet. Download them only from this page. GitHub shows
 the SHA-256 of every file next to it, so you can check that yours is the same. The files are built and tried on GitHub's own
 computers from the code you see here: [package.yml](.github/workflows/package.yml).
+
+### "Laxmana" Not Opened, on a Mac
+
+macOS says "Apple could not verify Laxmana is free of malware" about every app whose maker has no paid Apple developer account. You have
+to do this once for each version:
+
+1. Press **Done**, not **Move to Bin**.
+2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
+3. Next to the line about Laxmana, press **Open Anyway**, and confirm.
+
+These are [Apple's own steps](https://support.apple.com/en-us/102445). Leave the protection of your Mac on for everything else.
+
+### Where it is
 
 Laxmana then runs in the background, with an icon next to the clock on Windows and in the menu bar on a Mac. The icon opens the page and
 quits Laxmana. On Windows it can also start Laxmana when you sign in. To update, quit it and install the newer version over it.

@@ -11,7 +11,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private var openItem: NSMenuItem?
     private var window: NSWindow?
     private var page: WKWebView?
-    private var starting: NSTextField?
+    private var words: NSTextField?  // in the middle of the window, while there is no page
     private var titles: NSKeyValueObservation?
     private var link: URL?
     private var problem: String?
@@ -101,10 +101,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
                 link = url
                 openItem?.isEnabled = true
                 item?.button?.toolTip = "Laxmana is running"
-                if wanted {
-                    starting?.removeFromSuperview()
-                    if let page { page.load(URLRequest(url: url)) } else { show() }
-                }
+                if window != nil { load() } else if wanted { show() }
             } else if text.hasPrefix("ERROR ") {
                 problem = String(text.dropFirst(6))
             } else if text.hasPrefix("WAITING ") {
@@ -123,6 +120,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func load() {
+        if let link { page?.load(URLRequest(url: link)) }
     }
 
     private func make() {
@@ -149,15 +150,32 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         // The title always starts with "Laxmana". That keeps the model's own tools away from this window.
         titles = page.observe(\.title) { [weak window] page, _ in window?.title = (page.title ?? "").hasPrefix("Laxmana") ? page.title! : "Laxmana" }
         (self.page, self.window) = (page, window)
-        if let link { page.load(URLRequest(url: link)); return }
-        let words = NSTextField(labelWithString: "Starting Laxmana…")
-        words.font = .systemFont(ofSize: 20, weight: .medium)
-        words.textColor = .secondaryLabelColor
-        words.translatesAutoresizingMaskIntoConstraints = false
         page.setValue(false, forKey: "drawsBackground")  // or it is white until the page is there
+        let words = NSTextField(wrappingLabelWithString: "Starting Laxmana…")
+        words.font = .systemFont(ofSize: 18, weight: .medium)
+        words.textColor = .secondaryLabelColor
+        words.alignment = .center
+        words.translatesAutoresizingMaskIntoConstraints = false
         page.addSubview(words)
-        NSLayoutConstraint.activate([words.centerXAnchor.constraint(equalTo: page.centerXAnchor), words.centerYAnchor.constraint(equalTo: page.centerYAnchor)])
-        starting = words
+        NSLayoutConstraint.activate([words.centerXAnchor.constraint(equalTo: page.centerXAnchor), words.centerYAnchor.constraint(equalTo: page.centerYAnchor),
+                                     words.widthAnchor.constraint(lessThanOrEqualTo: page.widthAnchor, constant: -60)])
+        self.words = words
+        load()
+    }
+
+    func webView(_ page: WKWebView, didFinish navigation: WKNavigation!) {
+        words?.isHidden = true
+    }
+
+    /// Never an empty window without a word: it says what is wrong, and tries again by itself.
+    func webView(_ page: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ page: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+
+    private func failed(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled || ending { return }
+        words?.stringValue = "Laxmana's page does not open:\n\(error.localizedDescription)\n\nTrying again…"
+        words?.isHidden = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.load() }
     }
 
     /// Closing only hides it. Laxmana goes on in the menu bar.
@@ -201,7 +219,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     }
 
     func webViewWebContentProcessDidTerminate(_ page: WKWebView) {
-        if let link { page.load(URLRequest(url: link)) }
+        load()
     }
 
     func webView(_ page: WKWebView, runJavaScriptConfirmPanelWithMessage text: String, initiatedByFrame frame: WKFrameInfo,
@@ -301,6 +319,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 let app = NSApplication.shared
 let launcher = Launcher()
 app.delegate = launcher
-app.setActivationPolicy(.accessory)
+// Opened by a person, it is an app like any other, with an icon in the Dock. In the background it is only in the menu bar.
+app.setActivationPolicy(CommandLine.arguments.contains("--background") ? .accessory : .regular)
 signal(SIGPIPE, SIG_IGN)
 app.run()
