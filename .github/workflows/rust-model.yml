@@ -16,12 +16,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        model: [2B, 4B, 9B]
+        tests: [real_routes real_talk, real_notes real_files, real_research, real_live]
         include:
           - {model: 2B, commit: f6d5376be1edb4d416d56da11e5397a961aca8ae, sha: aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223}
           - {model: 4B, commit: e87f176479d0855a907a41277aca2f8ee7a09523, sha: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4}
           - {model: 9B, commit: 3885219b6810b007914f3a7950a8d1b469d598a5, sha: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8}
+    name: ${{ matrix.model }} ${{ matrix.tests }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: never
       LAXMANA_TEST_MODEL: http://127.0.0.1:8080/v1
@@ -51,7 +54,9 @@ jobs:
           nohup ./llama-server --model ../model.gguf --no-mmproj --host 127.0.0.1 --port 8080 --no-ui --offline --ctx-size 8192 --parallel 1 --cache-ram 512 --reasoning off > ../log.txt 2>&1 &
           for i in $(seq 300); do curl -fs http://127.0.0.1:8080/health > /dev/null && exit 0; sleep 1; done
           tail -50 ../log.txt; exit 1
-      - run: cargo test --locked --lib --no-fail-fast real_ -- --ignored --nocapture --test-threads 1
+      - run: cargo test --locked --lib --no-fail-fast -- --ignored --nocapture --test-threads 1 ${{ matrix.tests }}
         working-directory: rust
+        env:
+          LAXMANA_TEST_LIVE: ${{ matrix.tests == 'real_live' && '1' || '' }}
       - if: failure()
         run: tail -60 ~/m/log.txt

@@ -37,19 +37,22 @@ macro_rules! patterns {
 }
 
 patterns! {
-    REMINDERS = r"\b(remind(er|ers)?|timer|alarm|wake me)\b";
-    MEMORY = r"\b(remember (that|this|my|i|me)|(know|remember|saved) about me|forget (that|my|what))\b";
+    REMINDERS = r"\b(remind(er|ers)?|timer|alarm|wake me)\b|\b(do not|don't|dont) let me forget\b|\b(tell|ping|call|alert|nudge|notify) me (again )?((in|after) .{1,12}\b(sec(ond)?|min(ute)?|hour|hr|day)s?|at \d)\b";
+    MEMORY = r"\b(remember (that|this|my|i|me)|(know|remember|saved) about me|forget (that|my|what)|keep (that|this|it) in mind)\b";
     NOTES = r"\bunsaved\b|\bnotes?\b.{0,40}\b(in|from|on|of) (the |my )?(windows )?notepad\b|\bnotepad\b.{0,30}\b(notes?|tabs?|text|says?|written|save)\b|\b(read|check|save|see)\b.{0,30}\bnotepad\b";
     OPEN = r"\b(?:open|launch|close|quit|exit)\s+(?:up\s+)?(?:(?:the|my|a|an|this|that)\s+)?(.{1,80})";
     LINK = r"https?://|\bwww\.|\b[\w-]+\.(?:com|org|net|in|io|dev|ai|edu|gov|co|app|info)\b";
     SITE = r"\b(websites?|web ?(page|site)s?|youtube|gmail|browser tab)\b";
-    WEB = r"\b(research|google|internet|online|(on|in|from) the web|web search|news|weather|forecast|temperature (in|outside)|(price|cost) of|how much (is|does|are)|stock price|exchange rate|latest|release date|who won|score|search (for|about|on|up)|look(ing)? (it |this |that )?up|play (me )?(a |an |the |some )?(song|video|music|track)|song|trailer)\b";
+    WEB = r"\b(research|google|internet|online|(on|in|from) the web|web search|news|weather|forecast|temperature (in|outside)|(price|cost) of|how much (is|does|are)|stock price|exchange rate|latest|release date|who won|score|search (for|about|on|up)|should i (buy|get)|best .{1,40} (under|below)|(under|below) \d[\d,]* ?(k|rs|rupees|dollars|lakhs?|inr)|rain(ing)? .{0,40}(today|tomorrow|tonight)|look(ing)? (it |this |that )?up|play (me )?(a |an |the |some )?(song|video|music|track)|song|trailer)\b";
     FILES = r"\b(files?|folders?|director(y|ies)|documents|downloads|on my desktop|project folder)\b";
     FILE_NAME = r"\b([\w-]+)\.(txt|md|pdf|docx?|xlsx?|pptx?|csv|json|py|js|jsx|ts|tsx|html|css|rs|java|cpp|kt|log|png|jpe?g|zip|ini|ya?ml|toml|bat|ps1|sh)\b";
-    COMPUTER = r"\b(battery|lag(s|gy|ging)?|ram|cpu|processor|disk( space)?|storage|(lock|unlock) (the |my )?(screen|laptop|computer|pc)|(laptop|computer|pc|system)\b.{0,30}\b(slow|hot|heat\w*|freez\w*|hang\w*|status|doing|specs?)|slow.{0,30}\b(laptop|computer|pc|system)|(run|execute) .{0,30}\bcommands?|terminal|powershell|volume|brightness|screenshot|clipboard|shut ?down|restart|install|uninstall)\b";
+    COMPUTER = r"\b(battery|lag(s|gy|ging)?|ram|cpu|processor|disk( space)?|storage|(lock|unlock) (the |my )?(screen|laptop|computer|pc)|(laptop|computer|pc|system)\b.{0,30}\b(slow|hot|heat\w*|freez\w*|hang\w*|status|doing|specs?)|slow.{0,30}\b(laptop|computer|pc|system)|(run|execute) .{0,30}\bcommands?|terminal|powershell|volume|brightness|screenshot|clipboard|shut ?down|restart|install|uninstall|(un)?mute|louder|quieter|fans? .{0,25}(loud|noisy|noise|spinning))\b";
     HELLO = r"^(hi+|hey+|hello+|yo|namaste|thanks?( you)?( so much| a lot)?|thx|good (morning|evening|night|afternoon)|bye|how are you( doing)?|cool|nice|great|awesome|lol)( (bro|man|dude|there|laxmana|buddy|again|today|and|hi|hello|how are you))*[\s!.?,]*$";
     CORRECTION = r"\b(not what i (meant|mean|asked|said|want(ed)?)|i (meant|mean|said|asked|wanted)|i was (asking|talking)|(that's|thats|that is|you are|you're) (wrong|not)|wrong (one|app|file|thing)|like see|you (didn't|did not|don't|did say|misunderst\w+)|not (this|that|it))\b";
     OFFER = r"(?i)\b(would you like me to|do you want me to|shall i|should i|want me to|may i|can i go ahead)\b";
+    TALK = r"^(?:(?:please|pls|hey|bro|can you|could you|laxmana)\W+)*(?:translate|explain|define|(?:write|compose|tell|give|make up)(?: me)?(?: an?| some| the| \w+)? ?.{0,30}\b(?:poem|story|joke|song|essay|sentences?|paragraph|names?|ideas?|examples?|riddle|captions?|quotes?)|what do you think|\d+ ?[-+*/x] ?\d+)\b";
+    NO_TALK = r"\b(save|saved|files?|folders?|send|notepad|open|desktop|my)\b";
+    ITSELF = r"\b(?:are|r) (?:you|u) (?:str\w+gl\w+|stuck|broken|ok|okay|working|dumb|able|having (?:trouble|problems?))\b|\bwhy (?:did|didn't|are|aren't|can't|don't|do|won't|couldn't) (?:you|u)\b|\byour tools?\b|\bwhat (?:else )?can you do\b|\bwhat tools do you have\b|\b(?:who|what) are you\b";
     DEEP = r"\b(research|in[- ]depth|detailed|deep dive|deeply|everything about|all (the )?info|gather\w*|compare|comparison|report|survey|overview|pros and cons)\b";
     LET_IT = r"^\W*(?:(?:please|can you|could you|hey|bro|laxmana)\W+)*(?:open|play|watch|listen|put on)\b";
     POLITE = r"^(?:(?:hey|hi|hello|ok|okay|yes|bro|please|pls|laxmana|so|and|now|then|just|can|could|would|will|you|u|i|want|need|to|do|a|some|me|help|with|give|tell|find|out|search|look|up|google|research|gather|check|for|on|about|regarding|the|web|internet|online|info|information|into|in)\b[\s,.!:]*)+";
@@ -112,6 +115,11 @@ fn offer(answer: &str) -> Option<&str> {
     (last.ends_with('?') && OFFER.is_match(last)).then_some(last)
 }
 
+/// Whether the user asks about Laxmana itself: how it is doing, why it did something, what it can do.
+pub fn about_itself(text: &str) -> bool {
+    text.chars().count() < 160 && ITSELF.is_match(&edges(text))
+}
+
 /// What the words say, or None if they do not say it clearly. answer: the last one in this chat.
 pub fn clear(text: &str, before: &Before, answer: &str) -> Option<Route> {
     let low = edges(text);
@@ -149,6 +157,7 @@ pub fn clear(text: &str, before: &Before, answer: &str) -> Option<Route> {
     }
     match kinds.len() {
         1 | 2 => Some(made(text, text.to_owned(), kinds)),
+        0 if about_itself(text) || (TALK.is_match(low.trim()) && !NO_TALK.is_match(&low)) => Some(made(text, text.to_owned(), vec![Kind::Talk])),
         _ => None,
     }
 }
@@ -167,7 +176,8 @@ pub fn question(text: &str, before: &Before, answer: &str) -> Vec<Message> {
     let earlier = if before.goal.is_empty() && answer.is_empty() { String::new() } else { format!("The request before: {}\nThe answer to it: {}\n\n", one(&before.goal, 300), one(answer, 300)) };
     let text = if text.chars().count() > 900 { format!("{} [...] {}", start(text, 450), end(text, 450)) } else { text.to_owned() };
     vec![
-        Message::system(format!("You sort the messages that a personal assistant gets. You do not answer them. The kinds are:\n{}", list.join("\n"))),
+        Message::system(format!("You sort the messages that a personal assistant gets. You do not answer them. The kinds are:\n{}\n\nExamples: \"how do birds fly\" is talk. \"correct this sentence\" is talk. \"which laptop is good for students\" is web. \"did our team win\" is web. \"where is my old report\" is files. \
+             \"bring up paint\" is apps. \"it gets warm\" is computer. \"let me know in an hour\" is reminders. \"I am allergic to nuts, note that\" is memory.", list.join("\n"))),
         Message::user(format!("{earlier}The new message:\n\"\"\"\n{text}\n\"\"\"\n\nWhich kind is the new message? Answer with JSON: \"kind\"; \"second\", if it needs one more kind, or else \"none\"; and \"continues\": true if the new message goes on with the request before or corrects it.")),
     ]
 }
@@ -237,7 +247,7 @@ mod tests {
             assert_eq!((r.kinds.as_slice(), r.goal.as_str(), r.search), (&[Web][..], "hey can you research on llms", Some(Depth::Deep)), "{said}");
         }
         assert_eq!(subject("hey can you research on llms"), "llms");
-        assert!(clear("are you strugling to use your tools?", &b, "x").is_none(), "the model decides");
+        assert_eq!(clear("are you strugling to use your tools?", &b, "x").unwrap().kinds, [Talk], "the record of the tools answers that");
     }
 
     #[test]
@@ -248,10 +258,13 @@ mod tests {
             ("remind me to call mom at 6", vec![Reminders]), ("set a timer for 10 minutes", vec![Reminders]), ("why is my laptop so slow", vec![Computer]), ("how much battery is left", vec![Computer]),
             ("remember that I like tea", vec![Memory]), ("delete old.txt", vec![Files]), ("find the folder with my photos", vec![Files]), ("hi", vec![Talk]), ("thanks bro!", vec![Talk]), ("hey laxmana how are you", vec![Talk]),
             ("save my notes from notepad", vec![Notes]), ("what does notepad say", vec![Notes]),
+            ("translate good morning to Telugu", vec![Talk]), ("give me names for a cat", vec![Talk]), ("write a poem about rain", vec![Talk]), ("why didn't you do it", vec![Talk]), ("what can you do", vec![Talk]),
+            ("write a poem and save it as rain.txt", vec![Files]), ("explain the latest news", vec![Web]), ("tell me in ten minutes to take the rice off", vec![Reminders]), ("which phone should I buy under 20000 rupees", vec![Web]),
+            ("my fan is so loud today", vec![Computer]), ("make it louder", vec![Computer]),
         ] {
             assert_eq!(first(said), kinds, "{said}");
         }
-        for unclear in ["What is the capital of France?", "write a poem about rain", "what is node.js", "tell me about yourself", "make it shorter", "2+2"] {
+        for unclear in ["What is the capital of France?", "what is node.js", "tell me about yourself", "make it shorter", "tell me in short what happened", "write a poem and save it"] {
             assert!(clear(unclear, &none(), "").is_none(), "{unclear}");
         }
     }

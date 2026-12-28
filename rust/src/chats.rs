@@ -33,11 +33,18 @@ static PREPARED: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     // Safe: this runs once, before any test reads these.
     unsafe {
         std::env::set_var("LAXMANA_TEST_NOTEPAD", &notepad);
-        std::env::set_var("LAXMANA_TEST_SEARCH", dir.path().join("search.json"));
+        if !live() {
+            std::env::set_var("LAXMANA_TEST_SEARCH", dir.path().join("search.json"));
+        }
         std::env::set_var("LAXMANA_TEST_NO_OPEN", "1");
     }
     dir
 });
+
+/// Whether searches go to the real web.
+fn live() -> bool {
+    std::env::var("LAXMANA_TEST_LIVE").is_ok_and(|v| !v.is_empty())
+}
 
 struct Place {
     dir: tempfile::TempDir,
@@ -159,9 +166,28 @@ async fn a_false_claim_never_stands_alone() {
     assert!(m.content.starts_with(SAVED) && m.content.contains("(This is not right: nothing was saved, sent or changed.)") && m.did.is_empty(), "{}", m.content);
 }
 
+/// What Qwen 3.5 9B did.
+#[tokio::test]
+async fn it_does_not_ask_where_to_save() {
+    let mut p = place(vec![call("read_unsaved_notes", json!({})), text("I found two unsaved notes:\n1. Shopping list (milk, eggs)\n2. Ideas for the robot arm (use an ESP32)\n\nI'll save them now. Where would you like to save them?"),
+                           call("save_unsaved_notes", json!({})), text("Both notes are saved in Documents/Notes.")]);
+    let (m, cards) = p.say("can you check my unsaved notes and save them?", true).await;
+    assert!(cards.len() == 2 && p.files().len() == 2 && m.did.len() == 1 && m.content.starts_with("Both notes are saved"), "{m:?}");
+    assert!(p.told(2).contains("so do not ask back"));
+}
+
+/// What Qwen 3.5 2B did: it read the same notes twice, and the user had to allow both.
+#[tokio::test]
+async fn nobody_is_asked_twice_for_the_same_thing() {
+    let mut p = place(vec![call("read_unsaved_notes", json!({})), call("read_unsaved_notes", json!({})), call("save_unsaved_notes", json!({})), call("save_unsaved_notes", json!({})), text("Both are saved.")]);
+    let (m, cards) = p.say("can you check my unsaved notes and save them?", true).await;
+    assert!(cards.len() == 2 && p.files().len() == 2, "{cards:?} {:?}", p.files());
+    assert!(m.content == "Both are saved." && p.told(2).contains("You did exactly this already"));
+}
+
 #[tokio::test]
 async fn a_correction_keeps_the_request() {
-    let mut p = place(vec![text("What would you like me to check?")]);
+    let mut p = place(vec![text("What would you like me to check?"), text("What would you like me to check?")]);
     p.say("can you check my unsaved notes and save them?", true).await;
     for said in ["bro that's not what I meant in notepad application", "bro like see notepad is a windows application"] {
         p.then(vec![call("read_unsaved_notes", json!({})), text("You have a shopping list and an idea for a robot arm.")]);
@@ -193,7 +219,24 @@ async fn research_is_really_done() {
         let (m, cards) = p.say(said, true).await;
         assert!(cards.len() == 1 && cards[0]["args"]["search for"] == "llms", "{said}: {cards:?}");
         assert!(m.content.contains("[3] Page 3"), "{said}: {}", m.content);
+        assert!(p.told(0).contains("These searches were done before") && p.told(0).contains("llm fine-tuning LoRA") && p.told(1).contains("The user already got this answer"), "{said}: {}", p.told(0));
     }
+
+    // Asked how it is doing, it gets the record, and no way to start another research.
+    p.then(vec![text("No. The last searches worked, but three pages could not be read.")]);
+    let (_, cards) = p.say("are you strugling to use your tools?", true).await;
+    assert!(cards.is_empty() && p.told(0).contains("- web_search") && p.told(0).contains("in one to three sentences") && p.offered() == [["other_tools"]]);
+}
+
+/// Qwen 3.5 2B gave no numbers, and wrote the opposite of what a page says.
+#[tokio::test]
+async fn an_answer_without_sources_is_written_again() {
+    let mut p = place(vec![text(PLAN), text("LoRA needs a lot of memory."), text("LoRA needs little memory [2].")]);
+    let (m, _) = p.say("research llms", true).await;
+    assert!(m.content.starts_with("LoRA needs little memory [2].\n\nSources:\n[2] Page 2"), "{}", m.content);
+    let mut p = place(vec![text(PLAN), text("LoRA needs a lot of memory."), text("LoRA needs a lot of memory.")]);
+    let (m, _) = p.say("research llms", true).await;
+    assert!(m.content.contains("the text does not say which page each fact is from"), "{}", m.content);
 }
 
 #[tokio::test]
@@ -402,7 +445,21 @@ async fn real_research() {
         assert!(m.content.contains("https://p1.invalid/llm") && m.content.len() > 200, "{said}: {}", m.content);
     }
     let (m, cards) = talk(&mut p, "are you strugling to use your tools?").await;
-    assert!(!m.content.is_empty() && cards.iter().all(|c| c["tool"] == "web_search"), "{cards:?}");
+    assert!(!m.content.is_empty() && m.content.len() < 900 && cards.is_empty(), "{cards:?}");
+}
+
+/// The real web, too. The search services may refuse the computers of GitHub, and that is not a fault of Laxmana.
+#[tokio::test]
+#[ignore = "needs a model and the internet"]
+async fn real_live() {
+    if !live() {
+        return println!("only with LAXMANA_TEST_LIVE=1");
+    }
+    let mut p = real_place();
+    for said in ["hey can you research on llms", "which is the newest version of Rust?"] {
+        let (m, cards) = talk(&mut p, said).await;
+        assert!(cards.len() == 1 && (m.content.contains("https://") || m.content.starts_with("I could not search the web")), "{said}: {}", m.content);
+    }
 }
 
 #[tokio::test]
@@ -442,9 +499,14 @@ async fn real_routes() {
         ("find my resume", &[Files]), ("what is in my project", &[Files]), ("do I have any photos from last year", &[Files]), ("make a list of what is on my desktop", &[Files, Computer]),
         ("start spotify", &[Apps, Web]), ("get rid of the calculator window", &[Apps]), ("my fan is so loud today, what is going on", &[Computer]), ("make the sound louder", &[Computer]),
         ("tell me in ten minutes to take the rice off", &[Reminders]), ("I have to call Ravi at 5, don't let me forget", &[Reminders]), ("my birthday is on 4 March, keep that in mind", &[Memory]), ("what do you know about me", &[Memory]),
+        // Never used to write a rule or an example, so they show what is new to it.
+        ("fix the grammar: he go to school", &[Talk]), ("how many legs does a spider have", &[Talk]), ("I'm bored", &[Talk]), ("what should I cook with eggs and rice", &[Talk, Web]),
+        ("did India win yesterday", &[Web]), ("bus timings from Vizag to Hyderabad", &[Web]), ("where did I keep my offer letter", &[Files]), ("I need paint on the screen", &[Apps]),
+        ("is my pc getting too warm", &[Computer]), ("make the screen less bright", &[Computer]), ("tomorrow at 7 I want to hear about the exam from you", &[Reminders]), ("my sister's name is Anu, save that", &[Memory]),
     ];
-    let (mut right, mut by_words, mut tools_for_talk) = (0, 0, 0);
-    for (said, kinds) in set {
+    let new = set.len() - 12;
+    let (mut right, mut right_new, mut by_words, mut tools_for_talk) = (0, 0, 0, 0);
+    for (i, (said, kinds)) in set.iter().enumerate() {
         let before = Before::default();
         let words = route::clear(said, &before, "");
         by_words += usize::from(words.is_some());
@@ -458,10 +520,11 @@ async fn real_routes() {
         };
         let good = r.kinds.iter().any(|k| kinds.contains(k));
         right += usize::from(good);
+        right_new += usize::from(good && i >= new);
         tools_for_talk += usize::from(kinds[0] == Talk && r.kinds[0] != Talk);
         println!("{} {said} -> {:?}", if good { "ok   " } else { "WRONG" }, r.kinds);
     }
-    println!("{right} of {} right, {by_words} by words alone, {tools_for_talk} talks sent to tools", set.len());
+    println!("{right} of {} right, {right_new} of the 12 new ones, {by_words} by words alone, {tools_for_talk} talks sent to tools", set.len());
     assert!(right * 100 >= set.len() * 80);
 }
 

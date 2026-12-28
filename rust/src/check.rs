@@ -17,6 +17,8 @@ pub enum Fault {
     Again,
     /// "I can't see your files", without having looked.
     Blind,
+    /// "Where would you like to save them?", when the user said to save them and a tool has a usual place for that.
+    Asks,
 }
 
 fn re(p: &str) -> Regex {
@@ -40,6 +42,8 @@ static CAN_NOT: LazyLock<Regex> = LazyLock::new(|| re(concat!(
     r"(?i)\b(?:(?:do not|don['\u{2019}]?t) (?:currently |actually )?have (?:direct |any |the )?(?:access|information|a way|ability|permission)",
     r"|(?:can(?:no|['\u{2019}])?t|unable to|not able to|no way to|no) (?:directly |currently )?(?:access|see|look at|view|read|check|open|browse|search))\b[^.!?\n]{0,60}",
     r"\b(?:your|this (?:computer|laptop)|(?:local|the) files?|the (?:internet|web)|real[- ]time)\b")));
+static TO_DO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:save|create|make|write|put|add|delete|remove|move|rename|copy|change|replace|open|launch|close|play|set|remind|run|lock|mute|turn)\b"));
+static ASKS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:would you like|do you want|want me to|shall i|should i|may i|can i|where (?:would|should|do|shall)|which folder|ready to|confirm|go ahead|proceed)\b"));
 static LINK: LazyLock<Regex> = LazyLock::new(|| re(r#"https?://[^\s<>"'\])}|]+"#));
 static SENTENCES: LazyLock<Regex> = LazyLock::new(|| re(r"[^.!?\u{2026}\n]+[.!?\u{2026}]*"));
 
@@ -67,6 +71,10 @@ fn alike(a: &str, b: &str) -> f64 {
 pub struct Case<'a> {
     /// The message that is answered.
     pub asked: &'a str,
+    /// The whole request, also when the message only says "go ahead".
+    pub goal: &'a str,
+    /// The model had tools for this kind of request.
+    pub tools: bool,
     /// The answer before this one.
     pub before: &'a str,
     pub ledger: &'a Ledger,
@@ -92,6 +100,10 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if nothing_ran && CAN_NOT.is_match(answer) {
         return Some(Fault::Blind);
     }
+    let end = crate::gate::end(answer.trim(), 200);
+    if case.tools && end.ends_with('?') && answer.len() < 1500 && ASKS.is_match(end) && TO_DO.is_match(case.goal) && l.did().is_empty() && l.trouble().is_none() {
+        return Some(Fault::Asks);
+    }
     let wants_it_again = ["again", "repeat"].iter().any(|w| case.asked.to_lowercase().contains(w));
     if nothing_ran && !wants_it_again && answer.len() > 60 && alike(answer, case.before) > 0.6 {
         return Some(Fault::Again);
@@ -110,6 +122,7 @@ impl Fault {
             }
             Fault::Again => "This is what you said before, and the user was not content with it. Do something else: use a tool, or answer what the new message asks.".to_owned(),
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
+            Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
         };
         format!("<background>\n{text}\n</background>")
     }
@@ -121,7 +134,7 @@ impl Fault {
             Fault::Promise if ledger.is_empty() => Some("(Nothing was done yet: the model said what it would do, and then did not do it. Say \"go ahead\", or press the Model button to try another model.)".into()),
             Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
             Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
-            Fault::Again | Fault::Blind => None,
+            Fault::Again | Fault::Blind | Fault::Asks => None,
         }
     }
 }
@@ -149,7 +162,7 @@ mod tests {
         Ledger { entries: entries.collect(), sources: vec![] }
     }
     fn fault(answer: &str, l: &Ledger) -> Option<Fault> {
-        look(answer, &Case { asked: "x", before: "", ledger: l, changed_before: false })
+        look(answer, &Case { asked: "x", goal: "x", tools: true, before: "", ledger: l, changed_before: false })
     }
 
     #[test]
@@ -179,7 +192,7 @@ mod tests {
         let f = fault("I have saved them for you.", &failed).unwrap();
         assert!(f.truth(&failed).unwrap().contains("the disk is full") && f.hint(&failed).contains("save_unsaved_notes did not work"));
         let nothing = Ledger::default();
-        assert_eq!(look("Yes, I have saved it.", &Case { asked: "did you save it?", before: "", ledger: &nothing, changed_before: true }), None);
+        assert_eq!(look("Yes, I have saved it.", &Case { asked: "did you save it?", goal: "save it", tools: true, before: "", ledger: &nothing, changed_before: true }), None);
         assert!(matches!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, Some("not installed"))])), Some(Fault::Claim(_))));
         assert_eq!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, None)])), None);
     }
@@ -188,7 +201,7 @@ mod tests {
     fn the_same_answer_again() {
         let before = "LLMs are large language models that are trained on a lot of text, and they can write and answer questions.";
         let l = Ledger::default();
-        let case = |asked| Case { asked, before, ledger: &l, changed_before: false };
+        let case = |asked| Case { asked, goal: asked, tools: true, before, ledger: &l, changed_before: false };
         assert_eq!(look(&before.replace("a lot of", "much"), &case("go ahead")), Some(Fault::Again));
         assert_eq!(look(before, &case("say that again")), None);
         assert_eq!(look("Something quite different about cooking rice, which needs water and about fifteen minutes of time.", &case("x")), None);
@@ -201,6 +214,19 @@ mod tests {
             assert_eq!(fault(t, &l), Some(Fault::Blind), "{t}");
         }
         assert_eq!(fault("I can't read your mind, but I looked at your files.", &ledger(&[("list_dir", false, None)])), None);
+    }
+
+    #[test]
+    fn asking_back_instead_of_doing_it() {
+        let (read, nothing, failed) = (ledger(&[("read_unsaved_notes", false, None)]), Ledger::default(), ledger(&[("delete_file", true, Some("not found"))]));
+        let case = |goal, tools, ledger| Case { asked: "x", goal, tools, before: "", ledger, changed_before: false };
+        let real = "I found two unsaved notes:\n1. Shopping list (milk, eggs)\n2. Ideas for the robot arm (use an ESP32)\n\nI'll save them now. Where would you like to save them?"; // Qwen 3.5 9B
+        assert_eq!(look(real, &case("can you check my unsaved notes and save them?", true, &read)), Some(Fault::Asks));
+        assert_eq!(look(real, &case("what is in my unsaved notes", true, &read)), None, "an offer is fine");
+        assert_eq!(look("A poem about rain. Would you like me to change it?", &case("write a poem about rain", false, &nothing)), None);
+        assert_eq!(look("There are two. Which one do you mean, a.txt or b.txt?", &case("delete the report", true, &read)), None);
+        assert_eq!(look("It is not there. Should I look in another folder?", &case("delete the report", true, &failed)), None);
+        assert!(Fault::Asks.truth(&read).is_none());
     }
 
     #[test]

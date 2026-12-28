@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 
 use crate::bus::Bus;
 use crate::check::{self, Case};
-use crate::gate::{self, Gate, NEW_MESSAGE, start};
+use crate::gate::{self, Gate, NEW_MESSAGE, end, start};
 use crate::ledger::Ledger;
 use crate::model::{Ask, Call, Message, Model, Picture, Reply, Trouble};
 use crate::research::{self, End};
@@ -184,6 +184,16 @@ impl<'a> Turn<'a> {
 
     pub fn said(&self) -> Vec<String> {
         self.said.clone()
+    }
+
+    /// The research that the user has already got and wants more of, if this message goes on with it.
+    pub fn earlier_research(&self, goal: &str) -> Option<(String, String)> {
+        if goal == self.asked || ![research::SOURCES, research::FOUND].iter().any(|m| self.last_answer.contains(m)) {
+            return None;
+        }
+        let searched = self.assistant.store.actions(self.session, 0.0, 40).unwrap_or_default().iter().filter(|a| a.tool == "web_search" && a.outcome == "ok")
+            .filter_map(|a| Some(serde_json::from_str::<Value>(&a.args).ok()?["search for"].as_str()?.to_owned())).collect::<Vec<_>>().join("\n");
+        Some((end(&searched, 600).to_owned(), start(&self.last_answer, 900).to_owned()))
     }
 
     pub fn today(&self) -> String {
@@ -366,6 +376,13 @@ impl<'a> Turn<'a> {
                 text += &format!("- {} {}: {}{why}\n", a.tool, start(&a.args, 120), a.outcome);
             }
         }
+        if route::about_itself(&self.asked) {
+            if actions.is_empty() {
+                text += "No tool was used in this chat before.\n";
+            }
+            text += &format!("The user asks about you and your work. Answer that in one to three sentences, and only from what stands here. Do not repeat earlier answers. What you can do with tools: {}.\n",
+                             Kind::ALL[1..].iter().map(|k| k.about()).collect::<Vec<_>>().join("; "));
+        }
         if route.goal != self.asked && !self.model.strong() {
             text += &format!("This message goes on with the request before. The whole request:\n{}\n", route.goal);
         }
@@ -419,6 +436,7 @@ impl<'a> Turn<'a> {
     async fn steps(&mut self) -> Result<Option<String>, Trouble> {
         let (mut steps, mut repeats, mut silent, mut corrected) = (0, 0, 0, false);
         let mut failed: HashMap<String, (usize, String)> = HashMap::new(); // exact calls that did not work: how often, and why
+        let mut done: Vec<String> = vec![]; // exact calls that worked, and nothing is different since then
         loop {
             if self.has_new() {
                 return Ok(None);
@@ -484,9 +502,16 @@ impl<'a> Turn<'a> {
                 } else if let Some((n, why)) = failed.get(&key).filter(|(n, why)| *n >= 2 || [gate::SAID_NO, gate::NO_ANSWER].contains(&why.as_str())) {
                     repeats += 1;
                     json!({"ok": false, "error": format!("not run again: this exact call already ended {n} times with: {}", start(why, 200))})
+                } else if done.contains(&key) { // else the user is asked for the same thing twice, or gets two copies
+                    repeats += 1;
+                    json!({"ok": true, "note": "You did exactly this already, and the result is above. Go on with the next step, or answer."})
                 } else {
                     let r = self.assistant.gate.run(self.session, &call.name, &call.args, &mut self.ledger).await;
                     if r["ok"] == true {
+                        if tools::find(&call.name).is_some_and(|t| t.changes) {
+                            done.clear(); // what was read before may be different now
+                        }
+                        done.push(key);
                         if tools::find(&call.name).is_some_and(|t| t.asks) { // something is different now, so what failed before may work. A no still stands
                             failed.retain(|_, (_, why)| why == gate::SAID_NO);
                         }
@@ -504,7 +529,8 @@ impl<'a> Turn<'a> {
     /// The answer, if it fits what really happened. last: there is no more chance to put it right, so the program adds what is true.
     fn honest(&self, text: &str, last: bool) -> Result<String, check::Fault> {
         let mut text = text.to_owned();
-        if let Some(fault) = check::look(&text, &Case { asked: &self.asked, before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before }) {
+        let goal = self.assistant.gate.world.goal(self.session);
+        if let Some(fault) = check::look(&text, &Case { asked: &self.asked, goal: &goal, tools: self.kinds != [Kind::Talk], before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before }) {
             if !last {
                 return Err(fault);
             }
