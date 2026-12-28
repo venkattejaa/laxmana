@@ -34,7 +34,7 @@ def documents_folder() -> Path:
 
 
 DOCUMENTS = documents_folder()
-PROVIDERS = ("fake", "local", *services.SERVICES)
+PROVIDERS = ("fake", "builtin", "local", *services.SERVICES)
 
 
 @dataclass
@@ -46,11 +46,13 @@ class Settings:
     protected: list[Path] = field(default_factory=lambda: [PROJECT_DIR, DOCUMENTS / "LEO-LFM"])
     owner: str = field(default_factory=getpass.getuser)  # what Laxmana calls you
     instructions: str = ""  # standing instructions, edited on the laptop page and never by the model
-    provider: str = "fake"  # fake | local | the id of a cloud service, such as nvidia
+    provider: str = "fake"  # fake | builtin (run by Laxmana itself) | local (by another app) | the id of a cloud service, such as nvidia
     model: str = services.SERVICES["nvidia"].asks
     nvidia_url: str = "https://integrate.api.nvidia.com/v1"
     local_url: str = "http://127.0.0.1:8000/v1"
     local_model: str = "auto"
+    builtin_model: str = ""  # an id from models.py or own_models
+    own_models: dict[str, str] = field(default_factory=dict)  # model files the user already had: id -> path
     # Who answers when the model above can't: {"provider", "model", "url" for this computer}, in this order.
     backups: list[dict] = field(default_factory=list)
     keys: dict[str, list[str]] = field(default_factory=dict)  # service -> names of more keys in the password store
@@ -89,7 +91,7 @@ def load(data_dir: Path | None = None) -> Settings:
             if key == "protected":  # may add folders, never remove the built-in ones
                 value = s.protected + [Path(v) for v in value]
             setattr(s, key, value)
-    if s.provider not in ("fake", "local", *services.everything(s)):
+    if s.provider not in ("fake", "builtin", "local", *services.everything(s)):
         raise ValueError(f"unknown provider: {s.provider}")
     return s
 

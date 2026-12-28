@@ -65,7 +65,7 @@ def opened(text: bytes, key: str) -> dict:
 
 class Updates:
     def __init__(self, folder: Path, publish, wanted: bool = True, hand_over=None, client=None):
-        """hand_over(path) lets Laxmana.exe or Laxmana.app install the file. Without it (started from the source) there is only the news."""
+        """await hand_over(path) lets Laxmana.exe or Laxmana.app install the file. Without it (started from the source) there is only the news."""
         self.folder, self.publish, self.wanted, self.hand_over = folder, publish, wanted, hand_over
         self.client = client or (lambda: httpx.AsyncClient(follow_redirects=True, timeout=30, headers={"User-Agent": "Laxmana"}))
         self.version = self.notes = self.problem = ""
@@ -123,7 +123,7 @@ class Updates:
                 path = await self._fetch(version)
                 self.ready = True
                 self._tell()
-                self.hand_over(path)
+                await self.hand_over(path)
             except NoUpdate as e:
                 self.problem = str(e)
                 raise

@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from . import connect, context, pictures, services
+from . import connect, context, models, pictures, services
+from .engine import NoEngine
 from .paths import redact
 from .router import PATIENCE, Route, Router, Unavailable
 
@@ -281,6 +282,34 @@ class LocalProvider(OpenAIProvider):
         self.asked = time.monotonic()
 
 
+class BuiltinProvider(LocalProvider):
+    """A model that Laxmana runs itself (engine.py). While it loads, everybody waits: a chat that belongs on this computer must
+    not go to a cloud model in the user's list only because the disk is slow."""
+
+    def __init__(self, engine, model: str, title: str, **options):
+        super().__init__("http://127.0.0.1/v1", model, **options)  # the real address is another one after each start
+        self.engine, self.id, self.model, self.looked = engine, model, title, True
+        self.name = "The model in Laxmana"
+
+    async def prepare(self):
+        try:
+            now = await self.engine.ready(self.id)
+        except NoEngine as e:
+            raise Unavailable(str(e), "down") from None
+        self.url, self.key, self.headers = now.url + "/chat/completions", now.key, {"Authorization": f"Bearer {now.key}"}
+        self.max_tokens = self.limits["max_tokens"] = min(now.room // 4, 8192)
+        self.room, self.most = now.room - self.max_tokens, pictures.MOST if now.sees else 0
+
+    async def complete(self, messages, tools, show=None) -> Reply:
+        try:
+            return await super().complete(messages, tools, show)
+        except Unavailable as e:
+            if e.kind != "down":
+                raise
+            raise Unavailable(f"{self.model} stopped in the middle, perhaps because the memory was full. Send your message again to start it "
+                              "again, or press the Model button to choose a smaller one.", "down") from None
+
+
 class _ThoughtTooLong(Exception):
     pass
 
@@ -406,9 +435,14 @@ def parse_reply(message: dict, text_calls: bool = False) -> Reply:
     return Reply(text, calls)
 
 
+HERE = ("local", "builtin")  # nothing leaves this computer
+
+
 def _name(settings, provider: str, model: str) -> str:
     if provider == "local":
         return f"This computer: {model}"
+    if provider == "builtin":
+        return f"This computer: {models.title(settings, model)}"
     return f"{services.find(settings, provider).name}: {model.split('/')[-1]}"
 
 
@@ -419,9 +453,11 @@ def choices(settings) -> list[dict]:
     first = {"provider": settings.provider, "model": settings.model}
     if settings.provider == "local":
         first = {"provider": "local", "model": settings.local_model, "url": settings.local_url}
+    if settings.provider == "builtin":
+        first = {"provider": "builtin", "model": settings.builtin_model}
     known, out = services.everything(settings), []
     for c in [first, *settings.backups]:
-        if (c["provider"] == "local" or c["provider"] in known) and c not in out:  # a service may have been removed
+        if (c["provider"] in HERE or c["provider"] in known) and c not in out:  # a service may have been removed
             out.append(c)
     return out
 
@@ -435,7 +471,7 @@ def describe(settings) -> dict:
     return {"provider": named[0]["provider"], "model": named[0]["model"], "name": named[0]["name"], "backups": named[1:]}
 
 
-def _routes(settings, choice: dict) -> list[Route]:
+def _routes(settings, choice: dict, engine) -> list[Route]:
     """One route for a model on this computer, and one for each key of a cloud service."""
     id, model = choice["provider"], choice["model"]
     name = _name(settings, id, model)
@@ -444,6 +480,11 @@ def _routes(settings, choice: dict) -> list[Route]:
             raise connect.not_here(model)
         return [Route(name, id, model, LocalProvider(choice["url"], model, seconds=settings.model_seconds,
                                                      context_tokens=settings.local_context_tokens))]
+    if id == "builtin":
+        if engine is None:
+            raise RuntimeError("Laxmana can't run a model itself here. Choose another one.")
+        engine.files(model)  # so a model that was deleted is reported now, not in the middle of a chat
+        return [Route(name, id, model, BuiltinProvider(engine, model, models.title(settings, model), seconds=settings.model_seconds))]
     service, out = services.find(settings, id), []
     for key_name, key in services.keys(settings, id).items():
         p = OpenAIProvider(services.url(settings, id), model, key, seconds=settings.model_seconds,
@@ -455,18 +496,18 @@ def _routes(settings, choice: dict) -> list[Route]:
     return out
 
 
-def make(settings, rests=None, tell=lambda text: None):
+def make(settings, rests=None, tell=lambda text: None, engine=None):
     """The model in use, with its backups behind it. Raises RuntimeError if the first one can't be used."""
     found = choices(settings)
     if not found:
         return FakeProvider()
-    routes = _routes(settings, found[0])
+    routes = _routes(settings, found[0], engine)
     if not routes:
         name = services.find(settings, found[0]["provider"]).name
         raise RuntimeError(f"No {name} key saved. Press the Model button on the laptop page to add one.")
     for choice in found[1:]:
         try:
-            routes += _routes(settings, choice)
+            routes += _routes(settings, choice, engine)
         except RuntimeError as e:
             tell(f"A backup is not used: {e}")
     return Router(routes, rests, tell)

@@ -51,7 +51,9 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "SYSTEM", "windows")
 
     def one(github, launcher=True):
-        u = Updates(tmp_path / "updates", lambda e: u.events.append(e), True, (lambda p: u.given.append(p)) if launcher else None,
+        async def hand_over(path):
+            u.given.append(path)
+        u = Updates(tmp_path / "updates", lambda e: u.events.append(e), True, hand_over if launcher else None,
                     lambda: httpx.AsyncClient(transport=httpx.MockTransport(github)))
         u.events, u.given = [], []
         return u

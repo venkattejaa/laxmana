@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import contextlib
 import dataclasses
 import hmac
 import io
@@ -16,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, config, connect, phones, pictures, providers, readers, services, textfiles, updates, vault, voice
+from . import __version__, config, connect, engine, models, phones, pictures, providers, readers, services, textfiles, updates, vault, voice
 from .agent import Agent
 from .gate import Gate, visible
 from .router import Rests
@@ -105,6 +106,10 @@ class State:
         self.store = Store(settings.data_dir / "laxmana.db")
         self.bus = Bus()
         self.gate = Gate(settings, self.store, self.bus.publish)
+        self.shelf = models.Shelf(settings, self.bus.publish)
+        self.engine = engine.Engine(settings.data_dir, self.shelf.files, self.bus.publish, self.gate.private)
+        self.graphics: int | None = None  # MB, asked once
+        self.wanted = ""  # the download that will be used as soon as it is here
         self.agent = Agent(provider, self.gate, self.store, self.bus.publish)
         self.rests = Rests()
         self.owner_token = secrets.token_urlsafe(32)  # new on every start, never written to disk
@@ -116,7 +121,7 @@ class State:
     def connect(self, settings=None):
         """Use the model in the settings, and its backups. Raises RuntimeError."""
         self.agent.provider = providers.make(settings or self.settings, self.rests,
-                                             lambda text: self.bus.publish({"type": "notice", "detail": text}))
+                                             lambda text: self.bus.publish({"type": "notice", "detail": text}), self.engine)
 
     def identify(self, token: str, client) -> dict | None:
         if not token:
@@ -183,6 +188,10 @@ class PhoneIn(BaseModel):
     address: str = Field(default="", max_length=15)
 
 
+class PathIn(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
 class UpdateIn(BaseModel):
     version: str = Field(max_length=20)
 
@@ -240,6 +249,14 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
 
     async def checked(body: ModelIn) -> dict:
         """A choice that can be used, or a clear refusal."""
+        if body.provider == "builtin":
+            try:
+                if not state.engine.there:
+                    raise engine.NoEngine("This copy of Laxmana came without llama.cpp, so it can't run a model itself.")
+                state.shelf.files(body.model)
+            except engine.NoEngine as e:
+                raise HTTPException(409, str(e))
+            return {"provider": "builtin", "model": body.model}
         if body.provider == "local" and body.model.strip():
             try:
                 return {"provider": "local", "model": body.model, "url": connect.local_url(body.url)}
@@ -261,15 +278,107 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
     async def set_model(body: ModelIn, request: Request):
         owner(request)
         if body.provider == "fake":
-            return use(provider="fake")
+            return switch({"provider": "fake"})
         if state.turns:
             raise HTTPException(409, "wait for the current answer first")
-        choice = await checked(body)
-        if choice["provider"] == "local":
-            s = state.settings  # coming from a cloud, its backups go, so that nothing leaves this computer by surprise
-            backups = [b for b in s.backups if s.provider == "local" or b["provider"] == "local"]
-            return use(provider="local", local_model=choice["model"], local_url=choice["url"], backups=backups)
-        return use(provider=choice["provider"], model=choice["model"])
+        return switch(await checked(body))
+
+    def switch(choice: dict) -> dict:
+        """The owner's choice, already checked."""
+        s, id = state.settings, choice["provider"]
+        if id in providers.HERE:  # coming from a cloud, its backups go, so that nothing leaves this computer by surprise
+            here = {"backups": [b for b in s.backups if s.provider in providers.HERE or b["provider"] in providers.HERE]}
+            now = use(provider="local", local_model=choice["model"], local_url=choice["url"], **here) if id == "local" else use(
+                provider="builtin", builtin_model=choice["model"], **here)
+        else:
+            now = use(provider=id, **({"model": choice["model"]} if id != "fake" else {}))
+        state.wanted = ""
+        if id == "builtin":
+            state.rests.forget("builtin")
+            work(warm(choice["model"]))
+        elif not any(b["provider"] == "builtin" for b in s.backups):
+            work(state.engine.stop())  # gives its memory back
+        return now
+
+    def work(job):
+        """Goes on without the page that asked for it."""
+        task = asyncio.create_task(job)
+        state.jobs.add(task)
+        task.add_done_callback(state.jobs.discard)
+
+    async def warm(id: str):
+        """Loads the model now, so that the first question does not have to wait for it."""
+        with contextlib.suppress(engine.NoEngine):  # the page shows what went wrong
+            await state.engine.ready(id)
+
+    @app.get("/api/builtin")
+    async def builtin(request: Request):
+        """The models that Laxmana can run itself, and how far a download or the loading is."""
+        owner(request)
+        e, s = state.engine, state.shelf
+        if state.graphics is None:
+            try:
+                state.graphics = await asyncio.to_thread(e.graphics)
+            except OSError:
+                state.graphics = 0
+        used = [state.settings.builtin_model] if state.settings.provider == "builtin" else []
+        return {"there": e.there, "state": e.state, "problem": s.problem or e.problem, "failed": s.failed or e.id, "getting": s.progress(),
+                "used": used[0] if used else "", "models": await asyncio.to_thread(s.describe, state.graphics)}
+
+    @app.get("/api/builtin/nearby")
+    async def nearby(request: Request):
+        owner(request)
+        return await asyncio.to_thread(state.shelf.nearby)
+
+    @app.post("/api/builtin/stop")
+    async def stop_download(request: Request):
+        owner(request)
+        await state.shelf.cancel()
+        return {"ok": True}
+
+    @app.post("/api/builtin/own")
+    async def own_file(body: PathIn, request: Request):
+        """A model file that is already on this computer. It stays where it is."""
+        owner(request)
+        try:
+            return {"id": state.shelf.add(body.path)}
+        except engine.NoEngine as e:
+            raise HTTPException(422, str(e))
+
+    @app.post("/api/builtin/{id}")
+    async def get_model(id: str, request: Request):
+        """Downloads a model and then uses it. Only the owner's button gets here, never the model in the chat."""
+        owner(request)
+        if not state.engine.there:
+            raise HTTPException(409, "This copy of Laxmana came without llama.cpp, so it can't run a model itself.")
+        try:
+            download = state.shelf.get(id)
+        except engine.NoEngine as e:
+            raise HTTPException(409, str(e))
+        state.wanted = id
+
+        async def then_use_it():
+            if not await download:
+                return
+            while state.turns:  # a running answer goes on with its own model
+                await asyncio.sleep(0.3)
+            if state.wanted == id:  # unless another one was chosen meanwhile
+                now = switch({"provider": "builtin", "model": id})
+                state.bus.publish({"type": "notice", "detail": f"{now['name'].partition(': ')[2]} is here, and answers from now on."})
+        work(then_use_it())
+        return {"ok": True}
+
+    @app.delete("/api/builtin/{id}")
+    async def remove_model(id: str, request: Request):
+        owner(request)
+        s = state.settings
+        if {"provider": "builtin", "model": id} in providers.choices(s):
+            raise HTTPException(409, "This model is in use. Choose another one first.")
+        try:
+            await asyncio.to_thread(state.shelf.remove, id)
+        except (engine.NoEngine, OSError) as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True}
 
     @app.post("/api/backups")
     async def set_backups(body: BackupsIn, request: Request):

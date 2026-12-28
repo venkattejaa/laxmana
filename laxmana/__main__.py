@@ -89,8 +89,10 @@ async def serve(args):
             phone_access = f"not possible now ({e}). It starts when there is a network"
             state.phones.follow()
 
-    state.updates = updates.Updates(settings.data_dir / "updates", state.bus.publish, settings.check_updates,
-                                    (lambda path: print(f"UPDATE {path}", flush=True)) if args.launcher else None)
+    async def hand_over(path):
+        await state.engine.stop()  # a program that runs can't be replaced
+        print(f"UPDATE {path}", flush=True)
+    state.updates = updates.Updates(settings.data_dir / "updates", state.bus.publish, settings.check_updates, hand_over if args.launcher else None)
     print(f"Laxmana is running ({providers.describe(settings)['name']}). Open this link on the laptop, and keep it private:")
     link = f"http://127.0.0.1:{settings.port}/#{state.owner_token}"
     print(f"  {link}", flush=True)
@@ -125,6 +127,8 @@ async def serve(args):
         for task in rest:
             task.cancel()
         await asyncio.gather(*rest, return_exceptions=True)
+        await state.shelf.cancel()
+        await state.engine.stop()
         if doorway.exists():
             doorway.write_text("Laxmana is not running.", encoding="utf-8")
         state.store.close()
