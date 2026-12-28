@@ -37,7 +37,7 @@ def _linux_programs(wayland: list[list[str]], other: list[list[str]]) -> list[li
 def check_volume(args) -> str | None:
     if re.fullmatch(r"mute|unmute|up|down|100|[1-9]?[0-9]", args["level"]):
         return None
-    return "change must be 0 to 100, up, down, mute or unmute"
+    return "level must be 0 to 100, up, down, mute or unmute"
 
 
 _CORE_AUDIO = r"""
