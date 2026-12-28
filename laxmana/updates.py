@@ -25,6 +25,7 @@ KEY = "X7pFihmROeLYoXbagDUtOoBlFuvkrwU+yB1LgmL3gaM="  # who may sign. The other 
 SIGNED = "laxmana-update.json"
 SYSTEM = {"win32": "windows", "darwin": "mac"}.get(sys.platform, "")
 FIRST, AGAIN = 20, 24 * 3600  # seconds after the start, and from then on
+STUCK = 180  # seconds. The new version ends this program long before that
 LARGEST = 500_000_000
 
 
@@ -82,7 +83,7 @@ class Updates:
         self.version = self.notes = self.problem = self.before = ""  # before: the one that ran until the last update
         self.assets: dict[str, str] = {}
         self.done: int | None = None  # percent, while it is fetched
-        self.ready = False  # handed over
+        self.ready, self.watch = False, None  # handed over, and who looks whether that helped
         self.lock = asyncio.Lock()
 
     def describe(self) -> dict:
@@ -142,15 +143,23 @@ class Updates:
                 self.ready = True
                 self._tell()
                 await self.hand_over(path)
+                self.watch = asyncio.create_task(self._still_here())
             except NoUpdate as e:
                 self.problem = str(e)
                 raise
             except (httpx.HTTPError, OSError):
+                self.ready = False
                 self.problem = "The download did not work. Nothing was changed. Try again later."
                 raise NoUpdate(self.problem) from None
             finally:
                 self.done = None
                 self._tell()
+
+    async def _still_here(self):
+        """The installer did not do its work. Say so, and let the owner try again, instead of "ready" forever."""
+        await asyncio.sleep(STUCK)
+        self.ready, self.problem = False, "The update did not start, so nothing was changed. Try again, or get it from the download page."
+        self._tell()
 
     async def _fetch(self, version: str) -> Path:
         async with self.client() as c:

@@ -103,6 +103,23 @@ def test_a_newer_version_is_announced_and_installed(make):
     assert len(u.given) == 1
 
 
+def test_an_installer_that_does_nothing_does_not_block_the_next_try(make, monkeypatch):
+    monkeypatch.setattr(updates, "STUCK", 0.01)
+    u = make(GitHub())
+
+    async def twice():
+        await u.look()
+        await u.install("99.0.0")
+        assert u.describe()["installing"] and not u.problem
+        await u.watch
+        seen = u.describe()
+        assert not seen["installing"] and "did not start" in seen["problem"] and seen["can_install"]
+        await u.install("99.0.0")
+        assert not u.problem
+    asyncio.run(twice())
+    assert len(u.given) == 2
+
+
 @pytest.mark.parametrize("tag", [f"v{__version__}", "v0.0.1"])
 def test_the_same_or_an_older_version_is_no_news(make, tag):
     u = make(GitHub(tag))
