@@ -171,13 +171,57 @@ def opens_as_an_app():
     step("opens in a window of its own")
 
 
+def asks_about_the_microphone(app: subprocess.Popen, port: int):
+    """In Laxmana's words, again after a no, and not again after a yes. The microphone is one that Edge plays."""
+    import ctypes
+    from ctypes import wintypes
+
+    from playwright.sync_api import sync_playwright
+    user32 = ctypes.windll.user32
+    user32.SendMessageW.argtypes = user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p]
+    user32.GetDlgItem.argtypes, user32.GetDlgItem.restype = [wintypes.HWND, ctypes.c_int], wintypes.HWND
+
+    def question():
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(window, _):
+            pid, kind, text = wintypes.DWORD(), ctypes.create_unicode_buffer(50), ctypes.create_unicode_buffer(500)
+            user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+            user32.GetClassNameW(window, kind, 50)
+            if pid.value == app.pid and kind.value == "#32770" and user32.IsWindowVisible(window):
+                user32.SendMessageW(user32.GetDlgItem(window, 0xFFFF), 13, 500, text)  # what it says
+                found.append((window, text.value))
+            return True
+        user32.EnumWindows(each, 0)
+        return found and found[0]
+
+    with sync_playwright() as p:
+        browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+        page = browser.contexts[0].pages[0]
+        ask = """() => { window.heard = ""; navigator.mediaDevices.getUserMedia({ audio: true }).then(
+                 (s) => { s.getTracks().forEach((t) => t.stop()); window.heard = "yes"; }, (e) => { window.heard = e.name; }); }"""
+        for answer, button in (("NotAllowedError", 7), ("yes", 6)):
+            page.evaluate(ask)
+            window, text = until(question, 20, lambda: "no question about the microphone. The page heard: " + repr(page.evaluate("window.heard")))
+            assert "May Laxmana use the microphone?" in text and "127.0.0.1" not in text, text
+            user32.PostMessageW(window, 0x111, button, None)
+            assert until(lambda: page.evaluate("window.heard"), 20, "the answer did not arrive") == answer
+        page.evaluate(ask)
+        assert until(lambda: page.evaluate("window.heard"), 20, "it asked again after a yes") == "yes" and not question()
+        browser.close()  # only the connection
+    step("asks about the microphone in its own words")
+
+
 def opens_in_its_window():
     """The same on Windows. The server writes into the log which window opened the page."""
-    began = time.monotonic()
-    subprocess.Popen([EXE])
+    began, port = time.monotonic(), 47930
+    app = subprocess.Popen([EXE], env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS":
+                                       f"--remote-debugging-port={port} --use-fake-device-for-media-stream"})
     until(lambda: "own window opened the page" in (DATA / "laxmana.log").read_text(encoding="utf-8", errors="replace")
           if (DATA / "laxmana.log").exists() else False, 90, "the window did not show the page")
     print(f"        the page was in the window after {time.monotonic() - began:.1f} s")
+    asks_about_the_microphone(app, port)
     quit_app()
     step("opens in a window of its own")
 

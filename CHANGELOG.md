@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3 (not released yet)
+
+- On Windows, Laxmana asks about the microphone in its own words, no longer on behalf of "127.0.0.1:47800". After a no, the next press
+  asks again. And if there is no microphone, it says so.
+
 ## 0.3.2 (28 December 2026)
 
 If you have 0.3.0 or 0.3.1 on Windows, open **About** and press **Update now**.

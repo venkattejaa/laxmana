@@ -1061,7 +1061,13 @@ async function record() {
   quiet();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { return say("note", "The microphone could not be used. Connect one, and allow it for this page in the browser."); }
+  catch (e) {
+    const where = navigator.userAgent.endsWith(" Laxmana") // its own window
+      ? "Press the button again and say yes. If nothing asks you, allow it in the settings of this computer, under privacy." : "Allow it for this page in the browser.";
+    return say("note", e.name === "NotAllowedError" ? `Laxmana may not use the microphone. ${where}`
+      : e.name === "NotFoundError" ? "There is no microphone. Connect one and try again."
+      : "The microphone could not be used. Maybe another program is using it.");
+  }
   const recorder = new MediaRecorder(stream), parts = [], context = new AudioContext(), ear = context.createAnalyser(), began = Date.now();
   const wave = new Float32Array(ear.fftSize);
   context.createMediaStreamSource(stream).connect(ear);

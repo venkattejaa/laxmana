@@ -63,8 +63,19 @@ class PageWindow : Form {
       if (a.IsUserInitiated && !IsOurs(a.Uri)) Outside(a.Uri);
     };
     core.PermissionRequested += delegate(object o, CoreWebView2PermissionRequestedEventArgs a) {
-      // WebView2 asks the user itself about the microphone. The page needs nothing else.
-      if (a.PermissionKind != CoreWebView2PermissionKind.Microphone || !IsOurs(a.Uri)) a.State = CoreWebView2PermissionState.Deny;
+      // The page needs nothing but the microphone. WebView2 would ask about that itself, but on behalf of "127.0.0.1:47800".
+      a.State = CoreWebView2PermissionState.Deny;
+      a.SavesInProfile = false;  // or quitting while it asks would count as a no for ever
+      if (a.PermissionKind != CoreWebView2PermissionKind.Microphone || !IsOurs(a.Uri)) return;
+      var later = a.GetDeferral();
+      BeginInvoke(new Action(delegate {  // a question inside this event would stop the page
+        bool yes = MessageBox.Show(this, "May Laxmana use the microphone?\n\nIt only listens from when you press its button until you press it again. "
+          + "What you say becomes text in the message box, and you read it before you send it.", "Laxmana",
+          MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        if (yes) a.State = CoreWebView2PermissionState.Allow;
+        a.SavesInProfile = yes;
+        later.Complete();
+      }));
     };
     // An app, not a browser: "Save as", "Print" and "Refresh" don't belong in its menu.
     core.ContextMenuRequested += delegate(object o, CoreWebView2ContextMenuRequestedEventArgs a) {
