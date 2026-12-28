@@ -33,6 +33,8 @@ Nothing that changes the computer runs until you approve that exact action.
 | `laxmana/context.py` | Fits a conversation to the model's limit and labels background text as information. |
 | `laxmana/providers.py` | Cloud services and local servers that speak OpenAI's language, and a fake one for tests. |
 | `laxmana/services.py` | The cloud services, and the names of the keys saved for them. |
+| `laxmana/engine.py` | Runs a model with the llama.cpp in `llama/`. The only program it starts. No tool and no phone reaches it. |
+| `laxmana/models.py` | The models to download, each with its exact version and SHA-256, and the owner's own model files. |
 | `laxmana/router.py` | Who answers: the next key or backup takes over at a limit or when a service is down. |
 | `laxmana/connect.py` | Finds models on this computer, lists those of a service, and checks a new key. |
 | `laxmana/vault.py` | Keeps keys in the system's password store. |

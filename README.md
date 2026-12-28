@@ -13,8 +13,10 @@ command, file change or click, and it runs once, only if you say yes. No answer 
 
 - **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
 - **Undo.** File changes show a before and after first, and can be restored.
-- **Your choice of model, with backups.** Use the ones on your computer, such as in Ollama or LM Studio, or a cloud service: NVIDIA,
-  Groq, Google Gemini, OpenRouter, Mistral and more. When one reaches its limit, the next key or model takes over.
+- **A model inside, ready with one press.** Laxmana downloads a model that suits your computer and runs it itself, with
+  [llama.cpp](https://github.com/ggml-org/llama.cpp). No other app, no account and no key, and nothing you write leaves the computer.
+- **Or any other model, with backups.** Use the ones you have in Ollama or LM Studio, or a cloud service: NVIDIA, Groq, Google Gemini,
+  OpenRouter, Mistral and more. When one reaches its limit, the next key or model takes over.
 - **Pictures and videos.** Paste a screenshot or drop in a photo or video, and ask about it.
 - **Voice, your way.** Speak a message or have answers read aloud, with an app on your computer or a cloud service you choose.
 - **Eight themes**, on the laptop and the phone. The logo shows what Laxmana is doing: it moves while it works, and the ring around it
@@ -41,7 +43,8 @@ You ask for something, for example "put my trip notes into one file".
    or windows, a card shows exactly what will happen. You press **Allow once** or **Deny**.
 4. **It does that one thing**, writes it in the audit log, and tells you how it went. A no is final until you ask again.
 
-Everything runs on your computer: a small Python server, a page in your browser, and a database in its data folder.
+Everything runs on your computer: a small Python server, its page (in a window of its own on a Mac, in your browser elsewhere), and a
+database in its data folder.
 Only your computer can open the page. What leaves the computer depends on the model you choose: **test mode** and a
 **local model** send nothing, and a **cloud service** gets your messages and whatever the tools read for them.
 
@@ -73,8 +76,8 @@ These are [Apple's own steps](https://support.apple.com/en-us/102445). Leave the
 
 ### Where it is
 
-Laxmana then runs in the background, with an icon next to the clock on Windows and in the menu bar on a Mac. The icon opens the page and
-quits Laxmana. On Windows it can also start Laxmana when you sign in. To update, quit it and install the newer version over it.
+On a Mac, Laxmana opens in its own window. Closing the window leaves it running in the menu bar. On Windows it runs in the background with an
+icon next to the clock. The icon opens Laxmana and quits it. On Windows it can also start Laxmana when you sign in. To update, quit it and install the newer version over it.
 
 Your chats and settings are in `%LOCALAPPDATA%\Laxmana` on Windows and `~/Library/Application Support/Laxmana` on a Mac. This page calls
 it the `data` folder. Updating or removing Laxmana leaves it alone, so delete it yourself if you want everything gone.
@@ -141,9 +144,25 @@ setup, run `uv run pytest -q`.
 
 ## Connect a model
 
-Press **Model** in the menu on the left (or **Connect a model** on the start screen).
+**The easy way: inside Laxmana.** The start screen offers the model that suits your computer best. Press **Download**, and it answers as
+soon as it is here. There are three to choose from in **Settings > Models**, all by Qwen under the Apache 2.0 licence:
 
-**On this computer.** Laxmana looks for [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM, Jan, GPT4All
+| Model | Download | For |
+|---|---|---|
+| Qwen 3.5 2B | 1.9 GB | Older computers, and those without a graphics card |
+| Qwen 3.5 4B | 3.4 GB | Graphics cards with 6 GB or more, and Macs with 16 GB |
+| Qwen 3.5 9B | 6.6 GB | Graphics cards with 12 GB or more, and Macs with 24 GB |
+
+- It uses the graphics card of NVIDIA, AMD or Intel, or the one in your Mac. Without one it works too, but the first answer of a chat can
+  take a minute or more.
+- The files come from [huggingface.co](https://huggingface.co/unsloth), only when you press the button, and are used only if they are
+  exactly the ones Laxmana expects. A download that broke goes on where it stopped.
+- After 15 minutes without a question the model leaves the memory. The next question loads it again.
+- Do you have a `.gguf` file already? Choose **Use a model file you already have**. It stays where it is. Only use files from people you trust.
+- The installers bring llama.cpp along. If you start Laxmana from the source, run `uv run python packaging/llama.py` once. There is
+  none for Macs with an Intel chip.
+
+**With another app on this computer.** Laxmana also looks for [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM, Jan, GPT4All
 and KoboldCpp, and lists the models they have. Pick one. If your server uses another port, type its address. Only this
 computer is searched, never your network, and nothing you write leaves it.
 

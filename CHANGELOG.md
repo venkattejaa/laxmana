@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 (not released yet)
+
+- **A model inside.** Laxmana brings llama.cpp along. Press one button: it downloads the model that suits your computer, loads it and
+  answers. No other app, no account and no key. There are three sizes, and you can use your own `.gguf` files.
+- While a model loads, the chat waits for it. It never goes to a cloud model in your list just because the disk is slow.
+- **On a Mac, Laxmana is an app like any other**, with its own window and an icon in the Dock. Before, it opened a page in the browser.
+- The Mac download explains what to do when macOS says "Laxmana" Not Opened.
+- **A new look**: the ribbon of the logo fills the start page, near-black unless you choose another theme.
+
 ## 0.2.1 (28 December 2026)
 
 Fixes for problems in 0.2.0, one of them about security, and a new look on the laptop and the phone. If you use 0.2.0, please update.

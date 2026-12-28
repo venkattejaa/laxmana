@@ -17,6 +17,9 @@ it. These must hold even then, and a way around any of them is a security proble
 - An action that needs approval never runs without your yes, and no answer means no.
 - A yes is for exactly what was shown, once.
 - Another website, another device on your network or a phone you did not pair can't use Laxmana.
+- No model and no phone can download a model, start one or install an update. Only your own press on Laxmana's page can. Every download
+  is checked against a fixed SHA-256 before it is used.
+- The model server inside Laxmana listens only on this computer, and answers only with a key that is new on each start.
 - Your keys are kept in the system's password store or an environment variable, never in Laxmana's files, and
   go only to their own provider.
 
@@ -25,4 +28,7 @@ it. These must hold even then, and a way around any of them is a security proble
 - Harm from an action you approved. Laxmana is not a sandbox: a command you approve runs with your rights.
 - Someone who can already use your account on the computer.
 - Your own tools in `data/tools.json` doing what you wrote in them.
+- A model file (`.gguf`) that you got somewhere else and chose yourself. llama.cpp opens it with your rights, so only use files from people
+  you trust. Mistakes in llama.cpp itself belong [there](https://github.com/ggml-org/llama.cpp/security), but please tell us too, so that
+  we take the fixed version.
 - A model that is wrong or misunderstands you. Read an action before you approve it.
