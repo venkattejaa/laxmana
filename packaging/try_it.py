@@ -171,6 +171,17 @@ def opens_as_an_app():
     step("opens in a window of its own")
 
 
+def opens_in_its_window():
+    """The same on Windows. The server writes into the log which window opened the page."""
+    began = time.monotonic()
+    subprocess.Popen([EXE])
+    until(lambda: "own window opened the page" in (DATA / "laxmana.log").read_text(encoding="utf-8", errors="replace")
+          if (DATA / "laxmana.log").exists() else False, 90, "the window did not show the page")
+    print(f"        the page was in the window after {time.monotonic() - began:.1f} s")
+    quit_app()
+    step("opens in a window of its own")
+
+
 PRESS = """
 
 async def _press(self):  # what the owner does on the page, in About
@@ -255,6 +266,8 @@ def main():
 
     if MAC:
         opens_as_an_app()
+    else:
+        opens_in_its_window()
     open_app()
     assert httpx.get(f"http://127.0.0.1:{PORT}/", trust_env=False).status_code == 200
     step("the app starts it")

@@ -13,6 +13,8 @@ import sys
 import time
 from pathlib import Path
 
+import webview2
+
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / "packaging"
 STAGE = ROOT / "build" / "stage"
@@ -71,14 +73,18 @@ def fill(folder: Path):
 
 def windows(make_installer: bool):
     fill(STAGE)
+    webview2.fetch(STAGE)
     code = (HERE / "windows" / "Laxmana.cs").read_text(encoding="utf-8").replace("VERSION", VERSION)
     source = ROOT / "build" / "Laxmana.cs"
     source.write_text(code, encoding="utf-8")
+    shutil.copy2(HERE / "windows" / "Laxmana.exe.config", STAGE)
     icon = HERE / "icons" / "Laxmana.ico"
     shutil.copy2(icon, STAGE)
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-    run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize", f"/win32icon:{icon}", f"/out:{STAGE / 'Laxmana.exe'}",
-        "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", source)
+    run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize", "/codepage:65001", f"/win32icon:{icon}",
+        f"/win32manifest:{HERE / 'windows' / 'Laxmana.manifest'}", f"/out:{STAGE / 'Laxmana.exe'}", "/r:System.Windows.Forms.dll",
+        "/r:System.Drawing.dll", f"/r:{STAGE / 'Microsoft.Web.WebView2.Core.dll'}", f"/r:{STAGE / 'Microsoft.Web.WebView2.WinForms.dll'}",
+        source, HERE / "windows" / "PageWindow.cs")
     if make_installer:
         inno = next(p for p in (Path(os.environ[v]) / "Inno Setup 6" / "ISCC.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")) if p.exists())
         run(inno, "/Q", f"/DVersion={VERSION}", f"/DStage={STAGE}", f"/DOut={DIST}", HERE / "windows" / "Laxmana.iss")

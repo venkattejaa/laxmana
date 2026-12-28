@@ -1,5 +1,5 @@
-// Laxmana.exe: starts the server that is installed next to it, puts an icon next to the clock and opens the page.
-// It holds the private link in memory only. A second start asks the first one to show the page again.
+// Laxmana.exe: starts the server that is installed next to it, puts an icon next to the clock and shows the page in a window of its
+// own (PageWindow.cs). It holds the private link in memory only. A second start asks the first one to show the window again.
 // C# 5 only: the compiler that comes with Windows builds this.
 using System;
 using System.ComponentModel;
@@ -7,15 +7,18 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Laxmana")]
 [assembly: AssemblyProduct("Laxmana")]
 [assembly: AssemblyDescription("A personal assistant that asks before every action")]
 [assembly: AssemblyVersion("VERSION.0")]
+[assembly: TargetFramework(".NETFramework,Version=v4.7.2")]
 
 static class Program {
   const string Name = @"Local\Laxmana.Launcher";
@@ -52,8 +55,9 @@ class Launcher : ApplicationContext {
   readonly NotifyIcon icon = new NotifyIcon();
   readonly Process server = new Process();
   readonly MenuItem open, startup;
+  PageWindow window;
   string link, problem;
-  bool wanted, ending;
+  bool wanted, ending, inBrowser;
 
   public Launcher(EventWaitHandle show, EventWaitHandle stop, bool background) {
     ui.CreateControl();
@@ -101,6 +105,7 @@ class Launcher : ApplicationContext {
       if (line == null) return;
       if (line.StartsWith("LINK ")) Later(delegate { Ready(line.Substring(5)); });
       if (line.StartsWith("ERROR ")) problem = line.Substring(6);
+      if (line.StartsWith("WAITING ")) Later(delegate { Waiting(line != "WAITING 0"); });
       if (line.StartsWith("UPDATE ")) Later(delegate { Install(line.Substring(7)); });
     };
     try { server.Start(); } catch (Win32Exception e) { Fail("It could not start: " + e.Message + "\n\nPlease install Laxmana again."); return; }
@@ -114,15 +119,41 @@ class Launcher : ApplicationContext {
     link = address;
     open.Enabled = true;
     icon.Text = "Laxmana is running";
-    if (wanted) Open();
+    if (window != null) window.Go(link); else if (wanted) Open();
   }
 
+  // The window is there at once, although the server needs a few seconds.
   void Open() {
     wanted = true;
-    if (link == null) return;  // it opens as soon as it is ready
+    if (HasWindow()) { window.ComeForward(); return; }
+    if (link == null) return;  // the browser opens as soon as it is ready
     try { Process.Start(link); } catch (Win32Exception) {
       MessageBox.Show("No browser could be started. Set a default browser in the Windows settings and try again.", "Laxmana");
     }
+  }
+
+  // Windows 11 always has WebView2, and Windows 10 nearly always. Without it, the page opens in the browser.
+  bool HasWindow() {
+    if (window != null || inBrowser) return window != null;
+    try {
+      CoreWebView2Environment.GetAvailableBrowserVersionString();
+      window = new PageWindow(data, new Icon(Path.Combine(home, "Laxmana.ico")));
+    } catch (Exception) { return !(inBrowser = true); }
+    window.Useless += delegate {
+      inBrowser = true;
+      window.Dispose();
+      window = null;
+      if (wanted) Open();
+    };
+    if (link != null) window.Go(link);
+    return true;
+  }
+
+  void Waiting(bool yes) {
+    icon.Text = yes ? "Laxmana needs your answer" : "Laxmana is running";
+    if (!yes) return;
+    if (HasWindow()) window.AskForAttention();
+    else icon.ShowBalloonTip(20000, "Laxmana needs your answer", "Open Laxmana to see what it wants to do.", ToolTipIcon.None);
   }
 
   // The server fetched and checked a newer version, because you pressed the button. The installer stops this one with --quit,
@@ -153,6 +184,7 @@ class Launcher : ApplicationContext {
     if (ending) return;
     ending = true;
     icon.Visible = false;
+    if (window != null) window.Dispose();
     try {
       server.StandardInput.Close();  // it finishes what it is saving, and ends
       if (!server.WaitForExit(8000)) server.Kill();
