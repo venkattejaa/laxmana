@@ -5,6 +5,7 @@ LAXMANA_LLAMA=1. It downloads 0.7 GB and uses your graphics card. LAXMANA_LLAMA_
 
 import os
 import time
+from pathlib import Path
 
 import httpx
 import psutil
@@ -26,7 +27,8 @@ SMALL = models.Model("Qwen 3.5 0.8B", "For tests", 0, "unsloth/Qwen3.5-0.8B-GGUF
 
 @pytest.fixture(scope="module")
 def shelf(tmp_path_factory):
-    return tmp_path_factory.mktemp("models")
+    kept = os.environ.get("LAXMANA_LLAMA_SHELF")  # a folder that keeps the download for the next time
+    return Path(kept) if kept else tmp_path_factory.mktemp("models")
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@ on another port each time, and answers only to a key that is new on every start.
 
 import asyncio
 import contextlib
+import ctypes
 import json
 import os
 import re
@@ -31,7 +32,8 @@ LOADING = 600  # seconds. A slow disk needs minutes for a big model
 NOT_FOR_IT = re.compile(r"^(LLAMA|GGML|MTMD|HF|HUGGING)|KEY|TOKEN|SECRET|PASS|CREDENTIAL", re.I)
 NO_MEMORY = re.compile(r"out of memory|OutOf\w*Memory|failed to allocate|unable to allocate|bad_alloc|insufficient memory|cannot allocate", re.I)
 # Graphics inside the processor say how much of the computer's memory they could take, but they are much slower than a real card.
-BUILT_IN = re.compile(r"\b(UHD|Iris|HD)\b.*Graphics|Intel\(R\) Graphics|Radeon(\(TM\))? (Vega \d+ )?Graphics|Radeon(\(TM\))? \d{3}M\b|llvmpipe", re.I)
+# Of Intel's, only the Arc cards with a letter and three digits are real ones.
+BUILT_IN = re.compile(r"Intel(?!.*\bArc\b.*\b[AB]\d{3}\b)|Radeon(\(TM\))? (Vega \d+ )?Graphics|Radeon(\(TM\))? \d{3}M\b|llvmpipe", re.I)
 TOO_NEW = re.compile(r"unknown model architecture|unknown pre-tokenizer|unsupported model", re.I)
 
 
@@ -63,6 +65,24 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+_job = None  # open as long as we live
+
+
+def _ends_with_us(proc: subprocess.Popen):
+    """Windows ends the server at the moment we end, also after a crash. Otherwise it would keep gigabytes of memory until the next start."""
+    global _job
+    if sys.platform != "win32":
+        return
+    kernel, handle = ctypes.WinDLL("kernel32"), ctypes.c_void_p
+    kernel.CreateJobObjectW.restype = handle
+    if _job is None:
+        limits = (ctypes.c_uint32 * 36)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes
+        limits[4] = 0x2000  # KILL_ON_JOB_CLOSE
+        _job = handle(kernel.CreateJobObjectW(None, None))
+        kernel.SetInformationJobObject(_job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+    kernel.AssignProcessToJobObject(_job, handle(int(proc._handle)))
 
 
 class Engine:
@@ -167,6 +187,7 @@ class Engine:
         with self.log.open("wb") as log:
             self.proc = subprocess.Popen(argv(self.command, model, eyes, port), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                          cwd=Path(self.command[0]).parent, env=surroundings(key), **extra)
+        _ends_with_us(self.proc)
         self._remember()
         root, end = f"http://127.0.0.1:{port}", time.monotonic() + LOADING
         async with httpx.AsyncClient(timeout=5, trust_env=False) as client:

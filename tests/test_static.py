@@ -10,7 +10,7 @@ SRC = Path(__file__).parent.parent / "laxmana"
 BANNED_NAMES = {"eval", "exec", "compile", "__import__"}
 BANNED_ATTRS = {"system", "popen", "startfile", "spawnl", "spawnv", "execv", "Popen", "rmtree", "unlink",
                 "create_subprocess_exec", "create_subprocess_shell"}
-ONE_THING = {"engine.py": {"subprocess", "Popen"},  # starts llama.cpp's server
+ONE_THING = {"engine.py": {"subprocess", "Popen", "ctypes"},  # starts llama.cpp's server, and lets Windows end it with us
              "models.py": {"shutil", "unlink"},  # looks how full the disk is, and deletes a model it downloaded
              "updates.py": {"unlink"}}  # deletes the update it fetched before
 OWNERS = {"engine", "models", "updates"}

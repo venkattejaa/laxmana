@@ -321,10 +321,29 @@ def test_the_graphics_card(tmp_path):
 @pytest.mark.parametrize("name, real", [
     ("NVIDIA GeForce RTX 5050 Laptop GPU", True), ("Apple M2 Pro", True), ("Intel(R) Arc(TM) A770 Graphics", True), ("AMD Radeon RX 7600M XT", True),
     ("AMD Radeon RX 6600", True), ("Intel(R) UHD Graphics 770", False), ("Intel(R) Iris(R) Xe Graphics", False), ("Intel(R) Graphics", False),
+    ("Intel(R) RaptorLake-S Mobile Graphics Controller", False), ("Intel(R) Arc(TM) Graphics", False), ("Intel(R) Arc(TM) 140V GPU (16GB)", False),
+    ("Intel(R) Arc(TM) B580 Graphics", True),
     ("AMD Radeon(TM) Graphics", False), ("AMD Radeon 780M Graphics", False), ("AMD Radeon Vega 8 Graphics (RADV RAVEN)", False),
     ("llvmpipe (LLVM 19.1, 256 bits)", False)])
 def test_graphics_inside_the_processor_do_not_count(name, real):
     assert (not engine.BUILT_IN.search(name)) == real
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere the next start ends what a crash left behind")
+def test_after_a_crash_the_server_does_not_keep_the_memory():
+    code = """
+import os, subprocess, sys
+from laxmana import engine
+proc = subprocess.Popen([sys._base_executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+engine._ends_with_us(proc)
+print(proc.pid, flush=True)
+os._exit(1)
+"""
+    left = int(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, cwd=Path(__file__).parent.parent).stdout)
+    until = time.monotonic() + 5
+    while psutil.pid_exists(left) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not psutil.pid_exists(left)
 
 
 def test_which_model_fits_best():
