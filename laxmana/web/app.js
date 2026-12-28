@@ -810,7 +810,10 @@ async function fromVideo(file) {
     const count = Math.min(FROM_VIDEO, Math.max(2, Math.round(long)));
     for (let i = 0; i < count; i++) {
       const at = ((i + 0.5) * long) / count;
+      // "seeked" can come before the new picture can be drawn. Without a new one, for example in a video that stands still, go on after a second.
+      const ready = new Promise((done) => { v.requestVideoFrameCallback?.(done); setTimeout(done, v.requestVideoFrameCallback ? 1000 : 100); });
       await until("seeked", () => { v.currentTime = at; });
+      await ready;
       const time = long < 10 ? at.toFixed(1) + " seconds" : `${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, "0")}`;
       pictures.push({ blob: await jpeg(v, v.videoWidth, v.videoHeight, 768), label: `Video ${file.name.slice(0, 80)} at ${time}` });
     }
