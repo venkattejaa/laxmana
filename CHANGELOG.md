@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.3 (not released yet)
+## 0.3.3 (28 December 2026)
+
+On Windows, open **About** and press **Update now**.
 
 - **GLM models work now.** After a call for a tool, a GLM model writes a sign that means "now tell me the result". Some GLM files, such as
   GLM-4.6V-Flash-abliterated, don't say that the answer ends there. So the model went on, invented the result itself, and repeated that
@@ -10,6 +12,7 @@
   disk, battery and the biggest programs. Before, a small model could invent them, or think for minutes and say nothing.
 - A model that writes "Let me check:" and then makes up a result, without using a tool, is told to really look.
 - "What is on my todo list?" A model that answers "I don't have access to your todo list" without having looked is told that it can look.
+- A small model that gets lost in tools over a simple question is asked for the answer that it knows itself.
 - When a model takes long, the page shows for how long, and how to stop it.
 - On Windows, Laxmana asks about the microphone in its own words, no longer on behalf of "127.0.0.1:47800". After a no, the next press
   asks again. And if there is no microphone, it says so.
