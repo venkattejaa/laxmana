@@ -8,6 +8,7 @@ It writes two files to dist/, which then go into the draft of the release:
 
 - the phone app. Android installs an update only if it has the same key as the version before.
 - laxmana-update.json, the signed names, sizes and SHA-256 of the Windows and Mac files. Laxmana installs an update only with it.
+  GitHub often has no Mac free. Then the Mac file comes later: "Re-run failed jobs", sign again and replace this file in the release.
 
 Keep a backup somewhere safe. If a key is lost, everybody has to install the next version by hand, and pair the phone again.
 Anybody who has the keys can make updates that Laxmana accepts.
@@ -142,8 +143,10 @@ def main(argv: list[str]):
     version = re.search(r'^version = "([\d.]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
     key = update_key()
     apk, files = fetched(version)
-    if set(files) != {"windows", "mac"} or not all(version in f["name"] for f in files.values()):
-        raise SystemExit(f"a file for Windows or the Mac is missing or belongs to another version: {files}")
+    if "windows" not in files or not set(files) <= {"windows", "mac"} or not all(version in f["name"] for f in files.values()):
+        raise SystemExit(f"the file for Windows is missing, or a file belongs to another version: {files}")
+    if "mac" not in files:
+        print("NO FILE FOR THE MAC YET. Sign again when it is there.")
     about = tool("aapt2", "dump", "badging", apk).splitlines()[0]
     if not about.startswith("package: name='app.laxmana' ") or f"versionName='{version}'" not in about:
         raise SystemExit(f"this is not Laxmana {version}: {about}")
