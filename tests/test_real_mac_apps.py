@@ -28,6 +28,11 @@ def tell(*command) -> str:
     return out
 
 
+def start(app: str, *files: str):
+    """Not with check=True alone: on GitHub's Mac, opening Chrome once took 20 minutes, until the whole run was stopped."""
+    subprocess.run(["open", "-a", app, *files], check=True, timeout=60)
+
+
 def give_permission():
     """GitHub's own Macs are thrown away after the run, and nobody is there to press the switch in the settings. So this writes what the
     switch writes. It never does that on anybody's own Mac."""
@@ -152,7 +157,7 @@ def test_macos_permission_is_noticed(after):
 def test_textedit(helper, do, tmp_path):
     file = tmp_path / "laxman trip.txt"
     file.write_text("first line")
-    subprocess.run(["open", "-a", "TextEdit", str(file)], check=True)
+    start("TextEdit", str(file))
     try:
         print("\n", wait_for(do, "laxman trip"))
         raw(helper, "laxman trip")
@@ -164,11 +169,11 @@ def test_textedit(helper, do, tmp_path):
         print(r)
         assert r["ok"] and "Dosa \u0c28\u0c2e" in r["controls"], r
     finally:
-        subprocess.run(["killall", "TextEdit"])
+        subprocess.run(["killall", "TextEdit"], timeout=30)
 
 
 def test_calculator(helper, do):
-    subprocess.run(["open", "-a", "Calculator"], check=True)
+    start("Calculator")
     try:
         wait_for(do, "Calculator")
         raw(helper, "Calculator")
@@ -180,17 +185,16 @@ def test_calculator(helper, do):
         print(r)
         assert r["ok"] and "777" in r["controls"], r
     finally:
-        subprocess.run(["killall", "Calculator"])
+        subprocess.run(["killall", "Calculator"], timeout=30)
 
 
-@pytest.mark.parametrize("browser", ["Safari", "Google Chrome"])
-def test_a_web_page_is_known_by_its_title(helper, do, tmp_path, browser):
+def the_page_is_known_by_its_title(helper, do, tmp_path, browser):
     """Laxmana's own page is off limits also when it is only one of two pages in a window. That needs the title of each page."""
     if browser != "Safari" and not Path(f"/Applications/{browser}.app").exists():
         pytest.skip(f"no {browser} here")
     page = tmp_path / "page.html"
     page.write_text("<!doctype html><title>Dosa prices</title><h1>Today</h1><button onclick=\"document.title='Idli prices'\">Next</button>")
-    subprocess.run(["open", "-a", browser, str(page)], check=True)
+    start(browser, str(page))
     try:
         wait_for(do, "Dosa prices")
         time.sleep(2)
@@ -204,23 +208,27 @@ def test_a_web_page_is_known_by_its_title(helper, do, tmp_path, browser):
         print(r)
         assert r["ok"], r
         page.write_text("<!doctype html><title>Request</title><button>Allow once</button>")
-        subprocess.run(["open", "-a", browser, str(page)], check=True)
+        start(browser, str(page))
         time.sleep(4)
         r = do("read_window", window="Request")
         assert not r["ok"] and "off limits" in r["error"], r
     finally:
-        subprocess.run(["killall", browser])
+        subprocess.run(["killall", browser], timeout=30)
+
+
+def test_safari(helper, do, tmp_path):
+    the_page_is_known_by_its_title(helper, do, tmp_path, "Safari")
 
 
 def test_terminal_is_off_limits(helper, do):
-    subprocess.run(["open", "-a", "Terminal"], check=True)
+    start("Terminal")
     try:
         time.sleep(5)
         seen = [(r.get("title"), r.get("bundle_id")) for r in helper.windows()]
         print("\n", seen)
         assert any(b == "com.apple.Terminal" for _, b in seen) and not any("Terminal" in w for w in do("list_windows")["windows"]), seen
     finally:
-        subprocess.run(["killall", "Terminal"])
+        subprocess.run(["killall", "Terminal"], timeout=30)
 
 
 def test_looking_is_quick_enough(helper, do):
@@ -229,3 +237,7 @@ def test_looking_is_quick_enough(helper, do):
     took = time.monotonic() - began
     print(f"\nlisting took {took:.2f} s")
     assert took < 10
+
+
+def test_chrome(helper, do, tmp_path):  # last, because it is the one that got stuck
+    the_page_is_known_by_its_title(helper, do, tmp_path, "Google Chrome")

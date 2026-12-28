@@ -25,6 +25,6 @@ jobs:
           LAXMANA_DESKTOP: 1  # also try the clipboard, volume, apps and more on the Mac itself
       - name: The real NOCA, with TextEdit and Calculator
         if: ${{ !cancelled() }}
-        run: uv run --frozen pytest -v -s -rs tests/test_real_mac_apps.py
+        run: uv run --frozen pytest -v -s -rs -o faulthandler_timeout=150 tests/test_real_mac_apps.py
         env:
           LAXMANA_MAC_APPS: 1
