@@ -11,8 +11,8 @@ from .providers import Reply
 
 MAX_STEPS = 12
 MAX_REPEATS = 3  # identical calls that already failed, before the turn ends
-LAST_WORD = {"role": "user", "content": "<background>\nNo more tools for this message. Answer now with what you know, and say plainly what did "
-                                        "not work or is not done.\n</background>"}
+LAST_WORD = {"role": "user", "content": "<background>\nNo more tools for this message. If you know the answer yourself, without a tool, give "
+                                        "it now. If not, say plainly what did not work or is not done.\n</background>"}
 # Small models sometimes say what they are about to do, and stop there: "I'll search your documents for it."
 PROMISE = re.compile(r"(?i)\b(?:let me|i['\u2019]?ll|i will|i['\u2019]?m going to|i am going to|i need to)\s+(?:(?:now|first|just|quickly|also|start by|have to)\s+)*"
                      r"(?:(?:check|look|search|find|read|open|list|inspect|scan|investigat|explor|examin|brows|locat)(?:n?ing|e)?\b"

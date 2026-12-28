@@ -6,6 +6,7 @@ import functools
 import os
 import platform
 import re
+import sys
 import time
 from collections import deque
 from pathlib import Path
@@ -215,7 +216,7 @@ def _most(amounts) -> list[tuple[str, float, int]]:
 def _processor() -> str:
     """Its name, such as "Intel(R) Core(TM) i5-14450HX"."""
     with contextlib.suppress(OSError):
-        if WINDOWS:
+        if sys.platform == "win32":
             import winreg
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
                 return " ".join(winreg.QueryValueEx(k, "ProcessorNameString")[0].split())
