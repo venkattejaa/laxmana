@@ -134,6 +134,26 @@ def test_speaking_a_message(page, laxmana, speech):
     assert len(speech.asked) == asked, "Escape throws the recording away"
 
 
+def test_why_the_microphone_does_not_work(page, laxmana):
+    laxmana.state.settings.listen = {"provider": "local", "model": "m", "url": "http://127.0.0.1:8000/v1"}
+    page.reload()
+    expect(page.locator("#doing")).to_have_text("Ready")
+    mic = page.get_by_role("button", name="Speak a message")
+    for name, said in (("NotFoundError", "There is no microphone"), ("NotAllowedError", "Allow it for this page in the browser"),
+                       ("NotReadableError", "Maybe another program is using it")):
+        page.evaluate("(name) => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', name); }; }", name)
+        mic.click()
+        expect(page.locator(".msg.note").last).to_contain_text(said)
+        expect(page.locator("#doing")).to_have_text("Ready")
+    page.evaluate("""() => {
+        const agent = navigator.userAgent + " Laxmana";
+        Object.defineProperty(navigator, "userAgent", { get: () => agent });
+        navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); };
+    }""")
+    mic.click()
+    expect(page.locator(".msg.note").last).to_contain_text("Press the button again and say yes")
+
+
 def test_a_spoken_yes_answers_nothing(page, laxmana, speech, ran):
     laxmana.state.settings.listen = {"provider": "local", "model": "m", "url": "http://127.0.0.1:8000/v1"}
     page.reload()
