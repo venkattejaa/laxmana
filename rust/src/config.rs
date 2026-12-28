@@ -47,6 +47,9 @@ pub struct Settings {
     pub check_updates: bool,
     pub port: u16,
     pub lan_port: u16,
+    /// Whether paired phones may connect, and at which address, if the user picked one.
+    pub phone_access: bool,
+    pub phone_address: String,
     /// Settings that this version does not know. They stay in the file.
     #[serde(flatten)]
     pub others: Map<String, Value>,
@@ -77,6 +80,8 @@ impl Default for Settings {
             check_updates: true,
             port: 47810, // the Python version has 47800, and both can run until this one replaces it
             lan_port: 47811,
+            phone_access: false,
+            phone_address: String::new(),
             others: Map::new(),
         }
     }

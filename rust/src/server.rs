@@ -29,6 +29,7 @@ use crate::ledger::Ledger;
 use crate::model::several::Rests;
 use crate::model::test_mode::TestMode;
 use crate::shelf::Shelf;
+use crate::phones::Phones;
 use crate::store::{Store, now, random, sha256};
 use crate::tools::{self, World};
 use crate::work::Assistant;
@@ -67,6 +68,7 @@ pub struct Laxmana {
     /// The names that this computer answers to.
     pub hosts: RwLock<HashSet<String>>,
     pub lan: RwLock<Option<Lan>>,
+    pub phones: Phones,
     pairing: Mutex<Pairing>,
     pub engine: Arc<Engine>,
     shelf: Arc<Shelf>,
@@ -110,7 +112,7 @@ impl Laxmana {
         let gate = Arc::new(Gate::new(world, bus));
         Ok(Arc::new(Laxmana {
             engine, shelf, rests, graphics: Mutex::default(), looked: AtomicBool::new(false), wanted: Mutex::default(),
-            assistant: Assistant::new(gate, model), token, hosts: RwLock::new(["127.0.0.1", "localhost"].map(str::to_owned).into()), lan: RwLock::default(), pairing: Mutex::default(),
+            assistant: Assistant::new(gate, model), token, hosts: RwLock::new(["127.0.0.1", "localhost"].map(str::to_owned).into()), lan: RwLock::default(), phones: Phones::default(), pairing: Mutex::default(),
         }))
     }
 
@@ -282,7 +284,7 @@ pub fn router(s: Arc<Laxmana>) -> Router {
         .merge(models::routes())
         .route("/api/voice", get(voices))
         .route("/api/update", get(update))
-        .route("/api/phone", get(phone))
+        .route("/api/phone", get(phone).post(set_phone))
         .route("/api/devices", get(devices))
         .route("/api/devices/{id}", delete(remove_device))
         .route("/api/pair/start", post(start_pairing))
@@ -516,7 +518,29 @@ async fn update(_: Owner) -> Fail {
 
 async fn phone(State(s): App, _: Owner) -> Json<Value> {
     let lan = s.lan.read().unwrap_or_else(|e| e.into_inner()).clone();
-    Json(json!({"on": lan.is_some(), "url": lan.map_or(String::new(), |l| l.url), "addresses": []}))
+    let addresses = tokio::task::spawn_blocking(move || s.phones.addresses()).await.unwrap_or_default();
+    Json(json!({"on": lan.is_some(), "url": lan.map_or(String::new(), |l| l.url), "addresses": addresses}))
+}
+
+#[derive(Deserialize)]
+struct Access {
+    on: bool,
+    #[serde(default)]
+    address: String,
+}
+
+/// Lets paired phones in from this computer's own network, or shuts them all out. Remembered for the next start.
+async fn set_phone(State(s): App, o: Owner, In(a): In<Access>) -> Answer {
+    let picked = if a.on {
+        let picked = s.phones.open(&s, &a.address).await.map_err(not_now)?;
+        s.phones.follow(&s);
+        picked
+    } else {
+        s.phones.close(&s).await;
+        String::new()
+    };
+    s.world().change(&["phone_access", "phone_address"], |c| (c.phone_access, c.phone_address) = (a.on, picked))?;
+    Ok(phone(State(s), o).await)
 }
 
 async fn devices(State(s): App, _: Owner) -> Answer {

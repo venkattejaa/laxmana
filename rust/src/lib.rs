@@ -13,6 +13,7 @@ pub mod gate;
 pub mod gguf;
 pub mod ledger;
 pub mod model;
+pub mod phones;
 pub mod pictures;
 pub mod proof;
 pub mod research;

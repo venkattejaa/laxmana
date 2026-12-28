@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use laxmana::config::{Settings, usual_data_dir};
@@ -39,17 +40,36 @@ async fn run(mut settings: Settings, port: Option<u16>, open: bool) -> Result<()
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await
         .with_context(|| format!("Port {port} can't be used. If Laxmana is already running, use its page. To use another port, add --port {}", port.saturating_add(10)))?;
     let laxmana = Laxmana::open(settings)?;
-    let engine = laxmana.engine.clone();
     let link = format!("http://127.0.0.1:{port}/#{}", laxmana.token);
     println!("Laxmana is running. Open this link on this computer, and keep it private:\n  {link}");
+    println!("Phone access: {}", start_phones(&laxmana).await);
     let reminders = tokio::spawn(clock::run(laxmana.assistant.clone()));
     if open && let Err(why) = tools::apps::open_link(&link) {
         println!("No browser could be started ({why}), so open the link yourself.");
     }
-    serve(laxmana, listener, async {
+    serve(laxmana.clone(), listener, async {
         let _ = tokio::signal::ctrl_c().await;
     }).await?;
     reminders.abort();
-    engine.stop().await; // gives the memory back
+    laxmana.phones.close(&laxmana).await;
+    laxmana.engine.stop().await; // gives the memory back
     Ok(())
+}
+
+/// If it was on the last time. Without a network it waits for one.
+async fn start_phones(laxmana: &Arc<Laxmana>) -> String {
+    let settings = laxmana.assistant.gate.world.settings();
+    if !settings.phone_access {
+        return "off".into();
+    }
+    match laxmana.phones.open(laxmana, &settings.phone_address).await {
+        Ok(_) => {
+            laxmana.phones.follow(laxmana);
+            laxmana.lan.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.url.clone()).unwrap_or_default()
+        }
+        Err(why) => {
+            laxmana.phones.wait_for(laxmana, &settings.phone_address).await;
+            format!("not possible now ({why}). It starts when that changes")
+        }
+    }
 }
