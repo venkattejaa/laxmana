@@ -1,0 +1,33 @@
+# The model server inside Laxmana: the real llama.cpp, and a small real model that Laxmana downloads itself. These computers have no
+# graphics card, so this also shows that it works without one.
+name: builtin model
+on:
+  push:
+    branches: ["**"]  # not for version tags: that commit was tested already
+    paths: ["laxmana/engine.py", "laxmana/models.py", "laxmana/providers.py", "laxmana/pictures.py", "packaging/llama.py",
+            "tests/test_real_llama.py", ".github/workflows/builtin-model.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:  # a newer push makes an unfinished run pointless
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  llama:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      LAXMANA_LLAMA: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv run --frozen python packaging/llama.py
+      - run: uv run --frozen pytest -v -rA tests/test_real_llama.py

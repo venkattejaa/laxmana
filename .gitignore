@@ -13,6 +13,8 @@ evals/results/
 API_KEYS_INVENTORY.md
 build/
 dist/
+llama/
+llama.new/
 *.jks
 *.keystore
 *.p12

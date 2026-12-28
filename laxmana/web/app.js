@@ -562,7 +562,7 @@ const getting = (m) => (m.part ? "Go on with the download" : "Download") + " · 
 // The first thing somebody sees who has no model yet.
 function firstModel(box) {
   const g = builtin.getting, here = builtin.models.find((m) => m.here), best = builtin.models.find((m) => m.best), m = here || best;
-  const nodes = [el("h2", "Choose a model to start")], other = el("button", "Other models"), line = el("div", undefined, "line");
+  const nodes = [el("h2", g ? "Your model is on its way" : "Choose a model to start")], other = el("button", "Other models"), line = el("div", undefined, "line");
   const why = "It runs inside Laxmana, so nothing you write leaves this computer.";
   if (g) nodes.push(el("p", `Getting ${builtin.models.find((x) => x.id === g.id).name}. It answers as soon as it is here.`), onItsWay());
   else {

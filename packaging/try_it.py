@@ -121,6 +121,11 @@ if sys.platform == "win32":
     print(r.stdout, end="")
     assert r.returncode == 0, r.stderr
     step("Python programs, certificates and the password store work with what is inside")
+    program = INSIDE / "app" / "llama" / ("llama-server" if MAC else "llama-server.exe")
+    r = run(program, "--list-devices")
+    print(f"        llama.cpp says: {' '.join(r.stdout.split())[:300]}")
+    assert r.returncode == 0, r.stderr
+    step("llama.cpp is inside, and starts")
 
 
 WINDOWS = """

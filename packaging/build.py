@@ -61,6 +61,7 @@ def fill(folder: Path):
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, to)
     shutil.copy2(HERE / "start.py", folder / "app")
+    print(run(sys.executable, HERE / "llama.py", folder / "app" / "llama"))
     shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
     # Made now and never checked again, so that nothing inside a signed Mac app changes later.
     subprocess.run([str(python), "-E", "-s", "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", str(folder)],
