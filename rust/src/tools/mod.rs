@@ -110,6 +110,16 @@ impl World {
         self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Changes these settings, and remembers them in config.json. If they can't be saved, nothing is different.
+    pub fn change(&self, names: &[&str], f: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        let mut now = self.settings.write().unwrap_or_else(|e| e.into_inner());
+        let mut new = now.clone();
+        f(&mut new);
+        new.save(names)?;
+        *now = new;
+        Ok(())
+    }
+
     pub fn goal(&self, session: &str) -> String {
         self.goals.lock().unwrap_or_else(|e| e.into_inner()).get(session).cloned().unwrap_or_default()
     }

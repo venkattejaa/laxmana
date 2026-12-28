@@ -4,13 +4,18 @@ pub mod bus;
 #[cfg(test)]
 mod chats;
 pub mod check;
+pub mod clock;
 pub mod config;
 pub mod gate;
 pub mod ledger;
 pub mod model;
+pub mod pictures;
 pub mod research;
 pub mod route;
 pub mod safe;
+pub mod server;
+pub mod services;
+pub mod shelf;
 pub mod store;
 pub mod tools;
 pub mod vault;

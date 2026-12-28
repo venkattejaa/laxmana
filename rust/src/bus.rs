@@ -20,6 +20,11 @@ impl Bus {
         receive
     }
 
+    /// Ends every live connection.
+    pub fn close(&self) {
+        self.to.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     pub fn send(&self, event: Value) {
         let draft = event["type"] == "draft";
         let unfinished = draft && event["content"].as_str().is_some_and(|c| !c.is_empty());

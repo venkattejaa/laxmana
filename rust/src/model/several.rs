@@ -89,9 +89,24 @@ impl Model for Several {
     }
     fn room(&self) -> BoxFuture<'_, Result<usize, Trouble>> {
         async {
-            match self.members.iter().find(|m| self.rests.until(&m.id).is_none()).or(self.members.first()) {
-                Some(m) => m.model.room().await,
-                None => Err(Trouble::Other("No model is set up. Press the Model button.".into())),
+            let mut last = None;
+            for m in &self.members {
+                if self.rests.until(&m.id).is_some() {
+                    continue;
+                }
+                match m.model.room().await {
+                    Ok(n) => return Ok(n),
+                    Err(t) => { // a model on this computer that does not start. The next one may work
+                        let Some(seconds) = pause(&t) else { return Err(t) };
+                        self.rests.set(&m.id, seconds, t.to_string());
+                        last.get_or_insert(t);
+                    }
+                }
+            }
+            match (last, self.members.first()) {
+                (Some(t), _) => Err(t),
+                (None, Some(m)) => m.model.room().await,
+                (None, None) => Err(Trouble::Other("No model is set up. Press the Model button.".into())),
             }
         }.boxed()
     }

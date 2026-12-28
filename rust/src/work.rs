@@ -67,13 +67,19 @@ impl Assistant {
         lock(&self.lines).contains_key(session)
     }
 
+    pub fn busy_chats(&self) -> Vec<String> {
+        let mut all: Vec<String> = lock(&self.lines).keys().cloned().collect();
+        all.sort_unstable();
+        all
+    }
+
     /// The unfinished answers, for a page that opens in the middle of one.
     pub fn drafts(&self) -> Vec<Value> {
         lock(&self.lines).iter().map(|(s, l)| json!({"type": "draft", "session_id": s, "content": *lock(&l.draft)})).filter(|d| d["content"] != "").collect()
     }
 
-    /// A message of the user. If this chat is being answered, the answer takes it in before it does anything else.
-    pub fn hear(self: &Arc<Self>, session: &str, text: &str, media: Vec<Media>) -> anyhow::Result<()> {
+    /// A message of the user. If this chat is being answered, the answer takes it in before it does anything else, and this returns false.
+    pub fn hear(self: &Arc<Self>, session: &str, text: &str, media: Vec<Media>) -> anyhow::Result<bool> {
         let id = self.store.add_message(session, "user", text, &media, &[])?;
         let mut event = json!({"type": "message", "session_id": session, "role": "user", "content": text});
         if !media.is_empty() {
@@ -86,13 +92,13 @@ impl Assistant {
             lock(&line.inbox).push(new);
             self.gate.interrupt(session);
             line.new.notify_one();
-            return Ok(());
+            return Ok(false);
         }
         let line = Arc::new(Line { inbox: Mutex::new(vec![new]), ..Default::default() });
         lines.insert(session.into(), line.clone());
         let (me, session) = (self.clone(), session.to_owned());
         tokio::spawn(async move { me.work(&session, &line).await });
-        Ok(())
+        Ok(true)
     }
 
     /// Whether there was something to stop.

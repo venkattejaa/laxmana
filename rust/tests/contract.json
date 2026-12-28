@@ -1,0 +1,471 @@
+{
+ "answers": {
+  "GET /": {
+   "status": 200,
+   "shape": "text/html; charset=utf-8"
+  },
+  "GET /app.js": {
+   "status": 200,
+   "shape": "text/javascript; charset=utf-8"
+  },
+  "GET /theme.js": {
+   "status": 200,
+   "shape": "text/javascript; charset=utf-8"
+  },
+  "GET /app.css": {
+   "status": 200,
+   "shape": "text/css; charset=utf-8"
+  },
+  "GET /figtree.ttf": {
+   "status": 200,
+   "shape": "font/ttf"
+  },
+  "no token": {
+   "status": 401,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "wrong token": {
+   "status": 401,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "wrong host": {
+   "status": 400,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "unknown address": {
+   "status": 404,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "wrong method": {
+   "status": 405,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "GET /api/status": {
+   "status": 200,
+   "shape": {
+    "you": {
+     "name": "str",
+     "owner": "bool"
+    },
+    "version": "str",
+    "model": {
+     "provider": "str",
+     "model": "str",
+     "name": "str",
+     "backups": []
+    },
+    "tools": [
+     "str"
+    ],
+    "phone_access": "bool",
+    "busy": [],
+    "voice": {
+     "listen": "str",
+     "speak": "str",
+     "piece": "num"
+    }
+   }
+  },
+  "GET /api/sessions": {
+   "status": 200,
+   "shape": [
+    {
+     "id": "str",
+     "at": "num",
+     "messages": "num",
+     "title": "str"
+    }
+   ]
+  },
+  "GET /api/approvals": {
+   "status": 200,
+   "shape": [
+    {
+     "id": "str",
+     "session_id": "str",
+     "tool": "str",
+     "digest": "str",
+     "expires": "num",
+     "args": {
+      "command": "str"
+     }
+    }
+   ]
+  },
+  "GET /api/memory": {
+   "status": 200,
+   "shape": []
+  },
+  "GET /api/reminders": {
+   "status": 200,
+   "shape": []
+  },
+  "GET /api/audit": {
+   "status": 200,
+   "shape": [
+    {
+     "id": "num",
+     "at": "num",
+     "session_id": "str",
+     "tool": "str",
+     "args": "str",
+     "outcome": "str",
+     "who": "str"
+    }
+   ]
+  },
+  "GET /api/files": {
+   "status": 200,
+   "shape": []
+  },
+  "GET /api/devices": {
+   "status": 200,
+   "shape": []
+  },
+  "GET /api/instructions": {
+   "status": 200,
+   "shape": {
+    "text": "str"
+   }
+  },
+  "GET /api/now": {
+   "status": 200,
+   "shape": {
+    "memory": "num",
+    "disk": "num",
+    "next": "null"
+   }
+  },
+  "GET /api/phone": {
+   "status": 200,
+   "shape": {
+    "on": "bool",
+    "url": "str",
+    "addresses": [
+     {
+      "address": "str",
+      "name": "str"
+     }
+    ]
+   }
+  },
+  "GET /api/builtin": {
+   "status": 200,
+   "shape": {
+    "there": "bool",
+    "state": "str",
+    "problem": "str",
+    "failed": "str",
+    "getting": "null",
+    "used": "str",
+    "models": [
+     {
+      "id": "str",
+      "name": "str",
+      "about": "str",
+      "size": "num",
+      "here": "bool",
+      "part": "num",
+      "best": "bool",
+      "own": "bool",
+      "page": "str"
+     }
+    ]
+   }
+  },
+  "GET /api/services": {
+   "status": 200,
+   "shape": [
+    {
+     "id": "str",
+     "name": "str",
+     "page": "str",
+     "own": "bool",
+     "keys": []
+    }
+   ]
+  },
+  "GET /api/update": {
+   "status": 200,
+   "shape": {
+    "now": "str",
+    "before": "str",
+    "newest": "str",
+    "notes": "str",
+    "page": "str",
+    "automatic": "bool",
+    "problem": "str",
+    "can_install": "bool",
+    "percent": "null",
+    "installing": "bool"
+   }
+  },
+  "GET /api/voice": {
+   "status": 200,
+   "shape": {
+    "listen": {},
+    "speak": {},
+    "services": [
+     {
+      "id": "str",
+      "name": "str",
+      "key_saved": "bool",
+      "listen": "str",
+      "speak": "str",
+      "voice": "str",
+      "piece": "num"
+     }
+    ]
+   }
+  },
+  "not json": {
+   "status": 422,
+   "shape": {
+    "detail": [
+     {
+      "type": "str",
+      "loc": [
+       "str"
+      ],
+      "msg": "str",
+      "input": {},
+      "ctx": {
+       "error": "str"
+      }
+     }
+    ]
+   }
+  },
+  "nothing written": {
+   "status": 422,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "bad chat name": {
+   "status": 422,
+   "shape": {
+    "detail": [
+     {
+      "type": "str",
+      "loc": [
+       "str"
+      ],
+      "msg": "str",
+      "input": "str",
+      "ctx": {
+       "pattern": "str"
+      }
+     }
+    ]
+   }
+  },
+  "too much": {
+   "status": 413,
+   "shape": "text/plain; charset=utf-8"
+  },
+  "POST /api/chat": {
+   "status": 202,
+   "shape": {
+    "started": "bool"
+   }
+  },
+  "wrong digest": {
+   "status": 409,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "POST /api/approvals": {
+   "status": 200,
+   "shape": {
+    "ok": "bool"
+   }
+  },
+  "answered already": {
+   "status": 410,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "GET /api/sessions/main/messages": {
+   "status": 200,
+   "shape": [
+    {
+     "id": "num",
+     "role": "str",
+     "content": "str",
+     "at": "num"
+    }
+   ]
+  },
+  "POST /api/sessions/main/stop": {
+   "status": 200,
+   "shape": {
+    "ok": "bool"
+   }
+  },
+  "POST /api/media": {
+   "status": 200,
+   "shape": {
+    "id": "str"
+   }
+  },
+  "GET /api/media": {
+   "status": 200,
+   "shape": "image/png"
+  },
+  "no picture": {
+   "status": 422,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "unknown picture": {
+   "status": 404,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "POST /api/chat with a picture": {
+   "status": 409,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "POST /api/instructions": {
+   "status": 200,
+   "shape": {
+    "text": "str"
+   }
+  },
+  "DELETE /api/memory": {
+   "status": 200,
+   "shape": {
+    "ok": "bool"
+   }
+  },
+  "DELETE /api/reminders": {
+   "status": 200,
+   "shape": {
+    "ok": "bool"
+   }
+  },
+  "bad number": {
+   "status": 422,
+   "shape": {
+    "detail": [
+     {
+      "type": "str",
+      "loc": [
+       "str"
+      ],
+      "msg": "str",
+      "input": "str"
+     }
+    ]
+   }
+  },
+  "DELETE /api/sessions/main": {
+   "status": 200,
+   "shape": {
+    "ok": "bool"
+   }
+  },
+  "wrong code": {
+   "status": 403,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "pairing while off": {
+   "status": 409,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "model without a name": {
+   "status": 422,
+   "shape": {
+    "detail": "str"
+   }
+  },
+  "POST /api/model": {
+   "status": 200,
+   "shape": {
+    "provider": "str",
+    "model": "str",
+    "name": "str",
+    "backups": []
+   }
+  }
+ },
+ "events": [
+  {
+   "type": "str"
+  },
+  {
+   "type": "str",
+   "session_id": "str",
+   "role": "str",
+   "content": "str"
+  },
+  {
+   "type": "str",
+   "session_id": "str",
+   "approval": {
+    "id": "str",
+    "session_id": "str",
+    "tool": "str",
+    "digest": "str",
+    "expires": "num",
+    "args": {
+     "command": "str"
+    }
+   }
+  },
+  {
+   "type": "str",
+   "session_id": "str",
+   "id": "str"
+  },
+  {
+   "type": "str",
+   "session_id": "str",
+   "tool": "str",
+   "state": "str"
+  },
+  {
+   "type": "str",
+   "session_id": "str",
+   "tool": "str",
+   "state": "str"
+  },
+  {
+   "type": "str",
+   "session_id": "str",
+   "role": "str",
+   "content": "str"
+  },
+  {
+   "type": "str",
+   "session_id": "str"
+  }
+ ],
+ "headers": {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+ }
+}
