@@ -34,6 +34,7 @@ object Hub {
     val approvals = MutableStateFlow<List<Approval>>(emptyList())
     val draft = MutableStateFlow("") // the answer while it is being written, always the whole text so far
     val voice = MutableStateFlow(LaptopVoice())
+    val version = MutableStateFlow("") // of Laxmana on the laptop
     val toBox = MutableStateFlow("") // text for the message box: what you said, or what another app shared
     @Volatile var place = 0 // which way to the laptop is used now
 
@@ -46,6 +47,7 @@ object Hub {
     /** Asks what the laptop can do. Returns the chats that are busy. */
     fun ask(api: Api): JSONArray {
         val status = JSONObject(api.call("GET", "/api/status"))
+        version.value = status.optString("version")
         // A laptop with an older Laxmana says nothing about speech.
         voice.value = status.optJSONObject("voice")?.let { LaptopVoice(it.optString("listen"), it.optString("speak"), it.optInt("piece", 500)) } ?: LaptopVoice()
         return status.getJSONArray("busy")
@@ -106,6 +108,7 @@ object Hub {
         busy.value = false
         draft.value = ""
         voice.value = LaptopVoice()
+        version.value = ""
         toBox.value = ""
         place = 0
         Pictures.reset()

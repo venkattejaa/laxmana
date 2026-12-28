@@ -4,6 +4,7 @@
 
 - On Windows, Laxmana asks about the microphone in its own words, no longer on behalf of "127.0.0.1:47800". After a no, the next press
   asks again. And if there is no microphone, it says so.
+- The phone app says when the laptop has a newer version than the phone, and opens the page with the new one.
 - Some small models only say "I'll search your documents for it" and stop. Laxmana now tells them once to really do it.
 
 ## 0.3.2 (28 December 2026)

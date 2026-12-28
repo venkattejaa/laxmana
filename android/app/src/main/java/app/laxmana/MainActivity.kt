@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -185,6 +184,17 @@ class MainActivity : ComponentActivity() {
             })
     }
 
+    private val mine by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }
+
+    /** Opens a page in the browser. False if there is none. */
+    private fun visit(address: String): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+        true
+    } catch (e: ActivityNotFoundException) {
+        Hub.note("This phone has no app for web pages.")
+        false
+    }
+
     private fun unpair() {
         stopService(Intent(this, LinkService::class.java))
         AccountStore(this).clear()
@@ -203,6 +213,8 @@ class MainActivity : ComponentActivity() {
         val speaking by Voice.speaking.collectAsState()
         val loud by Voice.loud.collectAsState()
         val reading by Voice.reading.collectAsState()
+        val there by Hub.version.collectAsState()
+        val old = newer(there, mine)
         val step = messages.lastOrNull { it.role == "step" && it.state == "running" }
         val (doing, says) = when {
             !chatting -> Doing.OFFLINE to "Not paired yet"
@@ -236,7 +248,9 @@ class MainActivity : ComponentActivity() {
                 if (doing != Doing.READY && doing != Doing.OFFLINE) TextButton(onClick = { Voice.hush(); send("POST", "/api/sessions/${Hub.SESSION}/stop") }, colors = plain) { Text("Stop") }
                 Box {
                     TextButton(onClick = { menu = true }, colors = plain) { Text("Menu") }
+                    if (old) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(8.dp).background(t.amber, CircleShape))
                     DropdownMenu(menu, { menu = false }) {
+                        if (old) DropdownMenuItem({ Text("Update to $there", fontWeight = FontWeight.Bold) }, { menu = false; about = true })
                         DropdownMenuItem({ Text("Read answers aloud: " + if (reading) "on" else "off") }, { menu = false; Voice.read(!reading) })
                         DropdownMenuItem({ Text("Voice") }, { menu = false; voicePanel.value = true })
                         DropdownMenuItem({ Text("Reminders") }, { menu = false; reminders = true })
@@ -294,20 +308,21 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun About(close: () -> Unit) {
-        val web = LocalUriHandler.current
-        val version = remember { packageManager.getPackageInfo(packageName, 0).versionName }
-        AlertDialog(onDismissRequest = close, title = { Text("Laxmana $version") },
+        val there by Hub.version.collectAsState()
+        AlertDialog(onDismissRequest = close, title = { Text("Laxmana $mine") },
             confirmButton = { TextButton(onClick = close) { Text("Close") } },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.background(Color.Black, RoundedCornerShape(20.dp)).padding(14.dp)) { Knot(Modifier.size(76.dp), THEMES[0].onSide) }
+                    if (newer(there, mine)) {
+                        Text("Your laptop has version $there. On the next page, take the file that ends in Android.apk and open it. This phone stays paired.")
+                        Button(onClick = { if (!visit("https://github.com/venkattejaa/laxmana/releases/latest")) close() }) { Text("Get the new version") }
+                    }
                     Text("Named after Lakshmana, who drew a line that nobody may cross. Here the line is yours: Laxmana does not change your files or use your apps until you say yes.")
                     Text("Free and open source, under the MIT licence.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     for ((name, address) in listOf("Instagram: @laxmanaai" to "https://www.instagram.com/laxmanaai/",
                         "GitHub" to "https://github.com/venkattejaa/laxmana", "Report a problem" to "https://github.com/venkattejaa/laxmana/issues"))
-                        OutlinedButton(onClick = {
-                            try { web.openUri(address) } catch (e: IllegalArgumentException) { close(); Hub.note("This phone has no app for web pages.") }
-                        }) { Text(name) }
+                        OutlinedButton(onClick = { if (!visit(address)) close() }) { Text(name) }
                 }
             })
     }

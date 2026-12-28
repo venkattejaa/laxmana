@@ -272,9 +272,11 @@ class Laptop:
     def __init__(self, data: Path):
         self.data, self.process, self.url, self.token = data, None, "", ""
 
-    def start(self, provider: str = "fake"):
+    def start(self, provider: str = "fake", version: str = ""):
+        """version: what it says about itself, as if there was an update on the laptop."""
+        run = ["-c", f"import laxmana, runpy; laxmana.__version__ = {version!r}; runpy.run_module('laxmana', run_name='__main__', alter_sys=True)"]
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "laxmana", "serve", "--lan", "--provider", provider, "--data", str(self.data)],
+            [sys.executable, *(run if version else ["-m", "laxmana"]), "serve", "--lan", "--provider", provider, "--data", str(self.data)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         said = []
         for line in self.process.stdout:
@@ -525,6 +527,21 @@ def use_the_app(phone: Phone, laptop: Laptop, step):
     phone.tap("About")
     phone.see("Instagram: @laxmanaai")
     phone.picture("about")
+    phone.tap("Close")
+
+    step("says when the laptop has a newer version")
+    phone.tap("Menu")
+    phone.see("About")
+    need(not [n for n in phone.nodes() if n.text.startswith("Update to")], "it offers an update although both have the same version")
+    phone.key("BACK")
+    laptop.stop()
+    laptop.start("local", version="99.0.0")
+    phone.see("Ready", seconds=90)
+    phone.tap("Menu")
+    phone.tap("Update to 99.0.0")
+    phone.see("Your laptop has version 99.0.0", part=True)
+    phone.see("Get the new version")
+    phone.picture("update")
     phone.tap("Close")
 
     step("sends a picture")

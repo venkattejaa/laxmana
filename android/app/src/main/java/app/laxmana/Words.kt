@@ -38,3 +38,13 @@ private val WORDS = mapOf(
 )
 
 fun words(tool: String) = WORDS[tool] ?: "use $tool"
+
+/** 0.10.2 is newer than 0.9.9. False if one of the two is not a version. */
+fun newer(theirs: String, mine: String): Boolean {
+    val (a, b) = listOf(theirs, mine).map { v -> v.split(".").map { it.toIntOrNull() ?: return false } }
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val more = a.getOrElse(i) { 0 }.compareTo(b.getOrElse(i) { 0 })
+        if (more != 0) return more > 0
+    }
+    return false
+}
