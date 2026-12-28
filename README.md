@@ -52,6 +52,9 @@ Only your computer can open the page. What leaves the computer depends on the mo
 
 **[Download the newest version](https://github.com/venkattejaa/laxmana/releases/latest)**
 
+This page describes the newest code. The model inside and the window of its own on a Mac come with version 0.3.0, which is not released yet.
+Until then you get them by [starting from the source](#start-it-from-the-source) and, on a Mac, by building the app with `packaging/build.py`.
+
 | For | File | The first time |
 |---|---|---|
 | Windows 10 or 11 | `…-Windows-Setup.exe` | Run it. It needs no administrator. If Windows says "Windows protected your PC", choose **More info > Run anyway**. |

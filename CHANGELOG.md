@@ -15,6 +15,8 @@
   In 0.2.1 that could happen after an earlier action in the same chat.
 - "Remind me in 10 minutes" could become ten seconds with a small model. A timer now needs its unit, and the request shows it.
 - A model that gets stuck, or needs too many steps, now says what it knows so far instead of only that it stopped.
+- "Set the volume to 80" could become just "louder" with a small model.
+- After an update, the downloaded installer stayed on the disk.
 - The page needs less than half the power while an answer is written, which matters on computers without a graphics card.
 
 ## 0.2.1 (28 December 2026)
