@@ -31,3 +31,22 @@ jobs:
       - run: pip install uv
       - run: uv run --frozen python packaging/llama.py
       - run: uv run --frozen pytest -v -rA tests/test_real_llama.py
+  list:
+    # Every model that Laxmana offers: is it still there, is it the right file, and can it use the tools?
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [qwen3.5-2b, qwen3.5-4b, qwen3.5-9b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LAXMANA_LLAMA: "1"
+      LAXMANA_LLAMA_MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv run --frozen python packaging/llama.py
+      - run: uv run --frozen pytest -v -rA tests/test_real_llama.py -k "one_press or a_yes or picture"

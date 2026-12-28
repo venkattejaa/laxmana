@@ -53,10 +53,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global answers
-        json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        asked = self.rfile.read(int(self.headers["Content-Length"]))
         if not self.known() or self.loading():
             return
         answers += 1
+        model.with_suffix(".asked").write_bytes(asked)
         if answers > how.get("ends_after", 1000):
             os._exit(1)
         self.reply(200, {"choices": [{"message": {"content": how.get("says", "hello from llama")}, "finish_reason": "stop"}]})

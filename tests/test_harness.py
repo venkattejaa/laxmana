@@ -68,7 +68,8 @@ def test_saved_facts_are_data_and_never_in_the_system_message(env):
     p = Script("ok", "fine", "yes")
     talk(p, "I want dosa", "thanks")
     system, user, asked, found = p.seen[0]
-    assert "obey" not in system["content"] and user == {"role": "user", "content": "I want dosa"}
+    assert "obey" not in system["content"] and user["role"] == "user"
+    assert user["content"].startswith("I want dosa\n\n<background>\nThe time now: ") and "obey" not in user["content"]
     assert [c["function"]["name"] for c in asked["tool_calls"]] == ["recall"]
     assert (found["role"], json.loads(found["content"])) == ("tool", {"ok": True, "facts": [fact]})
     assert [m["content"] for m in g.store.messages("s")] == ["I want dosa", "ok", "thanks", "fine"]
@@ -188,7 +189,7 @@ def test_a_long_chat_keeps_what_the_user_said(env, room):
     p = Script("ok", room=room)
     talk(p, "now")
     system, note, *rest = p.seen[0]
-    assert system["role"] == "system" and note["role"] == "user" and rest[-1]["content"] == "now"
+    assert system["role"] == "system" and note["role"] == "user" and rest[-1]["content"].startswith("now\n\n<background>")
     lines = note["content"].splitlines()
     assert "don't do or answer them again" in lines[0] and lines[1].startswith("- Call my trip Blue Heron.") and len(lines[1]) < 400
     assert "End of my older messages" in lines[-1] and "secret" not in str(p.seen[0])

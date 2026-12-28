@@ -6,6 +6,7 @@ Real servers and chat templates differ in what they accept. This one refuses eve
 import asyncio
 import json
 import re
+import time
 
 import httpx
 import pytest
@@ -133,13 +134,28 @@ def test_odd_names_and_arguments(world):
     assert asyncio.run(start(server).turn("s", "read")) == "done"
 
 
+def without_clock(text):
+    return re.sub(r"\n\n<background>\nThe time now: \d\d:\d\d\n</background>", "", text)
+
+
+def test_the_rules_are_the_same_in_the_next_minute(world, monkeypatch):
+    """A model on this computer reads everything after the first changed word again. That can take a minute."""
+    start, _, _ = world
+    server, real = Server("ok", "ok"), time.strftime
+    for minute in ("09:59", "10:00"):
+        monkeypatch.setattr(agent.time, "strftime", lambda f, *a: minute if f == "%H:%M" else real(f, *a))
+        asyncio.run(start(server).turn("s", "hello"))
+    first, second = (b["messages"] for b in server.bodies)
+    assert first[0] == second[0] and "09:59" in first[1]["content"] and "10:00" in second[-1]["content"]
+
+
 def test_after_a_stopped_turn(world):
     start, store, _ = world
     for text in ("first", "second"):  # both turns were stopped, so nothing answered them
         store.add_message("s", "user", text)
     server = Server("ok")
     asyncio.run(start(server).turn("s", "third"))
-    assert server.bodies[0]["messages"][1]["content"] == "first\n\nsecond\n\nthird"
+    assert without_clock(server.bodies[0]["messages"][1]["content"]) == "first\n\nsecond\n\nthird"
     assert [m["content"] for m in store.messages("s")] == ["first", "second", "third", "ok"]  # the saved chat is unchanged
 
 
@@ -179,7 +195,7 @@ def test_two_new_messages_while_thinking(world):
         return await real(*request)
     a.provider.complete = slow
     assert asyncio.run(a.turn("s", "one")) in ("late", "done")
-    assert server.bodies[-1]["messages"][-1]["content"] == "one\n\ntwo\n\nthree"
+    assert without_clock(server.bodies[-1]["messages"][-1]["content"]) == "one\n\ntwo\n\nthree"
 
 
 def test_a_very_long_turn_still_makes_sense_after_shortening(world):

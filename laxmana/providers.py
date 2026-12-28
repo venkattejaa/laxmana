@@ -5,6 +5,7 @@ and take a third argument, show(text), to call with everything the user may see 
 """
 
 import asyncio
+import contextlib
 import email.utils
 import json
 import re
@@ -300,9 +301,18 @@ class BuiltinProvider(LocalProvider):
         self.max_tokens = self.limits["max_tokens"] = min(now.room // 4, 8192)
         self.room, self.most = now.room - self.max_tokens, pictures.MOST if now.sees else 0
 
+    async def warm(self, messages, tools):
+        body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto", **self.limits, "max_tokens": 1}
+        with contextlib.suppress(httpx.HTTPError, Unavailable):  # then the first question takes longer, and says what is wrong
+            await self.prepare()
+            with self.engine.working():
+                async with httpx.AsyncClient(timeout=self.seconds, trust_env=False) as client:
+                    await client.post(self.url, json=body, headers=self.headers)
+
     async def complete(self, messages, tools, show=None) -> Reply:
         try:
-            return await super().complete(messages, tools, show)
+            with self.engine.working():
+                return await super().complete(messages, tools, show)
         except Unavailable as e:
             if e.kind != "down":
                 raise

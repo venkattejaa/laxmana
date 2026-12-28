@@ -170,7 +170,7 @@ def test_history_is_newest_and_not_duplicated(env):
             seen.extend(messages)
             return providers.Reply("ok")
     asyncio.run(agent.Agent(P(), g, g.store, events.append).turn("s", "latest"))
-    contents = [m["content"] for m in seen]
+    contents = [m["content"].split("\n\n<background>")[0] for m in seen]
     assert contents.count("latest") == 1 and "m49" in contents and "m0" not in contents
 
 

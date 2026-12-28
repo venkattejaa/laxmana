@@ -51,7 +51,7 @@ def argv(command: list[str], model: Path, eyes: Path | None, port: int) -> list[
     """Everything that matters is said here, because some of llama.cpp's own choices don't suit an app like this."""
     return [*command, "--model", str(model), *(["--mmproj", str(eyes)] if eyes else ["--no-mmproj"]),
             "--host", "127.0.0.1", "--port", str(port), "--cors-origins", "localhost", "--no-ui", "--no-slots", "--offline",
-            "--ctx-size", str(ROOM), "--parallel", "1", "--cache-ram", str(CACHE), "--sleep-idle-seconds", str(IDLE), "--reasoning", "off"]
+            "--ctx-size", str(ROOM), "--parallel", "1", "--cache-ram", str(CACHE), "--reasoning", "off"]
 
 
 def surroundings(key: str = "") -> dict:
@@ -75,6 +75,7 @@ class Engine:
         self.task: asyncio.Task | None = None
         self.proc: subprocess.Popen | None = None
         self.key, self.first = "", True
+        self.busy, self.used, self.idler = 0, 0.0, None  # requests now, the time of the last one, and who ends it when nobody asks
 
     @property
     def there(self) -> bool:
@@ -94,7 +95,7 @@ class Engine:
         if not self._usable(id):
             before, self.id = self.task, id
             self.task = asyncio.create_task(self._load(id, before))
-        mine = self.task
+        mine, self.used = self.task, time.monotonic()
         try:
             return await asyncio.shield(mine)  # who stops waiting, does not stop the loading
         except asyncio.CancelledError:
@@ -102,11 +103,31 @@ class Engine:
                 raise NoEngine("Another model was chosen meanwhile.") from None
             raise
 
+    @contextlib.contextmanager
+    def working(self):
+        self.busy += 1
+        try:
+            yield
+        finally:
+            self.busy -= 1
+            self.used = time.monotonic()
+
+    async def _rest(self):
+        """Ends the server when nobody asked for a while. llama.cpp can also sleep by itself, but then it keeps much of the memory."""
+        while self.task:
+            await asyncio.sleep(min(IDLE / 4, 30))
+            if self.state == "ready" and not self.busy and time.monotonic() - self.used > IDLE:
+                self.task = None
+                await asyncio.to_thread(self._end)
+                if self.task is None:  # or somebody asked again in this moment
+                    self._say("off")
+
     async def stop(self):
         task, self.task, self.id = self.task, None, ""
-        if task:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        for t in (task, self.idler):
+            if t:
+                t.cancel()
+                await asyncio.gather(t, return_exceptions=True)
         await asyncio.to_thread(self._end)
         self._say("off")
 
@@ -127,6 +148,9 @@ class Engine:
             self._say("off", said)
             raise NoEngine(said) from None
         self._say("ready")
+        self.used = time.monotonic()
+        if self.idler is None or self.idler.done():
+            self.idler = asyncio.create_task(self._rest())
         return running
 
     async def _start(self, id: str) -> Running:

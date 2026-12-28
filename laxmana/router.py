@@ -119,5 +119,9 @@ class Router:
             return reply
         raise problem
 
+    async def warm(self, messages, tools):
+        if warm := getattr(self.routes[0].provider, "warm", None):
+            await warm(messages, tools)
+
     async def complete(self, messages, tools, show=None):
         return await self.answer(lambda room: messages, tools, show)

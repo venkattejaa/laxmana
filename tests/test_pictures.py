@@ -204,7 +204,7 @@ def test_a_picture_in_a_chat(laxmana):
     id = upload(laxmana).json()["id"]
     send(laxmana, "what is this?", [id])
     sent = model.seen[0][-1]
-    assert sent["content"] == "what is this?" and [p.label for p in sent["pictures"]] == ["cat.png"]
+    assert sent["content"].startswith("what is this?\n\n<background>\nThe time now: ") and [p.label for p in sent["pictures"]] == ["cat.png"]
     assert sent["pictures"][0].new and sent["pictures"][0].url().startswith("data:image/png;base64,iVBOR")
     first = laxmana.get("/api/sessions/main/messages").json()[0]
     assert first["media"] == [{"id": id, "label": "cat.png", "tokens": 100}]

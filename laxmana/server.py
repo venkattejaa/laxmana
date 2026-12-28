@@ -320,6 +320,7 @@ def create_app(state: State, hosts: set[str]) -> FastAPI:
         """Loads the model now, so that the first question does not have to wait for it."""
         with contextlib.suppress(engine.NoEngine):  # the page shows what went wrong
             await state.engine.ready(id)
+            await state.agent.warm()
 
     @app.get("/api/builtin")
     async def builtin(request: Request):

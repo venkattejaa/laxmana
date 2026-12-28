@@ -77,7 +77,7 @@ def test_how_it_is_started(run, monkeypatch):
     args, env = start["argv"], start["env"]
     assert (now.room, now.sees) == (16384, True) and now.url.startswith("http://127.0.0.1:")
     for name, value in {"--host": "127.0.0.1", "--cors-origins": "localhost", "--parallel": "1", "--cache-ram": "512", "--ctx-size": "16384",
-                        "--reasoning": "off", "--sleep-idle-seconds": "900"}.items():
+                        "--reasoning": "off"}.items():
         assert args[args.index(name) + 1] == value
     assert {"--offline", "--no-ui", "--no-slots", "--no-mmproj"} <= set(args)
     assert not {"--tools", "--agent", "--props", "--api-key"} & set(args) and now.key not in " ".join(args)
@@ -200,6 +200,39 @@ def test_stop_in_the_chat_does_not_stop_the_loading(run):
         assert e.state == "loading"
         await e.ready("m")
     run(work)
+
+
+def test_after_a_while_without_questions_all_memory_is_free_again(run, monkeypatch):
+    monkeypatch.setattr(engine, "IDLE", 0.4)
+
+    async def work(e, make):
+        make("m")
+        p = BuiltinProvider(e, "m", "Small One")
+        await p.prepare()
+        first = e.proc
+        with e.working():  # a long answer is not "nobody asked"
+            await asyncio.sleep(1)
+            assert first.poll() is None and e.state == "ready"
+        await asyncio.to_thread(first.wait, 10)
+        while e.state != "off":
+            await asyncio.sleep(0.05)
+        assert not e.problem
+        await p.prepare()  # the next question loads it again
+        assert (await p.complete(HELLO, [])).text == "hello from llama" and e.proc is not first
+    run(work)
+
+
+def test_it_reads_the_rules_before_the_first_question(desk):
+    desk.post("/api/builtin/tiny")
+    until(lambda: desk.get("/api/builtin").json()["state"] == "ready")
+    until(lambda: (desk.state.shelf.folder / "tiny" / "Tiny.asked").exists())
+    asked = json.loads((desk.state.shelf.folder / "tiny" / "Tiny.asked").read_text(encoding="utf-8"))
+    assert asked["max_tokens"] == 1 and "You are Laxmana" in asked["messages"][0]["content"] and len(asked["tools"]) > 10
+    desk.post("/api/chat", json={"session_id": "s", "text": "hi"})
+    until(lambda: not desk.get("/api/status").json()["busy"])
+    later = json.loads((desk.state.shelf.folder / "tiny" / "Tiny.asked").read_text(encoding="utf-8"))
+    assert later["messages"][0] == asked["messages"][0] and later["tools"] == asked["tools"]  # or it would have to read them again
+    assert "The time now" in later["messages"][1]["content"]
 
 
 def test_a_server_left_behind_by_a_crash_is_ended_and_nothing_else(run, tmp_path):

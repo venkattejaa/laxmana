@@ -11,7 +11,7 @@ MAX_STEPS = 12
 MAX_REPEATS = 3  # identical calls that already failed, before the turn ends
 
 SYSTEM = """You are Laxmana, {owner}'s personal assistant, running on their computer ({system}; commands use {shell}).
-It is {now}.
+Today is {today}.
 Be brief and direct. Use tools when they help.
 File tools work only inside: {folders}. A path without a folder, like notes.txt, means the first of these.
 When the user names a file without saying where it is, look there first with the file tools, not with commands.
@@ -91,6 +91,16 @@ class Agent:
         finally:
             self._thinking.pop(session_id, None)
 
+    def _system(self) -> str:
+        s = self.gate.settings
+        system = SYSTEM.format(owner=s.owner, system=SYSTEM_NAME, shell=SHELL, folders=paths.allowed(s), today=time.strftime("%A, %d %B %Y"))
+        return system + (f"\n\nThe user's standing instructions:\n{s.instructions}" if s.instructions else "")
+
+    async def warm(self):
+        """A model on this computer needs a while to read the rules and the tools, so it does that before the first question."""
+        if warm := getattr(self.provider, "warm", None):
+            await warm([{"role": "system", "content": self._system()}, {"role": "user", "content": "hello"}], tool_schemas(self.gate.tools()))
+
     async def turn(self, session_id: str, text: str, media: list[dict] = ()) -> str:
         try:
             return await self._turn(session_id, text, media)
@@ -110,18 +120,14 @@ class Agent:
         actions = self.store.actions(session_id, rows[0]["at"]) if rows else []
         self._hear(session_id, text, media)
 
-        system = SYSTEM.format(owner=self.gate.settings.owner, system=SYSTEM_NAME, shell=SHELL,
-                               folders=paths.allowed(self.gate.settings),
-                               now=time.strftime("%A, %d %B %Y, %H:%M"))
-        if self.gate.settings.instructions:
-            system += f"\n\nThe user's standing instructions:\n{self.gate.settings.instructions}"
+        system = self._system()
         if media or any("pictures" in m for m in history):
             system += "\n\n" + SEES
         tools = self.gate.tools()
         for a in actions:
             a["params"] = set(tools[a["tool"]].params) - {"steps"} if a["tool"] in tools else set()
         messages = [{"role": "system", "content": system}, *history,
-                    {"role": "user", "content": text + context.background(actions), **self._pictures(media, True)}]
+                    {"role": "user", "content": text + context.background(actions, time.strftime("%H:%M")), **self._pictures(media, True)}]
         turn_start = len(messages) - 1
         messages += context.known(text, self.store.recall(text))
 

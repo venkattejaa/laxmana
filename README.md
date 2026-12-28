@@ -153,11 +153,11 @@ soon as it is here. There are three to choose from in **Settings > Models**, all
 | Qwen 3.5 4B | 3.4 GB | Graphics cards with 6 GB or more, and Macs with 16 GB |
 | Qwen 3.5 9B | 6.6 GB | Graphics cards with 12 GB or more, and Macs with 24 GB |
 
-- It uses the graphics card of NVIDIA, AMD or Intel, or the one in your Mac. Without one it works too, but the first answer of a chat can
-  take a minute or more.
+- It uses the graphics card of NVIDIA, AMD or Intel, or the one in your Mac. Without one it works too, but slower: the
+  model then needs up to a few minutes to read Laxmana's rules when it is loaded, before the first answer.
 - The files come from [huggingface.co](https://huggingface.co/unsloth), only when you press the button, and are used only if they are
   exactly the ones Laxmana expects. A download that broke goes on where it stopped.
-- After 15 minutes without a question the model leaves the memory. The next question loads it again.
+- After 15 minutes without a question the model leaves the memory completely. The next question loads it again.
 - Do you have a `.gguf` file already? Choose **Use a model file you already have**. It stays where it is. Only use files from people you trust.
 - The installers bring llama.cpp along. If you start Laxmana from the source, run `uv run python packaging/llama.py` once. There is
   none for Macs with an Intel chip.

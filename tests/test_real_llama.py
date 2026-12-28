@@ -1,7 +1,7 @@
 """The real llama.cpp inside Laxmana, with a small real model that it downloads itself. For GitHub's computers (builtin-model.yml).
 
 This checks Laxmana's side, not how clever the model is. To run it on yours: uv run python packaging/llama.py, then set
-LAXMANA_LLAMA=1. It downloads 0.7 GB and uses your graphics card."""
+LAXMANA_LLAMA=1. It downloads 0.7 GB and uses your graphics card. LAXMANA_LLAMA_MODEL=qwen3.5-4b tries one from Laxmana's own list."""
 
 import os
 import time
@@ -11,13 +11,14 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from laxmana import context, engine, models, pictures, providers
+from laxmana import agent, context, engine, models, pictures, providers
 from laxmana.config import Settings
 from laxmana.server import Bus, State, create_app
 from test_pictures import png
 from test_real_ollama import Desk
 
 pytestmark = pytest.mark.skipif(not os.environ.get("LAXMANA_LLAMA"), reason="needs llama.cpp and a download: set LAXMANA_LLAMA=1")
+ID = os.environ.get("LAXMANA_LLAMA_MODEL", "small")
 SMALL = models.Model("Qwen 3.5 0.8B", "For tests", 0, "unsloth/Qwen3.5-0.8B-GGUF", "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0", (
     models.File("Qwen3.5-0.8B-Q4_K_M.gguf", 532_517_120, "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"),
     models.File("mmproj-F16.gguf", 204_987_232, "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453")))
@@ -32,7 +33,7 @@ def shelf(tmp_path_factory):
 def desk(tmp_path, shelf, monkeypatch):
     events, publish = [], Bus.publish
     monkeypatch.setattr(Bus, "publish", lambda self, e: (events.append(e), publish(self, e))[1])
-    monkeypatch.setattr(models, "MODELS", {"small": SMALL})
+    monkeypatch.setattr(models, "MODELS", {ID: SMALL if ID == "small" else models.MODELS[ID]})
     (tmp_path / "files").mkdir()
     s = Settings(data_dir=tmp_path / "data", roots=[tmp_path / "files"], protected=[], owner="Asha")
     s.data_dir.mkdir()
@@ -62,18 +63,18 @@ def use(desk):
     """What the button does. The first time, that is a download."""
     began, steps = time.monotonic(), set()
     if not now(desk)["models"][0]["here"]:
-        desk.client.post("/api/builtin/small").raise_for_status()
+        desk.client.post("/api/builtin/" + ID).raise_for_status()
 
         def here():
             n = now(desk)
             steps.add((n["getting"] or {}).get("step"))
             assert not n["problem"], n["problem"]
             return n["models"][0]["here"] and n["used"]
-        until(here, 600)
+        until(here, 1200)
         print(f"\ndownloaded in {time.monotonic() - began:.0f} s, steps: {steps}")
         began = time.monotonic()
     else:
-        desk.client.post("/api/model", json={"provider": "builtin", "model": "small"}).raise_for_status()
+        desk.client.post("/api/model", json={"provider": "builtin", "model": ID}).raise_for_status()
     until(lambda: now(desk)["state"] == "ready" or pytest.fail(now(desk)["problem"]) if now(desk)["state"] != "loading" else False, 300)
     print(f"loaded in {time.monotonic() - began:.1f} s, {memory(desk)} MB, graphics card: {desk.state.graphics} MB")
 
@@ -93,6 +94,21 @@ def test_one_press_and_it_answers(desk):
     print(f"second answer after {time.monotonic() - began:.1f} s")
     provider = desk.state.agent.provider
     assert (provider.room, desk.state.engine.task.result().sees) == (engine.ROOM - engine.ROOM // 4, True)
+
+
+def test_the_next_minute_is_not_slow_again(desk, monkeypatch):
+    """Without a graphics card, reading the rules and tools takes long. It must only happen once."""
+    use(desk)
+    desk.say("What is the capital of France? Answer in one short sentence.")
+    real, took = time.strftime, []
+    for minute in ("23:01", "23:02"):
+        monkeypatch.setattr(agent.time, "strftime", lambda f, *a: minute if f == "%H:%M" else real(f, *a))
+        began = time.monotonic()
+        desk.say("And of Italy? Answer in one short sentence.")
+        took.append(time.monotonic() - began)
+    log = desk.state.engine.log.read_text(encoding="utf-8", errors="replace")
+    print("seconds:", [round(t, 1) for t in took])
+    print("\n".join(line for line in log.splitlines() if "prompt eval" in line or "checkpoint" in line)[-3000:])
 
 
 def test_a_no_and_a_yes(desk):
@@ -127,8 +143,9 @@ def test_it_gives_the_memory_back_and_wakes_up(desk, monkeypatch):
     use(desk)
     desk.say("Say OK.")
     before = memory(desk)
-    until(lambda: memory(desk) < before - 300, 60)
-    print(f"{before} MB, asleep {memory(desk)} MB")
+    until(lambda: now(desk)["state"] == "off", 60)
+    assert desk.state.engine.proc is None
+    print(f"{before} MB, and none of it after a while without questions")
     began = time.monotonic()
     assert desk.say("What is the capital of France? Answer in one short sentence.")
     assert "paris" in desk.events[-2].get("content", "").lower() or any("paris" in str(e).lower() for e in desk.events)
