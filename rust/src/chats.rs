@@ -221,7 +221,7 @@ async fn research_is_really_done() {
         let (m, cards) = p.say(said, true).await;
         assert!(cards.len() == 1 && cards[0]["args"]["search for"] == "llms", "{said}: {cards:?}");
         assert!(m.content.contains("[3] Page 3"), "{said}: {}", m.content);
-        assert!(p.told(0).contains("These searches were done before") && p.told(0).contains("llm fine-tuning LoRA") && p.told(1).contains("The user already got this answer"), "{said}: {}", p.told(0));
+        assert!(p.told(0).contains("These searches were done before") && p.told(0).contains("llm fine-tuning LoRA") && p.told(1).contains("The user already got an answer about these points"), "{said}: {}", p.told(0));
     }
 
     // Asked how it is doing, it gets the record, and no way to start another research.
@@ -239,13 +239,22 @@ async fn an_answer_without_sources_is_written_again() {
     let mut p = place(vec![text(PLAN), text("LoRA needs a lot of memory."), text("LoRA needs a lot of memory.")]);
     let (m, _) = p.say("research llms", true).await;
     assert!(m.content.contains("the text does not say which page each fact is from"), "{}", m.content);
+
+    // The number is added by the program. An answer from memory is not shown, but what the pages say is.
+    let mut p = place(vec![text(PLAN), text("Large language models learn from text.")]);
+    let (m, _) = p.say("research llms", true).await;
+    assert!(m.content.starts_with("Large language models learn from text [1].\n\nSources:\n[1] Page 1"), "{}", m.content);
+    let memory = "### 1. Gemma 2 (2B)\n- Context window: 512 tokens\n- Weights: 70B\n### 2. Qwen2.5\n- Supports up to 128K tokens";
+    let mut p = place(vec![text(PLAN), text(memory), text(memory)]);
+    let (m, _) = p.say("research llms", true).await;
+    assert!(!m.content.contains("512") && m.content.contains("here is what they say themselves") && m.content.contains("LoRA needs little memory. [2]"), "{}", m.content);
 }
 
 #[tokio::test]
 async fn a_model_that_only_promises_still_gives_results() {
     let mut p = place(vec![text("I'll search for the latest on LLMs."), text("I'll search for the latest on LLMs."), text("Let me gather the information.")]);
     let (m, _) = p.say("hey can you research on llms", true).await;
-    assert!(m.content.contains("here is what the pages say") && m.content.contains("billions of parameters") && m.content.contains("https://p1.invalid/llm"), "{}", m.content);
+    assert!(m.content.contains("here is what they say themselves") && m.content.contains("billions of parameters") && m.content.contains("https://p1.invalid/llm"), "{}", m.content);
 }
 
 #[tokio::test]

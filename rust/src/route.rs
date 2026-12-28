@@ -176,7 +176,7 @@ pub fn question(text: &str, before: &Before, answer: &str) -> Vec<Message> {
     let earlier = if before.goal.is_empty() && answer.is_empty() { String::new() } else { format!("The request before: {}\nThe answer to it: {}\n\n", one(&before.goal, 300), one(answer, 300)) };
     let text = if text.chars().count() > 900 { format!("{} [...] {}", start(text, 450), end(text, 450)) } else { text.to_owned() };
     vec![
-        Message::system(format!("You sort the messages that a personal assistant gets. You do not answer them. The kinds are:\n{}\n\nExamples: \"how do birds fly\" is talk. \"correct this sentence\" is talk. \"which laptop is good for students\" is web. \"did our team win\" is web. \"where is my old report\" is files. \
+        Message::system(format!("You sort the messages that a personal assistant gets. You do not answer them. The kinds are:\n{}\n\nA fact that stays the same for years is talk, and one that can be different this month is web. Examples: \"how do birds fly\" is talk. \"how high is Mount Everest\" is talk. \"correct this sentence\" is talk. \"which laptop is good for students\" is web. \"did our team win\" is web. \"where is my old report\" is files. \
              \"bring up paint\" is apps. \"it gets warm\" is computer. \"let me know in an hour\" is reminders. \"I am allergic to nuts, note that\" is memory.", list.join("\n"))),
         Message::user(format!("{earlier}The new message:\n\"\"\"\n{text}\n\"\"\"\n\nWhich kind is the new message? Answer with JSON: \"kind\"; \"second\", if it needs one more kind, or else \"none\"; and \"continues\": true if the new message goes on with the request before or corrects it.")),
     ]

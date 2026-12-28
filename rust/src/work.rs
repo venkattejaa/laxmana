@@ -201,7 +201,7 @@ impl<'a> Turn<'a> {
         }
         let searched = self.assistant.store.actions(self.session, 0.0, 40).unwrap_or_default().iter().filter(|a| a.tool == "web_search" && a.outcome == "ok")
             .filter_map(|a| Some(serde_json::from_str::<Value>(&a.args).ok()?["search for"].as_str()?.to_owned())).collect::<Vec<_>>().join("\n");
-        Some((end(&searched, 600).to_owned(), start(&self.last_answer, 900).to_owned()))
+        Some((end(&searched, 600).to_owned(), self.last_answer.clone()))
     }
 
     pub fn today(&self) -> String {
@@ -556,6 +556,11 @@ impl<'a> Turn<'a> {
             let made_up = check::unknown_links(&text, &seen);
             if !made_up.is_empty() {
                 text = format!("{text}\n\n(Not checked, so they may not exist: {})", made_up.join(" "));
+            }
+            let searched = self.ledger.entries.iter().any(|e| e.tool == "web_search" && e.end == crate::ledger::End::Ok);
+            if searched && !text.contains("https://") { // the model searched by itself, and does not say where it is from
+                let list: Vec<String> = self.ledger.sources.iter().take(4).enumerate().map(|(i, s)| format!("[{}] {} - {}", i + 1, start(&s.title, 100), s.url)).collect();
+                text = format!("{text}{}{}", research::FOUND, list.join("\n"));
             }
         }
         Ok(text)
