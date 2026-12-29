@@ -12,6 +12,9 @@ What the Python version could do and 0.4.0 could not:
 - **Your own tools** in `tools.json`. The file is the same as before.
 - `import-keys` and `serve --lan` in the terminal.
 
+Also better: if you ask for two things, such as "check my notes and save them", and a small model does only the first, Laxmana sends it back for the
+rest. If it still doesn't do it, the answer says so.
+
 ## 0.4.0 (29 December 2026)
 
 Open **About** and press **Update now**. Your chats, settings, memory and paired phones stay. Windows may ask once more whether phones may connect, because the program is a new one.

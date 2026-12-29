@@ -105,6 +105,7 @@ fn list(_: &Job, _: &Value) -> Outcome {
 // ---------------------------------------------------------------- buttons and fields
 
 /// A name as it is listed: on one line, without the sign between the parts, and not too long. Steps are compared in the same form.
+#[cfg(any(windows, test))]
 fn as_listed(name: &str) -> String {
     let one = name.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "/");
     let short = crate::gate::start(&one, 200);

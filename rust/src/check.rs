@@ -19,6 +19,8 @@ pub enum Fault {
     Blind,
     /// "Where would you like to save them?", when the user said to save them and a tool has a usual place for that.
     Asks,
+    /// "Check my notes and save them": it looked, and says nothing about the saving.
+    Half,
     /// Chinese or Italian, to a question in English.
     Tongue,
 }
@@ -45,6 +47,8 @@ static CAN_NOT: LazyLock<Regex> = LazyLock::new(|| re(concat!(
     r"|(?:can(?:no|['\u{2019}])?t|unable to|not able to|no way to|no) (?:directly |currently )?(?:access|see|look at|view|read|check|open|browse|search))\b[^.!?\n]{0,60}",
     r"\b(?:your|this (?:computer|laptop)|(?:local|the) files?|the (?:internet|web)|real[- ]time)\b")));
 static TO_DO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:save|create|make|write|put|add|move|rename|copy|change|replace|open|launch|close|play|set|remind|run|lock|mute|turn)\b"));
+/// An order that changes something, at the start or after "and". "The file I saved" is none.
+static ORDER: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^\W*(?:(?:please|pls|bro|hey|can you|could you|laxmana|just)\W+)*|\b(?:and|then|also)\s+(?:then\s+|also\s+|please\s+)?)(?:save|delete|remove|rename|move|copy|write)\s+(?:them|it|this|that|these|those|all|everything|my|the|both)\b"));
 /// "How do I make dosa?" wants an answer, not an action.
 static QUESTION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\W*(?:(?:hey|hi|bro|ok|please|so|and|but|laxmana|can you tell me|tell me)\W+)*(?:how|what|why|which|when|who|where|is|are|does|did|should|explain)\b"));
 static ASKS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:would you like|do you want|want me to|shall i|should i|may i|can i|where (?:would|should|do|shall)|which folder|ready to|confirm|go ahead|proceed)\b"));
@@ -132,6 +136,9 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if case.tools && end.ends_with('?') && answer.len() < 1500 && ASKS.is_match(end) && TO_DO.is_match(case.goal) && !QUESTION.is_match(case.goal) && l.did().is_empty() && l.trouble().is_none() {
         return Some(Fault::Asks);
     }
+    if case.tools && !nothing_ran && !l.changed() && !l.refused_by_user() && l.trouble().is_none() && ORDER.is_match(case.asked) && !QUESTION.is_match(case.asked) && !NOT.is_match(answer) && !answer.trim().ends_with('?') {
+        return Some(Fault::Half);
+    }
     if english(case.asked) && not_english(answer) {
         return Some(Fault::Tongue);
     }
@@ -154,6 +161,7 @@ impl Fault {
             Fault::Again => "This is what you said before, and the user was not content with it. Do something else: use a tool, or answer what the new message asks.".to_owned(),
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
             Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
+            Fault::Half => "That is only a part of what the user asked for. Nothing was saved or changed yet, and the user asked for that too. Do it now with a tool. If it is not possible, say so and why.".to_owned(),
             Fault::Tongue => "The user wrote in English, and your answer is in another language. Give the same answer in English. Do not call a tool again for that.".to_owned(),
         };
         format!("<background>\n{text}\n</background>")
@@ -166,6 +174,7 @@ impl Fault {
             Fault::Promise if ledger.is_empty() => Some("(Nothing was done yet: the model said what it would do, and then did not do it. Say \"go ahead\", or press the Model button to try another model.)".into()),
             Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
             Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
+            Fault::Half => Some("(Only a part is done: nothing was saved or changed yet. Say \"go ahead\" for the rest.)".into()),
             Fault::Again | Fault::Blind | Fault::Asks | Fault::Tongue => None,
         }
     }
@@ -260,6 +269,22 @@ mod tests {
         assert_eq!(look("It is not there. Should I look in another folder?", &case("delete the report", true, &failed)), None);
         assert_eq!(look("Soak rice and urad dal, grind them and let the batter stand overnight. Would you like me to write a shopping list?", &case("how do I make dosa?", true, &nothing)), None);
         assert!(Fault::Asks.truth(&read).is_none());
+    }
+
+    #[test]
+    fn half_of_the_request() {
+        let read = ledger(&[("read_unsaved_notes", false, None)]);
+        let (both, refused) = (ledger(&[("read_unsaved_notes", false, None), ("save_unsaved_notes", true, None)]), ledger(&[("save_unsaved_notes", true, Some(crate::gate::SAID_NO))]));
+        let of = |asked, answer, l| look(answer, &Case { asked, goal: asked, tools: true, before: "", ledger: l, changed_before: false });
+        let real = "Here are your unsaved notes:\n\n1.  **Shopping list**\n    *   milk\n    *   eggs\n\n2.  **Ideas for the robot arm:** use an ESP32"; // Qwen 3.5 2B
+        assert_eq!(of("can you check my unsaved notes and save them?", real, &read), Some(Fault::Half));
+        assert!(Fault::Half.truth(&read).unwrap().contains("nothing was saved"));
+        for asked in ["what is in my unsaved notes", "how do I check my notes and save them?", "read the file I saved and tell me what it says", "read a.txt and write a summary"] {
+            assert_eq!(of(asked, real, &read), None, "{asked}");
+        }
+        assert_eq!(of("check my notes and save them", "There are no notes, so there is nothing to save.", &read), None);
+        assert_eq!(of("check my notes and save them", real, &both), None);
+        assert_eq!(of("check my notes and save them", "Here they are: milk.", &refused), None, "the user said no");
     }
 
     #[test]
