@@ -1,0 +1,12 @@
+{
+ "windows": {
+  "name": "Laxmana-0.4.1-Windows-Setup.exe",
+  "size": 18718805,
+  "sha256": "4acfe90134048b13047b1642e0de7c1759ce21e84f0b4c2a56435d8fed6ee207"
+ },
+ "mac": {
+  "name": "Laxmana-0.4.1-Mac-AppleSilicon.dmg",
+  "size": 19490422,
+  "sha256": "58f16855bf5e43b5bab5bbb20e583e1523bc5771d17fb3bdb9c5bc16c1a6d32c"
+ }
+}
