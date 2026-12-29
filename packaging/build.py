@@ -1,9 +1,9 @@
-"""Builds what people download, on the system it is for. GitHub does this for every release (.github/workflows/package.yml):
+"""Builds what people download, on the system it is for. GitHub does this after every change (.github/workflows/package.yml):
 
-    uv run --no-project --python 3.12 python packaging/build.py
+    python packaging/build.py
 
-Windows gets an installer and a Mac with Apple silicon gets a disk image, both in dist/. Each has its own ordinary Python,
-the exact packages from uv.lock and the files of laxmana/ that are in git. --folder stops before the installer is made."""
+Windows gets an installer and a Mac with Apple silicon gets a disk image, both in dist/. Inside are Laxmana's program from rust/, the
+small program that shows its window (packaging/windows and packaging/mac), and llama.cpp. --folder stops before the installer is made."""
 
 import os
 import re
@@ -19,13 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / "packaging"
 STAGE = ROOT / "build" / "stage"
 DIST = ROOT / "dist"
-VERSION = re.search(r'^version = "(\d+\.\d+\.\d+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+VERSION = re.search(r'^version = "(\d+\.\d+\.\d+)"', (ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
 MAC = sys.platform == "darwin"
-# Parts of Python that Laxmana does not use. They would make the download a third bigger.
-NOT_NEEDED = ["test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "__pycache__", "tcl", "tcl8*", "tk8*",
-              "tcl9*", "tk9*", "itcl*", "thread*[0-9]", "include", "libs", "share", "Scripts", "pip*", "config-3*", "pkgconfig", "tcl*.dll",
-              "tk*.dll", "_tkinter*", "_test*", "_ctypes_test*", "_xxtestfuzz*", "libtcl*", "libtk*", "*.a", "EXTERNALLY-MANAGED",
-              "idle3*", "pydoc3*", "2to3*", "python3*-config", "BUILD"]
+PROGRAM = "laxmana" if MAC else "laxmana.exe"
+TESTS = [name for name in os.environ if name.startswith("LAXMANA_TEST_UPDATE")]
 
 
 def run(*argv, **more) -> str:
@@ -36,43 +33,51 @@ def run(*argv, **more) -> str:
     return r.stdout.strip()
 
 
-def python_in(folder: Path) -> Path:
-    return folder / ("bin/python3" if MAC else "python.exe")
+def flags() -> dict:
+    """The environment for cargo."""
+    if MAC:
+        return {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "12.0"}
+    if "windows-msvc" in run("rustc", "-vV"):
+        return {**os.environ, "RUSTFLAGS": "-C target-feature=+crt-static"}  # or it would need files that not every Windows has
+    return dict(os.environ)
+
+
+def server(folder: Path):
+    """Laxmana itself: one program, made from rust/. The page and everything else it shows is inside it."""
+    if TESTS:
+        raise SystemExit(f"This would build a program that trusts somebody else's updates. Remove {', '.join(TESTS)} first.")
+    folder.mkdir(parents=True, exist_ok=True)
+    run("cargo", "build", "--release", "--locked", "--bin", "laxmana", cwd=ROOT / "rust", env=flags())
+    made = ROOT / "rust" / "target" / "release" / PROGRAM
+    if b"VCRUNTIME140" in made.read_bytes().upper():
+        raise SystemExit("The program needs Microsoft's C++ files, and not every Windows has them.")
+    shutil.copy2(made, folder)
+    said = run(folder / PROGRAM, "--version")
+    assert said == f"Laxmana {VERSION}", said
+
+
+def runtime(folder: Path):
+    """llama.cpp needs Microsoft's C++ files. Many programs install them, but a new Windows does not have them. Visual Studio brings
+    copies that may be passed on with a program."""
+    places = [Path(os.environ[v]) for v in ("ProgramFiles", "ProgramFiles(x86)") if v in os.environ]
+    found = sorted(f for p in places for f in p.glob("Microsoft Visual Studio/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT"))
+    if not found:
+        return print("NOTE: no Visual Studio here, so Microsoft's C++ files are not in this package. Don't publish it.")
+    for f in (*found[-1].glob("msvcp140*.dll"), *found[-1].glob("vcruntime140*.dll")):
+        shutil.copy2(f, folder)
+        print("with", f.name)
 
 
 def fill(folder: Path):
-    """Everything both systems share: Python, the packages and Laxmana itself."""
-    run("uv", "python", "install", "3.12")
-    found = Path(run("uv", "python", "find", "--managed-python", "--system", "--no-project", "3.12")).resolve()
-    home = found.parent.parent if MAC else found.parent
-    assert (home / ("lib/python3.12" if MAC else "Lib") / "os.py").exists(), f"not a whole Python: {home}"
-    keep_a_few = shutil.ignore_patterns(*NOT_NEEDED)
-
-    def leave_out(where, names):
-        # Only Python's own parts. A package may have a folder with one of these names.
-        return set() if "site-packages" in Path(where).parts and Path(where).name != "site-packages" else keep_a_few(where, names)
-    shutil.copytree(home, folder / "python", symlinks=True, ignore=leave_out)
-    python = python_in(folder / "python")
-
-    wanted = ROOT / "build" / "requirements.txt"
-    run("uv", "export", "--frozen", "--no-dev", "--quiet", "--output-file", wanted, cwd=ROOT)
-    run("uv", "pip", "install", "--python", python, "--no-deps", "--require-hashes", "--only-binary", ":all:", "--link-mode", "copy",
-        "-r", wanted)
-    for name in run("git", "ls-files", "laxmana", cwd=ROOT).splitlines():
-        to = folder / "app" / name
-        to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / name, to)
-    shutil.copy2(HERE / "start.py", folder / "app")
+    """What both systems share. The program is in a folder of its own, because the window's program has the same name."""
+    server(folder / "app")
     print(run(sys.executable, HERE / "llama.py", folder / "app" / "llama"))
     shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
-    # Made now and never checked again, so that nothing inside a signed Mac app changes later.
-    subprocess.run([str(python), "-E", "-s", "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", str(folder)],
-                   stdout=subprocess.DEVNULL)
-    run(python, "-E", "-s", "-B", "-c", "import cryptography, fastapi, httpx, keyring, psutil, segno, uvicorn")
 
 
 def windows(make_installer: bool):
     fill(STAGE)
+    runtime(STAGE / "app" / "llama")
     webview2.fetch(STAGE)
     code = (HERE / "windows" / "Laxmana.cs").read_text(encoding="utf-8").replace("VERSION", VERSION)
     source = ROOT / "build" / "Laxmana.cs"

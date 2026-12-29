@@ -95,8 +95,8 @@ class Launcher : ApplicationContext {
   void Start() {
     Directory.CreateDirectory(data);
     server.StartInfo = new ProcessStartInfo {
-      FileName = Path.Combine(home, @"python\python.exe"),
-      Arguments = "-E -s -B -X utf8 \"" + Path.Combine(home, @"app\start.py") + "\" serve --launcher --data \"" + data + "\"",
+      FileName = Path.Combine(home, @"app\laxmana.exe"),
+      Arguments = "serve --launcher --data \"" + data + "\"",
       WorkingDirectory = data, UseShellExecute = false, CreateNoWindow = true,
       RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8
     };

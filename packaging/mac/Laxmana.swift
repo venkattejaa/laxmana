@@ -72,9 +72,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private func start() {
         let inside = Bundle.main.resourceURL!
         try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
-        server.executableURL = inside.appendingPathComponent("python/bin/python3")
-        server.arguments = ["-E", "-s", "-B", "-X", "utf8", inside.appendingPathComponent("app/start.py").path,
-                            "serve", "--launcher", "--data", data.path]
+        server.executableURL = inside.appendingPathComponent("app/laxmana")
+        server.arguments = ["serve", "--launcher", "--data", data.path]
         server.currentDirectoryURL = data
         server.standardInput = input
         server.standardOutput = output

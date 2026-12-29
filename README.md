@@ -263,8 +263,8 @@ GitHub builds everything after each change. For the version of the last change, 
 [android](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml) and download it from there. The phone app from there is
 signed with a throwaway key, so Android asks you to remove another version first.
 
-On your own computer, `uv run --no-project --python 3.12 python packaging/build.py` makes the Windows installer (with
-[Inno Setup](https://jrsoftware.org/isinfo.php)) or the Mac app (with Xcode's command line tools). For the phone app you need JDK 17,
+These are the next version, 0.4, which is written in Rust. On your own computer, `python packaging/build.py` makes the Windows
+installer (with Rust and [Inno Setup](https://jrsoftware.org/isinfo.php)) or the Mac app (with Rust and Xcode's command line tools). For the phone app you need JDK 17,
 Gradle 9.6.0 and the Android SDK. `android/build.ps1` builds it on Windows and shows where it expects them.
 
 ## Add your own tools

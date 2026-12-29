@@ -17,7 +17,8 @@ jobs:
           python-version: "3.12"
       - name: The tag matches the version, and there are notes for it
         run: |
-          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" rust/Cargo.toml
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml  # the phone app and packaging/sign_release.py
           grep -q "^## ${GITHUB_REF_NAME#v} (" CHANGELOG.md
       - run: pip install uv
       - run: uv run --frozen pytest -q

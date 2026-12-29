@@ -58,7 +58,8 @@ A step that fails shows why, on the page and on the phone.
 | `tools/*` | files, web, notes, apps, windows, desktop, commands, reminders |
 | `store` | SQLite: chats, facts, reminders, devices, record. Reads the old database |
 | `server` | the same addresses as before, so the page and the phone app work |
-| `window` | its own window on Windows, macOS and Linux |
+| `packaging/windows`, `packaging/mac` | the window: a small native program that starts this one and shows its page |
+| `updates` | finds, checks and fetches a newer signed version |
 
 One program file. No Python inside, no PowerShell for what Windows can be asked directly.
 

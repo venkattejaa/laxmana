@@ -32,7 +32,7 @@ OutputBaseFilename=Laxmana-{#Version}-Windows-Setup
 Name: desktop; Description: "Put an icon on the desktop"; Flags: unchecked
 
 [InstallDelete]
-; Files of an older version must not stay between the new ones.
+; Files of an older version must not stay between the new ones. Until 0.3.4 there was a Python in it.
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\app"
 
