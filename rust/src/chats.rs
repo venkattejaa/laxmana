@@ -175,6 +175,27 @@ async fn half_of_a_request_is_sent_back() {
     assert!(p.told(2).contains("Call a tool (save_unsaved_notes) now") && p.told(3).contains("That did not happen."));
 }
 
+/// GLM knew only the name, and made up what is in the file.
+#[tokio::test]
+async fn a_file_is_found_by_its_name() {
+    let mut p = place(vec![call("read_file", json!({"path": "Shopping list.txt"})), text("Milk and eggs.")]);
+    let notes = p.dir.path().join("Documents").join("Notes");
+    std::fs::create_dir(&notes).unwrap();
+    std::fs::write(notes.join("shopping list.txt"), "milk\neggs").unwrap();
+    let (m, _) = p.say("read the file Shopping list.txt", true).await;
+    assert_eq!(m.content, "Milk and eggs.");
+    assert!(p.told(1).contains("milk"), "{}", p.told(1));
+
+    std::fs::write(p.dir.path().join("Documents").join("other.txt"), "x").unwrap();
+    std::fs::write(notes.join("Other.txt"), "y").unwrap();
+    std::fs::create_dir(notes.join("b")).unwrap();
+    std::fs::write(notes.join("b").join("two.txt"), "a").unwrap();
+    std::fs::write(notes.join("two.txt"), "b").unwrap();
+    p.then(vec![call("read_file", json!({"path": "two.txt"})), text("It says a."), text("It says a.")]);
+    let (m, _) = p.say("read the file two.txt", true).await;
+    assert!(p.told(1).contains("several files with this name") && m.content.contains("so it is made up"), "{}", m.content);
+}
+
 /// "Look on the website" opens the one that was named, and does not search for pages about it.
 #[tokio::test]
 async fn the_website_is_opened() {

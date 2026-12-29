@@ -5,6 +5,7 @@
 - "Look on our website" now reads up to three more pages of the site, such as the shop or the lessons, and not only the front page. One yes is for
   all of them, and the card says so.
 - "Tell me good movies in Telugu" asks for movies, so the answer may be in English.
+- A file is found by its name alone, also in a folder further down. And if no file could be read, an answer that tells what is in it is sent back.
 - Building from the source: a download that fails is tried again.
 
 ## 0.4.1 (29 December 2026)

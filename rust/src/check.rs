@@ -25,6 +25,8 @@ pub enum Fault {
     Tongue,
     /// Asked for Telugu, and wrote something in English letters. The language, and its name in its own letters.
     Letters(&'static str, &'static str),
+    /// No file could be read, and the answer does not say so.
+    Unread,
 }
 
 fn re(p: &str) -> Regex {
@@ -153,6 +155,12 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if case.tools && !nothing_ran && !l.changed() && !l.refused_by_user() && l.trouble().is_none() && ORDER.is_match(case.asked) && !QUESTION.is_match(case.asked) && !NOT.is_match(answer) && !answer.trim().ends_with('?') {
         return Some(Fault::Half);
     }
+    const READS: &[&str] = &["read_file", "read_unsaved_notes", "read_web_page", "read_window"];
+    let reads = || l.entries.iter().filter(|e| READS.contains(&e.tool.as_str()));
+    let other = |e: &crate::ledger::Entry| e.end == End::Ok && (e.changes || matches!(e.tool.as_str(), "search_text" | "web_search" | "run_command" | "run_python"));
+    if reads().next().is_some() && reads().all(|e| matches!(e.end, End::Failed(_))) && !l.entries.iter().any(other) && !NOT.is_match(answer) && !answer.trim().ends_with('?') {
+        return Some(Fault::Unread);
+    }
     if english(case.asked) && not_english(answer) {
         return Some(Fault::Tongue);
     }
@@ -181,6 +189,7 @@ impl Fault {
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
             Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
             Fault::Half => format!("That is only a part of what the user asked for. Nothing was saved or changed yet, and the user asked for that too. Do not write that it is done. Call {tool} now. If it is not possible, say so and why."),
+            Fault::Unread => format!("Nothing could be read, so you do not know what is in it, and what you wrote is made up.{} Try it another way with a tool, or say plainly that you could not read it.", ledger.trouble().map_or(String::new(), |(_, why)| format!(" The reason: {}.", crate::gate::start(why, 300)))),
             Fault::Letters(name, own) => format!("The user asked for {name}, and you wrote it in English letters. Write it again in real {name}, in its own letters, like {own}."),
             Fault::Tongue => "The user wrote in English, and your answer is in another language. Give the same answer in English. Do not call a tool again for that.".to_owned(),
         };
@@ -195,6 +204,7 @@ impl Fault {
             Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
             Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
             Fault::Half => Some("(Only a part is done: nothing was saved or changed yet. Say \"go ahead\" for the rest.)".into()),
+            Fault::Unread => Some(format!("(Don't rely on this: nothing could be read, so it is made up.{})", why.unwrap_or_default())),
             Fault::Letters(name, _) => Some(format!("(This is not written in {name} letters, so it may be wrong. A bigger model writes better {name}.)")),
             Fault::Again | Fault::Blind | Fault::Asks | Fault::Tongue => None,
         }
@@ -312,6 +322,19 @@ mod tests {
     fn invented_links() {
         let seen = "results: https://a.example/llm and more";
         assert_eq!(unknown_links("See https://a.example/llm/ and https://b.example/made/up. Or https://python.org", seen), ["https://b.example/made/up"]);
+    }
+
+    #[test]
+    fn what_was_not_read_is_not_told() {
+        let real = "I found the files you mentioned. The content of \"Shopping list.txt\" is:\n- Milk\n- Bread\n- Eggs\n- Cheese"; // GLM 4.6V Flash
+        let missing = Some("there is no file called Shopping list.txt");
+        let l = ledger(&[("search_files", false, None), ("read_file", false, missing)]);
+        assert_eq!(fault(real, &l), Some(Fault::Unread));
+        assert!(Fault::Unread.hint(&l, &[]).contains("no file called") && Fault::Unread.truth(&l).unwrap().contains("made up"));
+        assert_eq!(fault("I could not read it: there is no such file.", &l), None);
+        assert_eq!(fault("Which folder is it in?", &l), None);
+        assert_eq!(fault(real, &ledger(&[("read_file", false, missing), ("read_file", false, None)])), None, "the second try worked");
+        assert_eq!(fault("It says milk and eggs.", &ledger(&[("read_file", false, missing), ("search_text", false, None)])), None);
     }
 
     #[test]

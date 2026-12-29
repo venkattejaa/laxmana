@@ -39,7 +39,7 @@ macro_rules! patterns {
 patterns! {
     REMINDERS = r"\b(remind(er|ers)?|timer|alarm|wake me|(show|send) (me )?(a |an )?(test )?notification)\b|\b(do not|don't|dont) let me forget\b|\b(tell|ping|call|alert|nudge|notify) me (again )?((in|after) .{1,12}\b(sec(ond)?|min(ute)?|hour|hr|day)s?|at \d)\b";
     MEMORY = r"\b(remember (that|this|my|i|me)|(know|remember|saved) about me|forget (that|my|what)|keep (that|this|it) in mind)\b";
-    NOTES = r"\bunsaved\b|\bnotes?\b.{0,40}\b(in|from|on|of) (the |my )?(windows )?notepad\b|\bnotepad\b.{0,30}\b(notes?|tabs?|text|says?|written|save)\b|\b(read|check|save|see)\b.{0,30}\bnotepad\b";
+    NOTES = r"\bunsaved\b|\bnotes?\b.{0,40}\b(in|from|on|of) (the |my )?(windows )?notepad\b|\bnotepad\b.{0,30}\b(notes?|tabs?|text|says?|written|save)\b|\b(read|check|save|see)\b.{0,30}\bnotepad\b|\b(what|whats|which|show|find|is there)\b.{0,60}\b(in|on|from) (the |my )?notepad\b";
     OPEN = r"\b(?:open|launch|close|quit|exit)\s+(?:up\s+)?(?:(?:the|my|a|an|this|that)\s+)?(.{1,80})";
     INSIDE = r"\bclick (?:on )?(?:the|that|this)\b|^\W*(?:(?:please|pls|hey|bro|can you|could you|now|then|laxmana)\W+)*(?:click (?:on )?\w+ .{0,60}\b(?:in|on)\b|type .{1,200}\b(?:in|into) (?:the |my )?\w+)|\band type\b|\bpress (?:enter|esc(?:ape)?|tab|ctrl|alt|shift|f\d{1,2})\b|\bpress the .{1,40}\b(?:button|key)\b|\b(?:which|what) (?:\w+ )?windows (?:are|do i have) (?:\w+ )?open\b|\b(?:list|show)(?: me)?(?: all)?(?: the| my)? open windows\b|\blist (?:all )?(?:the |my )?windows\W*$|\bread (?:the |my )?[\w.-]+ window\b|\b(?:what is|what's) in (?:the |my )?(?:[\w.-]+ ){1,3}window\b|\bfill (?:in |out )?(?:the|this|that) (?:\w+ )?form\b";
     LINK = r"https?://|\bwww\.|\b[\w-]+\.(?:com|org|net|in|io|dev|ai|edu|gov|co|app|info)\b";
@@ -259,7 +259,7 @@ mod tests {
             ("what's the weather in Hyderabad", vec![Web]), ("latest news about ISRO", vec![Web]), ("play a song by Anirudh", vec![Web]), ("read https://example.org/a", vec![Web]),
             ("remind me to call mom at 6", vec![Reminders]), ("set a timer for 10 minutes", vec![Reminders]), ("why is my laptop so slow", vec![Computer]), ("how much battery is left", vec![Computer]),
             ("remember that I like tea", vec![Memory]), ("delete old.txt", vec![Files]), ("find the folder with my photos", vec![Files]), ("hi", vec![Talk]), ("thanks bro!", vec![Talk]), ("hey laxmana how are you", vec![Talk]),
-            ("save my notes from notepad", vec![Notes]), ("what does notepad say", vec![Notes]),
+            ("save my notes from notepad", vec![Notes]), ("what does notepad say", vec![Notes]), ("what is on my shopping list in notepad?", vec![Notes]),
             ("translate good morning to Telugu", vec![Talk]), ("give me names for a cat", vec![Talk]), ("write a poem about rain", vec![Talk]), ("why didn't you do it", vec![Talk]), ("what can you do", vec![Talk]),
             ("write a poem and save it as rain.txt", vec![Files]), ("explain the latest news", vec![Web]), ("tell me in ten minutes to take the rice off", vec![Reminders]), ("which phone should I buy under 20000 rupees", vec![Web]),
             ("my fan is so loud today", vec![Computer]), ("make it louder", vec![Computer]),

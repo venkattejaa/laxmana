@@ -153,8 +153,28 @@ fn by_text(job: &Job, _: &Value) -> Outcome {
     Ok(json!({"matches": found, "complete": complete}).into())
 }
 
+/// A small model often gives only the name of a file that is in a folder further down.
+fn the_only_one(job: &Job, path: &Path) -> Result<Option<PathBuf>, String> {
+    let (s, wanted, mut found) = (job.world.settings(), path.file_name().unwrap_or_default().to_string_lossy().to_lowercase(), vec![]);
+    for base in &s.roots {
+        walk(base, job, |p, name, is_dir| {
+            if !is_dir && name.to_lowercase() == wanted && p.is_file() && let Ok(real) = resolve(&p.to_string_lossy(), &s, false) && !found.contains(&real) {
+                found.push(real);
+            }
+            found.len() < 6
+        });
+    }
+    match found.len() {
+        0 | 1 => Ok(found.pop()),
+        _ => Err(format!("there are several files with this name. Read one of them with its whole path: {}", found.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 fn read(job: &Job, _: &Value) -> Outcome {
-    let path = resolve(job.arg("path"), &job.world.settings(), false).map_err(|e| e.0)?;
+    let mut path = resolve(job.arg("path"), &job.world.settings(), false).map_err(|e| e.0)?;
+    if !path.exists() && let Some(found) = the_only_one(job, &path)? {
+        path = found;
+    }
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if path.is_dir() { // a small model often asks for a folder this way, and then does not know how to go on
         let mut out = names_in(&path)?;
