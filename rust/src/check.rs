@@ -108,6 +108,19 @@ fn wanted_letters(asked: &str) -> Option<(&'static str, &'static str, u32, u32)>
     LETTERS.iter().find(|l| l.0.eq_ignore_ascii_case(name)).copied()
 }
 
+/// Whether the user wants to hear what is in something. "Did you save them?" and "where are they?" are about what was done.
+fn wants_to_know(asked: &str) -> bool {
+    static CONTENTS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:what|whats|which|read|show|list|check|see|look|tell me|find|is there|are there|summari[sz]e)\b"));
+    static WAS_DONE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:did|have|had) you\b|\byou (?:saved|did|deleted|checked|wrote)\b|^\W*(?:where|why|when|who|how (?:do|did|can|to|would|should))\b"));
+    CONTENTS.is_match(asked) && !WAS_DONE.is_match(asked)
+}
+
+/// Nothing but one short question: it tells nothing that could be made up.
+fn only_asks(answer: &str) -> bool {
+    let answer = answer.trim();
+    answer.len() < 200 && answer.ends_with('?') && !answer.contains(['\n', ':']) && SENTENCES.find_iter(answer).filter(|m| m.as_str().chars().any(char::is_alphabetic)).count() == 1
+}
+
 /// How much two texts have in common, from 0 to 1.
 fn alike(a: &str, b: &str) -> f64 {
     let parts = |t: &str| -> HashSet<String> {
@@ -152,7 +165,7 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if nothing_ran && CAN_NOT.is_match(answer) {
         return Some(Fault::Blind);
     }
-    if nothing_ran && case.about_notes && !answer.trim().ends_with('?') {
+    if nothing_ran && case.about_notes && wants_to_know(case.asked) && !only_asks(answer) {
         return Some(Fault::Unlooked);
     }
     let end = crate::gate::end(answer.trim(), 200);
@@ -340,6 +353,16 @@ mod tests {
         assert_eq!(of(real, &Ledger::default()), Some(Fault::Unlooked));
         assert_eq!(of("Milk and eggs.", &ledger(&[("read_unsaved_notes", false, None)])), None);
         assert_eq!(of("Which list do you mean?", &Ledger::default()), None);
+        assert_eq!(of("Your list has bread and cheese. Want me to save it?", &Ledger::default()), Some(Fault::Unlooked));
+        assert_eq!(of("Is it this: bread, cheese?", &Ledger::default()), Some(Fault::Unlooked));
+        let l = Ledger::default();
+        let said = |asked, answer| look(answer, &Case { asked, goal: "x", tools: true, before: "", ledger: &l, changed_before: true, about_notes: true });
+        for asked in ["did you save it?", "did you save my notes from notepad?", "where did you save the notes from notepad?", "thanks", "how do I save a note in notepad?", "what did you save from notepad?"] {
+            assert_eq!(said(asked, "Yes, I saved 2 notes in Documents/Notes."), None, "{asked}");
+        }
+        for asked in ["can you check my notes in notepad?", "read my unsaved notes", "how many notes are there in notepad?", "what does notepad say", "see my notepad"] {
+            assert_eq!(said(asked, "There are bread and cheese."), Some(Fault::Unlooked), "{asked}");
+        }
     }
 
     #[test]

@@ -229,6 +229,16 @@ async fn notes_are_read_before_they_are_told() {
     assert!(m.content == "Milk and eggs." && p.told(1).contains("did not look at the notes"), "{}", m.content);
 }
 
+#[tokio::test]
+async fn a_true_answer_about_saved_notes_stays() {
+    let mut p = place(vec![call("save_unsaved_notes", json!({})), text("Both notes are saved in Documents/Notes.")]);
+    p.say("save my notes from notepad", true).await;
+    p.then(vec![text("Yes, I saved both of them.")]);
+    let (m, _) = p.say("did you save my notes from notepad?", true).await;
+    let offered = p.offered();
+    assert!(m.content == "Yes, I saved both of them." && offered.len() == 1 && offered[0].iter().any(|t| t == "read_unsaved_notes"), "{} {offered:?}", m.content);
+}
+
 /// "Look on the website" opens the one that was named, and does not search for pages about it.
 #[tokio::test]
 async fn the_website_is_opened() {
