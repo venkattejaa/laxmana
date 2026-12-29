@@ -130,6 +130,13 @@ pub fn choices(s: &Settings) -> Vec<Choice> {
     out
 }
 
+/// For a card: who gets what the model is shown. A backup may be asked too.
+pub fn who_sees(s: &Settings, what: &str) -> String {
+    let mut names: Vec<String> = choices(s).iter().filter(|c| !is_here(&c.provider)).filter_map(|c| Some(find(s, &c.provider)?.name)).collect();
+    names.dedup();
+    if names.is_empty() { "It stays on this computer.".into() } else { format!("{what} is sent to {}.", names.join(" or ")) }
+}
+
 pub fn name_of(s: &Settings, c: &Choice) -> String {
     match c.provider.as_str() {
         "local" => format!("This computer: {}", c.model),
@@ -171,6 +178,7 @@ mod tests {
         s.backups = vec![Choice { provider: "nvidia".into(), model: "nvidia/nemotron".into(), url: String::new() }, Choice { provider: "gone".into(), model: "x".into(), url: String::new() }, s.choice()];
         let d = describe(&s);
         assert_eq!((d["name"].as_str(), d["backups"][0]["name"].as_str(), d["backups"].as_array().map(Vec::len)), (Some("This computer: GLM.Q4"), Some("NVIDIA: nemotron"), Some(1)));
-        assert_eq!(describe(&Settings::default())["provider"], "fake");
+        assert_eq!(who_sees(&s, "The picture"), "The picture is sent to NVIDIA.");
+        assert_eq!((describe(&Settings::default())["provider"].as_str(), who_sees(&Settings::default(), "The picture").as_str()), (Some("fake"), "It stays on this computer."));
     }
 }

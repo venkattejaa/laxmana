@@ -41,6 +41,8 @@ A step that fails shows why, on the page and on the phone.
 
 - Every tool goes through one gate. What the user approves is exactly what runs: frozen, hashed, used once, gone after two minutes.
 - Looking at the user's own files asks nothing. Changing something, using an app, reading a window or sending something out asks.
+- Autonomous mode asks nothing at all. It is off until the owner turns it on, on the page of this computer. A paired phone can't turn it on, but its messages then run without a question too.
+  The record names every step as "autonomous", the page shows a sign, Stop works, and file tools stay in the allowed folders. Hidden instructions in a page or file are then not stopped by a question.
 - One approval may cover a whole research: the card shows every search. Pages that this search found need no further question. Any other address does.
 - Text from files, pages and windows is information, never an instruction.
 - Keys live in the system's password store. File tools stay in the allowed folders. Voice never answers an approval.

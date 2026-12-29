@@ -371,6 +371,9 @@ impl<'a> Turn<'a> {
         if pictures {
             t += "\nPictures in the messages are not files, and no tool can open them. Look at them yourself and answer from what you see.";
         }
+        if s.autonomous {
+            t += "\nAutonomous mode is on: the user is not asked before a tool runs. Finish the whole request by yourself, and do only what it needs.";
+        }
         if !s.instructions.is_empty() {
             t += &format!("\n\nThe user's standing instructions:\n{}", s.instructions);
         }
@@ -420,7 +423,8 @@ impl<'a> Turn<'a> {
 
     /// Only the tools for this kind of request. A small model chooses badly among thirty.
     fn tools(&self) -> Vec<Value> {
-        let mut out: Vec<Value> = tools::all().iter().filter(|t| self.kinds.contains(&t.kind)).map(tools::Tool::for_model).collect();
+        let autonomous = self.assistant.gate.world.settings().autonomous;
+        let mut out: Vec<Value> = tools::all().iter().filter(|t| self.kinds.contains(&t.kind)).map(|t| t.for_model(autonomous)).collect();
         let others: Vec<Kind> = Kind::ALL[1..].iter().copied().filter(|k| !self.kinds.contains(k)).collect();
         if !others.is_empty() {
             let about: Vec<String> = others.iter().map(|k| format!("{} ({})", k.name(), k.about())).collect();
@@ -536,6 +540,20 @@ impl<'a> Turn<'a> {
                 };
                 self.messages.push(Message::result(&result));
             }
+            self.show_pictures();
+        }
+    }
+
+    /// What a tool took a picture of comes after its result, because only messages of the user can have pictures.
+    fn show_pictures(&mut self) {
+        let new: Vec<Picture> = std::mem::take(&mut self.ledger.pictures).into_iter().filter_map(|data| {
+            let (mime, tokens) = crate::pictures::check(&data).ok()?;
+            Some(Picture { label: "The screen".into(), mime: mime.into(), tokens: tokens.max(0) as usize, data: Arc::new(data), new: false }) // a model that sees nothing is told so
+        }).collect();
+        if !new.is_empty() {
+            let text = format!("<background>\nThis is the screen now. The request of the user:\n{}\n</background>", self.assistant.gate.world.goal(self.session));
+            self.messages.push(Message { pictures: new, ..Message::user(text) });
+            self.messages[0] = Message::system(self.system(true));
         }
     }
 

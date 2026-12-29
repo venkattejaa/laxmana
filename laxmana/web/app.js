@@ -502,6 +502,7 @@ function handle(e) {
     if ($("start-pairing")) phonePanel(); // takes the used code away and shows the new phone
     return say("note", "Phone paired: " + e.name);
   }
+  if (e.type === "autonomous") { $("autonomous").hidden = !e.on; return; }
   if (e.type === "approval") return showApproval(e.approval);
   if (e.type === "approval_closed") return document.querySelector(`[data-id="${CSS.escape(e.id)}"]`)?.remove();
   if (e.type === "chat_deleted") return e.session_id === session ? openChat(MAIN) : listChats();
@@ -921,6 +922,8 @@ async function reload(tries = 5) {
   online = true;
   show();
   $("status").textContent = "Connected" + (status.phone_access ? ", phone access on" : "");
+  $("show-autonomy").hidden = !("autonomous" in status); // an older server has no such mode
+  $("autonomous").hidden = !status.autonomous;
   askUpdate();
   askBuiltin();
 }
@@ -1390,6 +1393,17 @@ $("show-instructions").onclick = guard(async () => {
   open("Instructions", el("p", "Laxmana follows these in every chat. It can't change them itself. Don't put passwords here."), box, save);
 });
 $("show-memory").onclick = memory;
+const autonomy = guard(async () => {
+  const { on } = await api("GET", "/api/autonomous"), change = el("button", on ? "Turn off autonomous mode" : "Turn on autonomous mode", on ? "main" : "gone");
+  $("autonomous").hidden = !on;
+  change.onclick = guard(async () => { await api("POST", "/api/autonomous", { on: !on }); await autonomy(); });
+  open("Autonomy", el("p", on ? "Autonomous mode is on. Laxmana does everything without asking you." : "Laxmana asks before it changes something. In autonomous mode it never asks."),
+    el("p", "It then runs commands, changes and deletes files, opens apps and sends what it reads to your model by itself. This also counts for messages from your paired phones. "
+      + "A web page or file with hidden instructions could make it do something you did not want, and nothing would stop it first."),
+    el("p", "Stop still ends what is running, the audit log still lists everything, and file tools stay in your folders. Commands can reach everything you can. Windows may still ask before administrator commands.", "quiet"), change);
+});
+$("show-autonomy").onclick = autonomy;
+$("autonomous").onclick = () => $("show-autonomy").click();
 
 // Themes. theme.js has their names and app.css their colours.
 function wear(name, from) {
@@ -1500,7 +1514,7 @@ function jump() {
   const press = (id) => () => $(id).click();
   places = [["plus", "New chat", "", press("new-chat")],
     ...[...$("chat-list").children].map((li) => ["spark", chatName(li.dataset.id), "Chat", () => openChat(li.dataset.id)]),
-    ...[...document.querySelectorAll("nav button")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
+    ...[...document.querySelectorAll("nav button:not([hidden])")].map((b) => [b.querySelector("use").getAttribute("href").slice(3), b.textContent, "", () => b.click()]),
     ["speaker", $("speak").title, "", press("speak")],
     ...Object.entries({ ...THEMES, system: "Like the system" }).map(([name, title]) => ["themes", title, "Theme", () => wear(name)])];
   $("find").value = "";

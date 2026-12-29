@@ -272,3 +272,24 @@ async fn a_reminder_is_shown_with_its_real_time_before_it_is_set() {
     let (r, _) = p.call("list_reminders", json!({})).await.unwrap();
     assert_eq!(r["reminders"][0]["message"], "call");
 }
+
+#[tokio::test]
+async fn autonomous_mode_never_asks_and_is_written_down() {
+    let mut p = place();
+    assert!(!p.gate.world.settings().autonomous, "it is off until the user turns it on");
+    p.gate.world.change(&["autonomous"], |s| s.autonomous = true).unwrap();
+    let (r, ledger) = p.call("write_file", json!({"path": "a.txt", "content": "hello"})).await.unwrap();
+    assert!(r["ok"] == true && ledger.changed(), "{r}");
+    let (r, _) = p.call("write_file", json!({"path": "../../outside.txt", "content": "x"})).await.unwrap();
+    assert_eq!(r["ok"], false, "the allowed folders still count");
+    while let Ok(e) = p.events.try_recv() {
+        assert_ne!(e["type"], "approval");
+    }
+    let rows = p.gate.world.store.audit_rows(100).unwrap();
+    assert!(rows.iter().any(|r| r["tool"] == "write_file" && r["outcome"] == "ok" && r.to_string().contains("autonomous")), "{rows:?}");
+    p.gate.world.change(&["autonomous"], |s| s.autonomous = false).unwrap();
+    let job = p.call("write_file", json!({"path": "b.txt", "content": "x"}));
+    let card = p.card().await;
+    p.answer(&card, false);
+    assert_eq!(job.await.unwrap().0["error"], SAID_NO);
+}

@@ -41,6 +41,8 @@ pub struct Settings {
     pub backups: Vec<Choice>,
     pub keys: BTreeMap<String, Vec<String>>,
     pub services: BTreeMap<String, String>,
+    /// Tools run without asking. Only the owner can turn this on, on the page of this computer.
+    pub autonomous: bool,
     pub approval_seconds: u64,
     pub command_seconds: u64,
     pub model_seconds: u64,
@@ -77,6 +79,7 @@ impl Default for Settings {
             backups: vec![],
             keys: BTreeMap::new(),
             services: BTreeMap::new(),
+            autonomous: false,
             approval_seconds: 120,
             command_seconds: 120,
             model_seconds: 1200,

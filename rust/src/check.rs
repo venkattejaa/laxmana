@@ -32,11 +32,11 @@ static PROMISE: LazyLock<Regex> = LazyLock::new(|| re(concat!(
 static CONDITION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:if|once|when|after|as soon as|unless|whenever|until)\b"));
 static BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^[ \t]*(?:```(?:json|text|plaintext|output|console)?[ \t]*|\{[ \t]*)$"));
 static CHANGED: LazyLock<Regex> = LazyLock::new(|| re(concat!(
-    r"(?i)\b(?:i(?:['\u{2019}]ve| have|['\u{2019}]m done)?|we(?:['\u{2019}]ve| have)?)\s+(?:(?:now|just|also|already|successfully|gone ahead and|safely)\s+)*(?:saved|deleted|moved|renamed|sent|installed|uninstalled|scheduled|set (?:a|an|the|your|up a) (?:reminder|timer|alarm))\b",
+    r"(?i)\b(?:i(?:['\u{2019}]ve| have|['\u{2019}]m done)?|we(?:['\u{2019}]ve| have)?)\s+(?:(?:now|just|also|already|successfully|gone ahead and|safely)\s+)*(?:saved|deleted|moved|renamed|sent|installed|uninstalled|scheduled|(?:un)?muted|copied\b.{0,40}\bclipboard|set (?:a|an|the|your|up a) (?:reminder|timer|alarm|volume|brightness)|turned (?:up |down |off |on )?(?:the|your) (?:volume|sound|brightness|screen))\b",
     r"|\b(?:has|have|is|are|was|were)\s+(?:(?:now|been|just|already|successfully|all)\s+)*(?:saved|deleted|moved to|renamed|sent|installed|uninstalled|scheduled)\b(?: (?:to|in|as|from|for|at|successfully|safely)\b|[.!]|$)",
     r"|\b(?:reminder|timer|alarm) (?:is |has been |was )?set\b"))
 );
-static OPENED: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:i(?:['\u{2019}]ve| have)?|is|has been)\s+(?:(?:now|just|also|successfully)\s+)*(?:opened|launched|started|closed|locked|played|playing|run|ran|executed|open now)\b"));
+static OPENED: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:i(?:['\u{2019}]ve| have)?|is|has been)\s+(?:(?:now|just|also|successfully)\s+)*(?:opened|launched|started|closed|locked|played|playing|paused|resumed|skipped|run|ran|executed|open now)\b"));
 static NOT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:not|n['\u{2019}]t|never|no|nothing|cannot|unable|failed|would|could|should|will|if|once|when|to be|before|ask(?:ed)? to|want)\b"));
 static CAN_NOT: LazyLock<Regex> = LazyLock::new(|| re(concat!(
     r"(?i)\b(?:(?:do not|don['\u{2019}]?t) (?:currently |actually )?have (?:direct |any |the )?(?:access|information|a way|ability|permission)",
@@ -93,7 +93,7 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if !l.changed() && !(case.changed_before && nothing_ran) && let Some(words) = claims(answer, &CHANGED) {
         return Some(Fault::Claim(words));
     }
-    let opening = ["open_app", "close_app", "open_url", "play_media", "lock_screen", "run_command", "run_admin"];
+    let opening = ["open_app", "close_app", "open_url", "play_media", "media_control", "lock_screen", "run_command", "run_admin"];
     let opened = l.entries.iter().any(|e| opening.contains(&e.tool.as_str()) && e.end == End::Ok);
     let not_opened = l.entries.iter().any(|e| opening.contains(&e.tool.as_str()) && e.end != End::Ok);
     if not_opened && !opened && let Some(words) = claims(answer, &OPENED) {
@@ -161,7 +161,7 @@ mod tests {
 
     fn ledger(entries: &[(&str, bool, Option<&str>)]) -> Ledger {
         let entries = entries.iter().map(|(tool, changes, why)| Entry { tool: tool.to_string(), changes: *changes, did: None, end: why.map_or(End::Ok, |w| if w == crate::gate::SAID_NO { End::Refused(w.into()) } else { End::Failed(w.into()) }) });
-        Ledger { entries: entries.collect(), sources: vec![] }
+        Ledger { entries: entries.collect(), ..Default::default() }
     }
     fn fault(answer: &str, l: &Ledger) -> Option<Fault> {
         look(answer, &Case { asked: "x", goal: "x", tools: true, before: "", ledger: l, changed_before: false })

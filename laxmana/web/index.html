@@ -13,6 +13,7 @@
 <svg width="0" height="0" class="sprite" aria-hidden="true">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-memory" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10 21l9-11.5h-6.5z"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></symbol>
   <symbol id="i-changed" viewBox="0 0 24 24"><path d="M13 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8zM13 3v5h5M9 14l2 2 4-4"/></symbol>
   <symbol id="i-rules" viewBox="0 0 24 24"><path d="M5 7h8M18 7h1M5 12h1M11 12h8M5 17h6M16 17h3"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="8.5" cy="12" r="2.2"/><circle cx="13.5" cy="17" r="2.2"/></symbol>
@@ -83,6 +84,7 @@
   <div class="under">
     <p id="doing" role="status">Connecting…</p>
     <button id="connect" title="Choose the model"><span id="model">…</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+    <button id="autonomous" hidden title="Laxmana acts without asking. Press to change"><svg class="i" aria-hidden="true"><use href="#i-auto"/></svg>Autonomous</button>
     <span class="hint">Shift+Enter starts a new line</span>
   </div>
 </main>
@@ -94,6 +96,7 @@
     <button id="show-voice"><svg class="i" aria-hidden="true"><use href="#i-voice"/></svg>Voice</button>
     <button id="pair"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>Phone</button>
     <button id="show-instructions"><svg class="i" aria-hidden="true"><use href="#i-rules"/></svg>Instructions</button>
+    <button id="show-autonomy" hidden><svg class="i" aria-hidden="true"><use href="#i-auto"/></svg>Autonomy</button>
     <button id="show-memory"><svg class="i" aria-hidden="true"><use href="#i-memory"/></svg>Memory</button>
     <button id="show-reminders"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>Reminders</button>
     <button id="show-files"><svg class="i" aria-hidden="true"><use href="#i-changed"/></svg>Changed files</button>

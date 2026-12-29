@@ -282,6 +282,7 @@ pub fn router(s: Arc<Laxmana>) -> Router {
         .route("/api/files", get(changed_files))
         .route("/api/files/restore", post(restore))
         .route("/api/instructions", get(instructions).post(set_instructions))
+        .route("/api/autonomous", get(autonomous).post(set_autonomous))
         .merge(models::routes())
         .merge(voice::routes())
         .route("/api/update", get(update))
@@ -316,7 +317,7 @@ pub async fn serve(s: Arc<Laxmana>, listener: tokio::net::TcpListener, stop: imp
 async fn status(State(s): App, Extension(you): Extension<You>) -> Json<Value> {
     let mut names: Vec<&str> = tools::all().iter().map(|t| t.name).collect();
     names.sort_unstable();
-    Json(json!({"you": {"name": you.name, "owner": you.owner}, "version": env!("CARGO_PKG_VERSION"), "model": services::describe(&s.world().settings()), "tools": names,
+    Json(json!({"you": {"name": you.name, "owner": you.owner}, "version": env!("CARGO_PKG_VERSION"), "autonomous": s.world().settings().autonomous, "model": services::describe(&s.world().settings()), "tools": names,
         "phone_access": s.lan.read().unwrap_or_else(|e| e.into_inner()).is_some(), "busy": s.assistant.busy_chats(), "voice": crate::voice::describe(&s.world().settings())}))
 }
 
@@ -505,6 +506,22 @@ async fn set_instructions(State(s): App, _: Owner, In(t): In<Text>) -> Answer {
     at_most(&t.text, 2000, "the instructions")?;
     s.world().change(&["instructions"], |x| x.instructions = t.text.trim().to_owned())?;
     Ok(Json(json!({"text": s.world().settings().instructions})))
+}
+
+async fn autonomous(State(s): App, _: Owner) -> Json<Value> {
+    Json(json!({"on": s.world().settings().autonomous}))
+}
+
+#[derive(Deserialize)]
+struct Switch {
+    on: bool,
+}
+
+/// Whether tools run without asking. Remembered for the next start.
+async fn set_autonomous(State(s): App, _: Owner, In(a): In<Switch>) -> Answer {
+    s.world().change(&["autonomous"], |x| x.autonomous = a.on)?;
+    s.send(json!({"type": "autonomous", "on": a.on}));
+    Ok(Json(json!({"on": a.on})))
 }
 
 async fn update(_: Owner) -> Fail {

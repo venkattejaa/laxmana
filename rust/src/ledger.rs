@@ -31,6 +31,8 @@ pub struct Ledger {
     pub entries: Vec<Entry>,
     /// Pages that a tool returned.
     pub sources: Vec<Source>,
+    /// Pictures that a tool took and the model has not seen yet.
+    pub pictures: Vec<Vec<u8>>,
 }
 
 impl Ledger {

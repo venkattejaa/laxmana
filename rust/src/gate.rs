@@ -208,6 +208,14 @@ impl Gate {
         }
         let log = self.for_log(&plan.card);
         let mut who = "auto".to_owned();
+        if asks && self.world.settings().autonomous {
+            (asks, who) = (false, "autonomous".into()); // the record shows what ran without a question
+            if self.interrupted(session) != before {
+                self.audit(session, name, &log, "refused", &who, NEW_MESSAGE);
+                note_down(End::Refused(NEW_MESSAGE.into()), None);
+                return refuse(NEW_MESSAGE);
+            }
+        }
         if asks {
             let mut no = None;
             if self.interrupted(session) == before {
@@ -247,6 +255,7 @@ impl Gate {
                 let did = done.did.map(|d| visible(&self.world.hide(&d)));
                 self.bus.send(json!({"type": "tool", "session_id": session, "tool": name, "state": "done", "did": did}));
                 note_down(End::Ok, did);
+                ledger.pictures.extend(done.picture);
                 let mut result = done.result;
                 if let Some(o) = result.as_object_mut() {
                     o.shift_insert(0, "ok".into(), json!(true));

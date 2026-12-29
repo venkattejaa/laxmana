@@ -325,3 +325,17 @@ async fn it_stops_while_a_page_is_open() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(site.client.get(&site.url).send().await.is_err());
 }
+
+#[tokio::test]
+async fn only_the_owner_turns_autonomous_mode_on() {
+    let site = Site::open().await;
+    let phone = site.laxmana.assistant.store.add_device("Phone").unwrap();
+    for token in [phone.as_str(), ""] {
+        let r = site.raw(token, "POST", "/api/autonomous", r#"{"on": true}"#).await;
+        assert!(matches!(r.status().as_u16(), 401 | 403), "{}", r.status());
+    }
+    assert_eq!(site.ask("GET", "/api/status", Value::Null).await.1["autonomous"], false);
+    assert_eq!(site.ask("POST", "/api/autonomous", json!({"on": true})).await, (200, json!({"on": true})));
+    assert_eq!(site.event("autonomous").await["on"], true);
+    assert_eq!(site.ask("GET", "/api/status", Value::Null).await.1["autonomous"], true);
+}

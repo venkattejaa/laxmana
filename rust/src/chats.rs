@@ -30,6 +30,7 @@ static PREPARED: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     let page = |n: usize, text: &str| json!({"title": format!("Page {n}"), "url": format!("https://p{n}.invalid/llm"), "text": text});
     let found = json!([page(1, "Large language models learn from text. They have billions of parameters."), page(2, "LLMs can be adapted with fine-tuning. LoRA needs little memory."), page(3, "Problems: hallucination and cost.")]);
     std::fs::write(dir.path().join("search.json"), found.to_string()).unwrap();
+    std::fs::write(dir.path().join("screen.png"), crate::tools::desktop::encode(2000, 10, &[90; 2000 * 10 * 3]).unwrap()).unwrap();
     // Safe: this runs once, before any test reads these.
     unsafe {
         std::env::set_var("LAXMANA_TEST_NOTEPAD", &notepad);
@@ -39,6 +40,7 @@ static PREPARED: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
             std::env::set_var("LAXMANA_TEST_SEARCH", dir.path().join("search.json"));
         }
         std::env::set_var("LAXMANA_TEST_NO_OPEN", "1");
+        std::env::set_var("LAXMANA_TEST_SCREEN", dir.path().join("screen.png")); // never the real one
     }
     dir
 });
@@ -300,6 +302,26 @@ async fn an_app_that_is_not_there_is_not_opened() {
     let mut p = place(vec![call("open_app", json!({"name": "Zzqx Editor"})), text("I've opened Zzqx Editor for you."), text("I've opened Zzqx Editor for you.")]);
     let (m, cards) = p.say("open zzqx editor", true).await;
     assert!(cards.is_empty() && m.content.contains("This is not right") && m.content.contains("not installed"), "{}", m.content);
+}
+
+#[tokio::test]
+async fn it_really_sees_the_screen() {
+    let mut p = place(vec![call("look_at_screen", json!({})), text("It is a grey line.")]);
+    let (m, cards) = p.say("take a screenshot and tell me what you see", true).await;
+    assert!(cards[0]["args"]["please note"].as_str().unwrap().contains("stays on this computer") && cards[0]["args"]["saved as"].as_str().unwrap().ends_with(".png"), "{}", cards[0]);
+    assert!(m.content == "It is a grey line." && m.did[0].starts_with("Took a screenshot: "), "{m:?}");
+    let asked = p.model.asked.lock().unwrap();
+    let last = asked[1].0.last().unwrap();
+    assert!(last.role == Role::User && last.text.contains("tell me what you see") && last.pictures.len() == 1);
+    assert_eq!(crate::pictures::check(&last.pictures[0].data).unwrap(), ("image/png", 100));
+    assert!(asked[0].0.iter().all(|m| m.pictures.is_empty()));
+}
+
+#[tokio::test]
+async fn a_no_takes_no_picture() {
+    let mut p = place(vec![call("look_at_screen", json!({})), text("Okay, I did not look.")]);
+    p.say("take a screenshot and tell me what you see", false).await;
+    assert!(p.model.asked.lock().unwrap()[1].0.iter().all(|m| m.pictures.is_empty()));
 }
 
 #[tokio::test]

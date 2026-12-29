@@ -5,6 +5,7 @@
 
 pub mod apps;
 pub mod commands;
+pub mod desktop;
 pub mod files;
 pub mod little;
 pub mod notes;
@@ -199,16 +200,18 @@ pub struct Done {
     pub result: Value,
     /// For the user: what is different now, or what was opened.
     pub did: Option<String>,
+    /// A PNG picture for the model to look at.
+    pub picture: Option<Vec<u8>>,
 }
 
 impl From<Value> for Done {
     fn from(result: Value) -> Done {
-        Done { result, did: None }
+        Done { result, did: None, picture: None }
     }
 }
 
 pub fn did(result: Value, words: impl Into<String>) -> Result<Done, String> {
-    Ok(Done { result, did: Some(words.into()) })
+    Ok(Done { result, did: Some(words.into()), picture: None })
 }
 
 pub type Planned = Result<Plan, String>;
@@ -261,10 +264,10 @@ pub fn as_given(job: &Job, _: &Value) -> Planned {
 }
 
 impl Tool {
-    pub fn for_model(&self) -> Value {
+    pub fn for_model(&self, autonomous: bool) -> Value {
         let props: Map<String, Value> = self.params.iter().map(|p| (p.name.to_owned(), json!({"type": "string", "description": p.about}))).collect();
         let needed: Vec<&str> = self.params.iter().filter(|p| p.needed).map(|p| p.name).collect();
-        let about = if self.asks { format!("{} The user is asked first.", self.about) } else { self.about.to_owned() };
+        let about = if self.asks && !autonomous { format!("{} The user is asked first.", self.about) } else { self.about.to_owned() };
         json!({"type": "function", "function": {"name": self.name, "description": about, "parameters": {"type": "object", "properties": props, "required": needed}}})
     }
 
@@ -320,6 +323,7 @@ pub fn all() -> &'static [Tool] {
         all.extend(notes::tools());
         all.extend(apps::tools());
         all.extend(system::tools());
+        all.extend(desktop::tools());
         all.extend(commands::tools());
         all.extend(little::tools());
         all

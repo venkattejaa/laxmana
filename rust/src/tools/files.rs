@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Done, Job, Kind, Outcome, Plan, Planned, Step, Tool, as_given, did, may, needs};
+use super::{Job, Kind, Outcome, Plan, Planned, Step, Tool, as_given, did, may, needs};
 use crate::config::Settings;
 use crate::safe::{allowed, fits, inside, is_secret, redact, resolve};
 use crate::store::sha256;
@@ -426,7 +426,7 @@ fn restore(job: &Job, exact: &Value) -> Outcome {
     } else {
         create(&path, &old)?;
     }
-    Ok(Done { result: json!({"path": path.display().to_string()}), did: Some(format!("Brought back {}", path.display())) })
+    did(json!({"path": path.display().to_string()}), format!("Brought back {}", path.display()))
 }
 
 #[cfg(test)]

@@ -175,7 +175,7 @@ async fn real_engine() {
 
     // A picture with tools: a small model has to look at it first.
     let red = Picture { label: "Picture 1".into(), mime: "image/png".into(), tokens: 100, data: Arc::new(include_bytes!("red.png").to_vec()), new: true };
-    let tools = [laxmana::tools::find("read_file").unwrap().for_model()];
+    let tools = [laxmana::tools::find("read_file").unwrap().for_model(false)];
     let m = [Message { pictures: vec![red], ..Message::user("Which colour is this picture?") }];
     let r = model.ask(Ask { tools: &tools, ..Ask::of(&m) }).await.unwrap();
     println!("{} {:?}", r.text, r.calls);
@@ -193,7 +193,7 @@ async fn pictures_are_looked_at_first() {
     let mut s = p.world.settings();
     (s.provider, s.builtin_model) = ("builtin".into(), id);
     let model = laxmana::brain::make(&s, &p.engine, &Arc::default(), &p.bus).unwrap();
-    let tools = [laxmana::tools::find("read_file").unwrap().for_model()];
+    let tools = [laxmana::tools::find("read_file").unwrap().for_model(false)];
     let with = |byte: u8| Message { pictures: vec![Picture { label: "Picture 1".into(), mime: "image/png".into(), tokens: 100, data: Arc::new(vec![byte; 90]), new: true }], ..Message::user("") };
     for byte in [1, 1, 2] { // the memory of the one before is free again, and is often used for the next
         let m = [Message::system("rules"), with(byte)];
