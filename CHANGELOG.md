@@ -5,6 +5,10 @@
 - "Look on our website" now reads up to three more pages of the site, such as the shop or the lessons, and not only the front page. One yes is for
   all of them, and the card says so.
 - "Tell me good movies in Telugu" asks for movies, so the answer may be in English.
+- When an answer has to be written again because of its language, the model gets no tools for that. In 0.4.1 it got some, and one searched the web
+  seven times for a sentence in Telugu.
+- Laxmana stops soon when one tool fails again and again, and tells what is already done. It also makes sure that your notes were looked at before
+  it says what is in them.
 - A file is found by its name alone, also in a folder further down. And if no file could be read, an answer that tells what is in it is sent back.
 - Building from the source: a download that fails is tried again.
 

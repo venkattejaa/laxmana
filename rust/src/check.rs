@@ -27,6 +27,8 @@ pub enum Fault {
     Letters(&'static str, &'static str),
     /// No file could be read, and the answer does not say so.
     Unread,
+    /// Tells what is in the notes, without having looked.
+    Unlooked,
 }
 
 fn re(p: &str) -> Regex {
@@ -128,6 +130,8 @@ pub struct Case<'a> {
     pub ledger: &'a Ledger,
     /// Something was changed earlier in this chat, so "I saved it" can be about that.
     pub changed_before: bool,
+    /// It is only about notes in Notepad, and those have to be looked at.
+    pub about_notes: bool,
 }
 
 pub fn look(answer: &str, case: &Case) -> Option<Fault> {
@@ -147,6 +151,9 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     }
     if nothing_ran && CAN_NOT.is_match(answer) {
         return Some(Fault::Blind);
+    }
+    if nothing_ran && case.about_notes && !answer.trim().ends_with('?') {
+        return Some(Fault::Unlooked);
     }
     let end = crate::gate::end(answer.trim(), 200);
     if case.tools && end.ends_with('?') && answer.len() < 1500 && ASKS.is_match(end) && TO_DO.is_match(case.goal) && !QUESTION.is_match(case.goal) && l.did().is_empty() && l.trouble().is_none() {
@@ -189,6 +196,7 @@ impl Fault {
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
             Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
             Fault::Half => format!("That is only a part of what the user asked for. Nothing was saved or changed yet, and the user asked for that too. Do not write that it is done. Call {tool} now. If it is not possible, say so and why."),
+            Fault::Unlooked => "You did not look at the notes for this message, so you do not know what is in them now. Look with a tool (read_unsaved_notes shows what is in Notepad), then answer.".to_owned(),
             Fault::Unread => format!("Nothing could be read, so you do not know what is in it, and what you wrote is made up.{} Try it another way with a tool, or say plainly that you could not read it.", ledger.trouble().map_or(String::new(), |(_, why)| format!(" The reason: {}.", crate::gate::start(why, 300)))),
             Fault::Letters(name, own) => format!("The user asked for {name}, and you wrote it in English letters. Write it again in real {name}, in its own letters, like {own}."),
             Fault::Tongue => "The user wrote in English, and your answer is in another language. Give the same answer in English. Do not call a tool again for that.".to_owned(),
@@ -204,6 +212,7 @@ impl Fault {
             Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
             Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
             Fault::Half => Some("(Only a part is done: nothing was saved or changed yet. Say \"go ahead\" for the rest.)".into()),
+            Fault::Unlooked => Some("(Don't rely on this: the model did not look at your notes.)".into()),
             Fault::Unread => Some(format!("(Don't rely on this: nothing could be read, so it is made up.{})", why.unwrap_or_default())),
             Fault::Letters(name, _) => Some(format!("(This is not written in {name} letters, so it may be wrong. A bigger model writes better {name}.)")),
             Fault::Again | Fault::Blind | Fault::Asks | Fault::Tongue => None,
@@ -234,7 +243,7 @@ mod tests {
         Ledger { entries: entries.collect(), ..Default::default() }
     }
     fn fault(answer: &str, l: &Ledger) -> Option<Fault> {
-        look(answer, &Case { asked: "x", goal: "x", tools: true, before: "", ledger: l, changed_before: false })
+        look(answer, &Case { asked: "x", goal: "x", tools: true, before: "", ledger: l, changed_before: false, about_notes: false })
     }
 
     #[test]
@@ -264,7 +273,7 @@ mod tests {
         let f = fault("I have saved them for you.", &failed).unwrap();
         assert!(f.truth(&failed).unwrap().contains("the disk is full") && f.hint(&failed, &["save_unsaved_notes"]).contains("save_unsaved_notes did not work"));
         let nothing = Ledger::default();
-        assert_eq!(look("Yes, I have saved it.", &Case { asked: "did you save it?", goal: "save it", tools: true, before: "", ledger: &nothing, changed_before: true }), None);
+        assert_eq!(look("Yes, I have saved it.", &Case { asked: "did you save it?", goal: "save it", tools: true, before: "", ledger: &nothing, changed_before: true, about_notes: false }), None);
         assert!(matches!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, Some("not installed"))])), Some(Fault::Claim(_))));
         assert_eq!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, None)])), None);
     }
@@ -273,7 +282,7 @@ mod tests {
     fn the_same_answer_again() {
         let before = "LLMs are large language models that are trained on a lot of text, and they can write and answer questions.";
         let l = Ledger::default();
-        let case = |asked| Case { asked, goal: asked, tools: true, before, ledger: &l, changed_before: false };
+        let case = |asked| Case { asked, goal: asked, tools: true, before, ledger: &l, changed_before: false, about_notes: false };
         assert_eq!(look(&before.replace("a lot of", "much"), &case("go ahead")), Some(Fault::Again));
         assert_eq!(look(before, &case("say that again")), None);
         assert_eq!(look("Something quite different about cooking rice, which needs water and about fifteen minutes of time.", &case("x")), None);
@@ -291,7 +300,7 @@ mod tests {
     #[test]
     fn asking_back_instead_of_doing_it() {
         let (read, nothing, failed) = (ledger(&[("read_unsaved_notes", false, None)]), Ledger::default(), ledger(&[("delete_file", true, Some("not found"))]));
-        let case = |goal, tools, ledger| Case { asked: "x", goal, tools, before: "", ledger, changed_before: false };
+        let case = |goal, tools, ledger| Case { asked: "x", goal, tools, before: "", ledger, changed_before: false, about_notes: false };
         let real = "I found two unsaved notes:\n1. Shopping list (milk, eggs)\n2. Ideas for the robot arm (use an ESP32)\n\nI'll save them now. Where would you like to save them?"; // Qwen 3.5 9B
         assert_eq!(look(real, &case("can you check my unsaved notes and save them?", true, &read)), Some(Fault::Asks));
         assert_eq!(look(real, &case("what is in my unsaved notes", true, &read)), None, "an offer is fine");
@@ -306,7 +315,7 @@ mod tests {
     fn half_of_the_request() {
         let read = ledger(&[("read_unsaved_notes", false, None)]);
         let (both, refused) = (ledger(&[("read_unsaved_notes", false, None), ("save_unsaved_notes", true, None)]), ledger(&[("save_unsaved_notes", true, Some(crate::gate::SAID_NO))]));
-        let of = |asked, answer, l| look(answer, &Case { asked, goal: asked, tools: true, before: "", ledger: l, changed_before: false });
+        let of = |asked, answer, l| look(answer, &Case { asked, goal: asked, tools: true, before: "", ledger: l, changed_before: false, about_notes: false });
         let real = "Here are your unsaved notes:\n\n1.  **Shopping list**\n    *   milk\n    *   eggs\n\n2.  **Ideas for the robot arm:** use an ESP32"; // Qwen 3.5 2B
         assert_eq!(of("can you check my unsaved notes and save them?", real, &read), Some(Fault::Half));
         assert!(Fault::Half.truth(&read).unwrap().contains("nothing was saved"));
@@ -325,6 +334,15 @@ mod tests {
     }
 
     #[test]
+    fn notes_are_looked_at() {
+        let real = "I can see your shopping list contains:\n- Ideas for the robot arm use an ESP32.txt"; // GLM 4.6V Flash
+        let of = |answer, l: &Ledger| look(answer, &Case { asked: "what is on my shopping list in notepad?", goal: "x", tools: true, before: "", ledger: l, changed_before: true, about_notes: true });
+        assert_eq!(of(real, &Ledger::default()), Some(Fault::Unlooked));
+        assert_eq!(of("Milk and eggs.", &ledger(&[("read_unsaved_notes", false, None)])), None);
+        assert_eq!(of("Which list do you mean?", &Ledger::default()), None);
+    }
+
+    #[test]
     fn what_was_not_read_is_not_told() {
         let real = "I found the files you mentioned. The content of \"Shopping list.txt\" is:\n- Milk\n- Bread\n- Eggs\n- Cheese"; // GLM 4.6V Flash
         let missing = Some("there is no file called Shopping list.txt");
@@ -340,7 +358,7 @@ mod tests {
     #[test]
     fn a_language_is_written_in_its_own_letters() {
         let l = Ledger::default();
-        let of = |asked, answer| look(answer, &Case { asked, goal: asked, tools: false, before: "", ledger: &l, changed_before: false });
+        let of = |asked, answer| look(answer, &Case { asked, goal: asked, tools: false, before: "", ledger: &l, changed_before: false, about_notes: false });
         let real = "Tello naa telikule, muddu chennaakalidhu gundalu seyye."; // Qwen 3.5 2B
         let f = of("write one sentence about the sea in Telugu", real).unwrap();
         assert_eq!(f, Fault::Letters("Telugu", "తెలుగు"));
@@ -352,13 +370,13 @@ mod tests {
             assert_eq!(of(asked, answer), None, "{asked}");
         }
         let wrote = ledger(&[("write_file", true, None)]);
-        assert_eq!(look("Created the file.", &Case { asked: "write a poem in Telugu to a file", goal: "x", tools: true, before: "", ledger: &wrote, changed_before: false }), None);
+        assert_eq!(look("Created the file.", &Case { asked: "write a poem in Telugu to a file", goal: "x", tools: true, before: "", ledger: &wrote, changed_before: false, about_notes: false }), None);
     }
 
     #[test]
     fn an_english_question_gets_an_english_answer() {
         let l = Ledger::default();
-        let of = |asked, answer| look(answer, &Case { asked, goal: asked, tools: false, before: "", ledger: &l, changed_before: false });
+        let of = |asked, answer| look(answer, &Case { asked, goal: asked, tools: false, before: "", ledger: &l, changed_before: false, about_notes: false });
         let france = "What is the capital of France?";
         for bad in ["La capitale della Francia è Parigi.", "法国的首都是巴黎。", "La capital de Francia es París.", "文件 `todo.txt` 已成功创建，内容为：\n- milk\n- eggs\n- rice"] {
             assert_eq!(of(france, bad), Some(Fault::Tongue), "{bad}");

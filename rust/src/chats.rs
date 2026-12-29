@@ -196,6 +196,39 @@ async fn a_file_is_found_by_its_name() {
     assert!(p.told(1).contains("several files with this name") && m.content.contains("so it is made up"), "{}", m.content);
 }
 
+/// GLM got tools for this, and searched the web seven times.
+#[tokio::test]
+async fn a_wrong_language_brings_no_tools() {
+    let mut p = place(vec![text("Milk and eggs.")]);
+    std::fs::write(p.dir.path().join("Documents").join("a.txt"), "milk").unwrap();
+    p.model.answers.lock().unwrap().insert(0, call("read_file", json!({"path": "a.txt"})));
+    p.say("read the file a.txt", true).await;
+    p.then(vec![text("Shubhodayam"), text("శుభోదయం")]);
+    let (m, cards) = p.say("translate good morning to Telugu", true).await;
+    let offered = p.offered();
+    assert!(m.content == "శుభోదయం" && cards.is_empty() && offered.len() == 2 && offered[0] == offered[1], "{offered:?}");
+    assert!(!offered[1].iter().any(|t| t.contains("file") || t.contains("web")), "{offered:?}");
+}
+
+/// GLM searched sixty times in places that it may not see, after the work was done.
+#[tokio::test]
+async fn it_stops_when_nothing_works() {
+    let mut answers = vec![call("write_file", json!({"path": "todo.txt", "content": "milk"}))];
+    answers.extend((0..30).map(|i| call("read_file", json!({"path": format!("missing{i}.txt")}))));
+    let mut p = place(answers);
+    let (m, _) = p.say("create a file todo.txt with milk in it", true).await;
+    let asked = p.model.asked.lock().unwrap().len();
+    assert!(asked < 11, "{asked}");
+    assert!(m.content.starts_with("This is done: Created ") && m.content.contains("I stopped because") && p.files() == ["todo.txt"], "{}", m.content);
+}
+
+#[tokio::test]
+async fn notes_are_read_before_they_are_told() {
+    let mut p = place(vec![text("Your list has bread and cheese."), call("read_unsaved_notes", json!({})), text("Milk and eggs.")]);
+    let (m, _) = p.say("what is on my shopping list in notepad?", true).await;
+    assert!(m.content == "Milk and eggs." && p.told(1).contains("did not look at the notes"), "{}", m.content);
+}
+
 /// "Look on the website" opens the one that was named, and does not search for pages about it.
 #[tokio::test]
 async fn the_website_is_opened() {

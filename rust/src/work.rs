@@ -466,6 +466,7 @@ impl<'a> Turn<'a> {
         let (mut steps, mut repeats, mut silent) = (0, 0, 0);
         let mut corrected: Vec<std::mem::Discriminant<check::Fault>> = vec![]; // one chance for each kind of mistake, and two in all
         let mut failed: HashMap<String, (usize, String)> = HashMap::new(); // exact calls that did not work: how often, and why
+        let mut in_vain: HashMap<String, usize> = HashMap::new(); // how often each tool did not work since it last did, whatever it was called with
         let mut done: Vec<String> = vec![]; // exact calls that worked, and nothing is different since then
         loop {
             if self.has_new() {
@@ -480,6 +481,8 @@ impl<'a> Turn<'a> {
                     Some(Ok(r)) if r.calls.is_empty() && !r.text.trim().is_empty() => self.honest(r.text.trim(), true).unwrap_or_default(),
                     _ => String::new(),
                 };
+                let did = self.ledger.did();
+                let text = if text.is_empty() && !did.is_empty() { format!("This is done: {}.", did.join(". ")) } else { text };
                 return Ok(Some(format!("{text}\n\n({why})").trim().to_owned()));
             }
             steps += 1;
@@ -512,7 +515,8 @@ impl<'a> Turn<'a> {
                                 End::NotNeeded => {}
                             }
                         }
-                        if self.kinds == [Kind::Talk] && fault != check::Fault::Again {
+                        // Never for a wrong language: there tools are of no use, and without questions the model could do something nobody asked for.
+                        if self.kinds == [Kind::Talk] && !matches!(fault, check::Fault::Again | check::Fault::Tongue | check::Fault::Letters(..)) {
                             self.kinds = if self.before.is_empty() { vec![Kind::Files, Kind::Web] } else { self.before.clone() }; // it had no tools for what it wanted to do
                         }
                         self.messages.push(Message::assistant(text));
@@ -529,6 +533,8 @@ impl<'a> Turn<'a> {
                 let key = format!("{} {}", call.name, call.args);
                 let result = if self.has_new() {
                     json!({"ok": false, "error": NEW_MESSAGE})
+                } else if repeats >= MOST_REPEATS { // some models ask for dozens of things at once
+                    json!({"ok": false, "error": "not run: too many calls before this one did not work"})
                 } else if call.name == MORE {
                     self.more_tools(&call.args)
                 } else if let Some((n, why)) = failed.get(&key).filter(|(n, why)| *n >= 2 || [gate::SAID_NO, gate::NO_ANSWER].contains(&why.as_str())) {
@@ -540,6 +546,7 @@ impl<'a> Turn<'a> {
                 } else {
                     let r = self.assistant.gate.run(self.session, &call.name, &call.args, &mut self.ledger).await;
                     if r["ok"] == true {
+                        in_vain.remove(&call.name);
                         if tools::find(&call.name).is_some_and(|t| t.changes) {
                             done.clear(); // what was read before may be different now
                         }
@@ -548,6 +555,9 @@ impl<'a> Turn<'a> {
                             failed.retain(|_, (_, why)| why == gate::SAID_NO);
                         }
                     } else {
+                        let n = in_vain.entry(call.name.clone()).or_default();
+                        *n += 1;
+                        repeats += usize::from(*n > 3); // the same thing with other words, again and again
                         let e = failed.entry(key).or_default();
                         *e = (e.0 + 1, r["error"].as_str().unwrap_or_default().to_owned());
                     }
@@ -577,7 +587,7 @@ impl<'a> Turn<'a> {
         let itself = self.kinds == [Kind::Talk] && !self.model.strong() && route::about_itself(&self.asked);
         let mut text = if itself { brief(text) } else { text.to_owned() }; // small models go on and on, and make things up on the way
         let goal = self.assistant.gate.world.goal(self.session);
-        if let Some(fault) = check::look(&text, &Case { asked: &self.asked, goal: &goal, tools: !self.model.strong() && self.kinds != [Kind::Talk], before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before }) {
+        if let Some(fault) = check::look(&text, &Case { asked: &self.asked, goal: &goal, tools: !self.model.strong() && self.kinds != [Kind::Talk], before: &self.last_answer, ledger: &self.ledger, changed_before: self.changed_before, about_notes: self.kinds == [Kind::Notes] }) {
             if !last {
                 return Err(fault);
             }
