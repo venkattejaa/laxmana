@@ -126,7 +126,8 @@ class Server:
 
 def use_the_server(folder: Path):
     """Asks for an action over the page's own interface, says yes, and sees the result."""
-    mine = folder / "mine"
+    folder, mine = folder / "data", folder / "mine"  # apart, because Laxmana never writes into its own data for a model
+    folder.mkdir()
     mine.mkdir()
     (folder / "config.json").write_text(json.dumps({"roots": [str(mine)]}), encoding="utf-8")
     assert run(SERVER, "--version").stdout.strip() == f"Laxmana {VERSION}"

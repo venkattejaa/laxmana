@@ -140,7 +140,7 @@ def main(argv: list[str]):
         return new_update_key()
     if argv:
         raise SystemExit(__doc__)
-    version = re.search(r'^version = "([\d.]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+    version = re.search(r'^version = "([\d.]+)"', (ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
     key = update_key()
     apk, files = fetched(version)
     if "windows" not in files or not set(files) <= {"windows", "mac"} or not all(version in f["name"] for f in files.values()):

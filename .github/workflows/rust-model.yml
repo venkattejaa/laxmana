@@ -54,9 +54,12 @@ jobs:
           nohup ./llama-server --model ../model.gguf --no-mmproj --host 127.0.0.1 --port 8080 --no-ui --offline --ctx-size 8192 --parallel 1 --cache-ram 512 --reasoning off > ../log.txt 2>&1 &
           for i in $(seq 300); do curl -fs http://127.0.0.1:8080/health > /dev/null && exit 0; sleep 1; done
           tail -50 ../log.txt; exit 1
-      - run: cargo test --locked --lib --no-fail-fast -- --ignored --nocapture --test-threads 1 ${{ matrix.tests }}
+      - run: cargo test --locked --lib --no-fail-fast -- --ignored --nocapture --test-threads 1 ${{ matrix.tests }} 2>&1 | tee ../said.txt
         working-directory: rust
+        shell: bash
         env:
           LAXMANA_TEST_LIVE: ${{ matrix.tests == 'real_live' && '1' || '' }}
       - if: failure()
-        run: tail -60 ~/m/log.txt
+        run: |  # the note on the run can be read without signing in
+          tail -60 ~/m/log.txt
+          echo "::error::$(grep -A 12 "panicked at" said.txt | tail -c 6000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
