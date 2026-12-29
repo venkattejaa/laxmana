@@ -902,14 +902,22 @@ mod tests {
         use crate::tools::Cancel;
 
         fn window(title: &'static str) -> i64 {
+            made(title, false)
+        }
+
+        fn made(title: &'static str, takes_keys: bool) -> i64 {
             let (say, hear) = channel();
             std::thread::spawn(move || unsafe {
                 let make = |class: PCWSTR, text: &str, style: WINDOW_STYLE, ex, y, parent| CreateWindowExW(ex, class, &HSTRING::from(text), style, 10, y, 260, if y == 0 { 220 } else { 28 }, parent, None, None, None).unwrap();
-                let top = make(w!("#32770"), title, WS_POPUP | WS_CAPTION | WS_VISIBLE, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, 0, None);
+                let top = make(w!("#32770"), title, WS_POPUP | WS_CAPTION | WS_VISIBLE, if takes_keys { WS_EX_TOOLWINDOW } else { WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW }, 0, None);
                 let child = WS_CHILD | WS_VISIBLE;
                 make(w!("BUTTON"), "Wi-Fi", child | WINDOW_STYLE(BS_AUTOCHECKBOX as u32), WINDOW_EX_STYLE(0), 10, Some(top));
                 make(w!("STATIC"), "City", child, WINDOW_EX_STYLE(0), 45, Some(top));
-                make(w!("EDIT"), "Delhi", child | WS_BORDER, WINDOW_EX_STYLE(0), 80, Some(top));
+                let field = make(w!("EDIT"), "Delhi", child | WS_BORDER, WINDOW_EX_STYLE(0), 80, Some(top));
+                if takes_keys {
+                    let _ = SetForegroundWindow(top);
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(field));
+                }
                 make(w!("STATIC"), "Secret", child, WINDOW_EX_STYLE(0), 180, Some(top));
                 make(w!("EDIT"), "hunter2", child | WS_BORDER | WINDOW_STYLE(ES_PASSWORD as u32), WINDOW_EX_STYLE(0), 115, Some(top));
                 say.send(top.0 as isize as i64).unwrap();
@@ -941,6 +949,32 @@ mod tests {
             let stopped = Cancel::default();
             stopped.set();
             assert_eq!(system::work_in(&me, steps("turn_off | CheckBox | Wi-Fi").unwrap(), &stopped).unwrap().done, 0);
+        }
+
+        #[test]
+        #[ignore = "takes the keyboard for a moment"]
+        fn real_typing() {
+            use std::sync::Arc;
+            let me = system::describe(made("Test of Kadambari 44", true));
+            std::thread::sleep(Duration::from_millis(500));
+            let dir = tempfile::tempdir().unwrap();
+            let world = Arc::new(crate::tools::World::new(crate::config::Settings::load(dir.path()).unwrap(), Arc::new(crate::store::Store::open(&dir.path().join("a.db")).unwrap())));
+            let job = Job { session: "a".into(), args: Default::default(), world, cancel: Cancel::default() };
+            let exact = |more: &str| json!({"id": me.id, "pid": me.pid, "title": me.title, "more": more});
+            let text = || system::work_in(&me, vec![], &Cancel::default()).unwrap().controls.unwrap();
+            press_key(&job, &exact("home")).map(|_| ()).unwrap();
+            type_text(&job, &exact("New తెలుగు ")).map(|_| ()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(text().contains("New తెలుగు Delhi"), "{}", text());
+            press_key(&job, &exact("shift+end")).map(|_| ()).unwrap();
+            press_key(&job, &exact("delete")).map(|_| ()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!text().contains("Delhi"), "{}", text());
+            made("Test of another window", true);
+            std::thread::sleep(Duration::from_millis(500));
+            let stopped = Job { session: "a".into(), args: Default::default(), world: job.world.clone(), cancel: Cancel::default() };
+            stopped.cancel.set();
+            assert!(type_text(&stopped, &exact("x")).is_err());
         }
 
         #[test]

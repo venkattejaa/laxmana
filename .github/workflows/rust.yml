@@ -35,4 +35,12 @@ jobs:
             rust/target
           key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
       - run: cargo test --locked --no-fail-fast
+      - name: Type into a real window
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo test --locked --lib real_typing -- --ignored --nocapture 2>&1 | tee typing.txt
+          code=${PIPESTATUS[0]}
+          [ $code = 0 ] || echo "::error::$(grep -A 6 "panicked at" typing.txt | head -c 3000 | tr '\r\n' '  ')"
+          exit $code
       - run: cargo clippy --locked --all-targets -- -D warnings

@@ -163,6 +163,30 @@ async fn unsaved_notes_are_really_saved() {
     assert!(p.told(1).contains("- save_unsaved_notes"));
 }
 
+/// What Qwen 3.5 2B did: only the first half, and then a false claim.
+#[tokio::test]
+async fn half_of_a_request_is_sent_back() {
+    let mut p = place(vec![call("read_unsaved_notes", json!({})), text("Here are your unsaved notes:\n1. Shopping list (milk, eggs)\n2. Ideas for the robot arm: use an ESP32"),
+                           text("I have saved your notes to the Documents/Notes folder."), call("save_unsaved_notes", json!({})), text(SAVED)]);
+    let (m, _) = p.say("can you check my unsaved notes and save them?", true).await;
+    assert!(p.files().len() == 2 && m.content == SAVED && m.did.len() == 1, "{m:?}");
+    assert!(p.told(2).contains("Call a tool (save_unsaved_notes) now") && p.told(3).contains("That did not happen."));
+}
+
+/// "Look on the website" opens the one that was named, and does not search for pages about it.
+#[tokio::test]
+async fn the_website_is_opened() {
+    let plan = || text(r#"{"question": "What is the business model?", "searches": ["business model"]}"#);
+    let mut p = place(vec![text("Good to know."), plan(), text("Your models learn from text [1]. Who pays for them?")]);
+    p.say("our site is https://p1.invalid/llm", true).await;
+    let (m, cards) = p.say("bussiness model can you just look on the website for context then we can discuss", true).await;
+    assert!(cards.len() == 1 && cards[0]["tool"] == "read_web_page", "{cards:?}");
+    assert!(m.content.starts_with("Your models learn from text [1]") && m.content.contains("https://p1.invalid/llm"), "{}", m.content);
+    p.then(vec![plan()]);
+    let (m, cards) = p.say("look at the website again", false).await;
+    assert!(cards.len() == 1 && m.content.starts_with("Okay, I did not open the website"), "{}", m.content);
+}
+
 #[tokio::test]
 async fn a_false_claim_never_stands_alone() {
     let mut p = place(vec![text(SAVED), text(SAVED)]);

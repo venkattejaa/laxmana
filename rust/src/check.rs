@@ -151,17 +151,19 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
 
 impl Fault {
     /// For the model, as a message of the program.
-    pub fn hint(&self, ledger: &Ledger) -> String {
+    /// can: the tools at hand that change something.
+    pub fn hint(&self, ledger: &Ledger, can: &[&str]) -> String {
+        let tool = if can.is_empty() || can.len() > 6 { "a tool".to_owned() } else { format!("a tool ({})", can.join(", ")) };
         let text = match self {
             Fault::Promise => "You said what you will do, but you did not call a tool, so nothing happened, and a result that you write yourself is made up. Call the tool now. If you need no tool, give the whole answer.".to_owned(),
             Fault::Claim(words) => {
                 let why = ledger.trouble().map_or("No tool did that.".to_owned(), |(tool, why)| format!("{tool} did not work: {}", crate::gate::start(why, 300)));
-                format!("You wrote: \"{}\" That did not happen. {why} Do it now with a tool, or say plainly that it is not done and why.", crate::gate::start(words, 200))
+                format!("You wrote: \"{}\" That did not happen. {why} Do it now with {tool}, or say plainly that it is not done and why.", crate::gate::start(words, 200))
             }
             Fault::Again => "This is what you said before, and the user was not content with it. Do something else: use a tool, or answer what the new message asks.".to_owned(),
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
             Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
-            Fault::Half => "That is only a part of what the user asked for. Nothing was saved or changed yet, and the user asked for that too. Do it now with a tool. If it is not possible, say so and why.".to_owned(),
+            Fault::Half => format!("That is only a part of what the user asked for. Nothing was saved or changed yet, and the user asked for that too. Do not write that it is done. Call {tool} now. If it is not possible, say so and why."),
             Fault::Tongue => "The user wrote in English, and your answer is in another language. Give the same answer in English. Do not call a tool again for that.".to_owned(),
         };
         format!("<background>\n{text}\n</background>")
@@ -231,7 +233,7 @@ mod tests {
         assert_eq!(fault("I have saved them for you.", &ledger(&[("save_unsaved_notes", true, None)])), None);
         let failed = ledger(&[("save_unsaved_notes", true, Some("the disk is full"))]);
         let f = fault("I have saved them for you.", &failed).unwrap();
-        assert!(f.truth(&failed).unwrap().contains("the disk is full") && f.hint(&failed).contains("save_unsaved_notes did not work"));
+        assert!(f.truth(&failed).unwrap().contains("the disk is full") && f.hint(&failed, &["save_unsaved_notes"]).contains("save_unsaved_notes did not work"));
         let nothing = Ledger::default();
         assert_eq!(look("Yes, I have saved it.", &Case { asked: "did you save it?", goal: "save it", tools: true, before: "", ledger: &nothing, changed_before: true }), None);
         assert!(matches!(fault("I've opened Notepad for you.", &ledger(&[("open_app", false, Some("not installed"))])), Some(Fault::Claim(_))));

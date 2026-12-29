@@ -463,7 +463,8 @@ impl<'a> Turn<'a> {
 
     /// The model and its tools in turn, until it answers. None: a new message came.
     async fn steps(&mut self) -> Result<Option<String>, Trouble> {
-        let (mut steps, mut repeats, mut silent, mut corrected) = (0, 0, 0, false);
+        let (mut steps, mut repeats, mut silent) = (0, 0, 0);
+        let mut corrected: Vec<std::mem::Discriminant<check::Fault>> = vec![]; // one chance for each kind of mistake, and two in all
         let mut failed: HashMap<String, (usize, String)> = HashMap::new(); // exact calls that did not work: how often, and why
         let mut done: Vec<String> = vec![]; // exact calls that worked, and nothing is different since then
         loop {
@@ -496,10 +497,11 @@ impl<'a> Turn<'a> {
                     }
                     continue;
                 }
-                match self.honest(text, corrected) {
+                match self.honest(text, corrected.len() == 2) {
                     Ok(text) => return Ok(Some(text)),
+                    Err(fault) if corrected.contains(&std::mem::discriminant(&fault)) => return Ok(Some(self.honest(text, true).unwrap_or_default())),
                     Err(fault) => {
-                        corrected = true;
+                        corrected.push(std::mem::discriminant(&fault));
                         self.draft("");
                         // "I'll search for it": then the program does.
                         if fault == check::Fault::Promise && !self.model.strong() && self.kinds.contains(&Kind::Web) && ["search", "research", "look", "gather", "find"].iter().any(|w| text.to_lowercase().contains(w)) {
@@ -514,7 +516,8 @@ impl<'a> Turn<'a> {
                             self.kinds = if self.before.is_empty() { vec![Kind::Files, Kind::Web] } else { self.before.clone() }; // it had no tools for what it wanted to do
                         }
                         self.messages.push(Message::assistant(text));
-                        self.messages.push(Message::user(fault.hint(&self.ledger)));
+                        let can: Vec<&str> = tools::everything().filter(|t| t.changes && self.kinds.contains(&t.kind)).map(|t| t.name).collect();
+                        self.messages.push(Message::user(fault.hint(&self.ledger, &can)));
                         continue;
                     }
                 }

@@ -2,7 +2,10 @@
 //!
 //! One approval covers all searches, and the card shows them. The model that writes the answer has no tools, so a page can't make it do anything.
 
+use std::sync::LazyLock;
+
 use futures_util::future::join_all;
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::gate::{NEW_MESSAGE, start};
@@ -103,6 +106,19 @@ fn with_sources(text: &str, pages: &[Page]) -> String {
     format!("{text}{}{}", if named { SOURCES } else { FOUND }, lines.join("\n"))
 }
 
+/// The site that the user means with "look on the website": the last one they named themselves.
+fn site(said: &[String]) -> Option<String> {
+    static THE_SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:the|my|our|your|their|its|that|this) (?:web ?sites?|web ?page|site|home ?page)\b").expect("a fixed pattern"));
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s<>"')\]]+|(?:^|[\s(,:])((?:[a-z0-9-]+\.)+(?:com|org|net|in|io|dev|ai|edu|gov|co|app|info|me|xyz|tech)(?:/[^\s<>"')\]]*)?)"#).expect("a fixed pattern"));
+    let (now, before) = said.split_last()?;
+    if !THE_SITE.is_match(now) || NAMED.is_match(now) {
+        return None;
+    }
+    let m = before.iter().rev().take(8).find_map(|s| NAMED.captures_iter(s).last())?;
+    let one = m.get(1).unwrap_or(m.get(0)?).as_str().trim_end_matches(['.', ',', '!', '?', ';', ':']);
+    Some(if one.contains("://") { one.to_owned() } else { format!("https://{one}{}", if one.contains('/') { "" } else { "/" }) })
+}
+
 /// What the tool gets for one page. It takes only a short text to look for.
 fn reading(url: &str, question: &str) -> Value {
     json!({"url": url, "find": start(question, 200)})
@@ -121,12 +137,30 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
         Some(Err(Trouble::Other(_))) => String::new(), // a model that can't do this small step may still write the answer
         Some(Err(t)) => return Err(t),
     };
-    let (question, searches) = read_plan(&reply, goal, most, must || deep);
-    if searches.is_empty() {
-        return Ok(End::NotNeeded);
-    }
+    let (question, mut searches) = read_plan(&reply, goal, most, must || deep);
     let session = turn.session.to_owned();
     let assistant = turn.assistant;
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let mut pages: Vec<Page> = vec![];
+    if let Some(url) = site(&said) {
+        let r = assistant.gate.run(&session, "read_web_page", &reading(&url, &question), &mut turn.ledger).await;
+        if turn.has_new() {
+            return Ok(End::NewMessage);
+        }
+        match r["error"].as_str() {
+            _ if r["ok"] == true => pages.push(Page { title: text(&r["title"]), url, text: text(&r["text"]) }),
+            Some(NEW_MESSAGE) => return Ok(End::NewMessage),
+            Some(crate::gate::SAID_NO) => return Ok(End::Answer("Okay, I did not open the website. Tell me about it here, or ask something else.".into())),
+            Some(crate::gate::NO_ANSWER) => return Ok(End::Answer("I wanted to open the website and waited for your yes, but it did not come in time. Say \"go ahead\" and I ask again.".into())),
+            _ if searches.is_empty() => searches.push(subject(goal)), // it can't be read, but a search may have it
+            _ => {}
+        }
+    }
+    let own_site = !pages.is_empty();
+    if searches.is_empty() && !own_site {
+        return Ok(End::NotNeeded);
+    }
+    if !own_site {
     let found = assistant.gate.run(&session, "web_search", &json!({"query": searches.join("\n")}), &mut turn.ledger).await;
     if turn.has_new() {
         return Ok(End::NewMessage);
@@ -140,12 +174,12 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
             why => End::Answer(format!("I could not search the web: {why}. Try again in a few minutes. A free key from tavily.com in the settings makes searching more reliable.")),
         });
     }
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-    let mut pages: Vec<Page> = found["results"].as_array().into_iter().flatten().map(|r| Page { title: text(&r["title"]), url: text(&r["url"]), text: text(&r["text"]) }).collect();
+    pages = found["results"].as_array().into_iter().flatten().map(|r| Page { title: text(&r["title"]), url: text(&r["url"]), text: text(&r["text"]) }).collect();
+    }
 
     // The searches gave parts of the pages. For a research, or if that is little, the best pages are read as a whole, all at the same time.
     let little = pages.iter().map(|p| p.text.len()).sum::<usize>() < 1500;
-    if deep || little {
+    if !own_site && (deep || little) {
         let mut next = 0..pages.len().min(READ);
         for _ in 0..2 { // some sites let no program in. Then the pages after them get a turn
             let reads = pages[next.clone()].iter().map(|p| {
@@ -180,7 +214,11 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
         left = left.saturating_sub(context::tokens(&pages[i].text) + head);
     }
 
-    let messages = writing(&question, goal, &pages, deep, &today, &owner, &had);
+    let mut messages = writing(&question, goal, &pages, deep, &today, &owner, &had);
+    if own_site && let Some(m) = messages.last_mut() {
+        let earlier: Vec<String> = said.iter().rev().skip(1).take(4).rev().map(|s| format!("- {}", start(&s.split_whitespace().collect::<Vec<_>>().join(" "), 200))).collect();
+        m.text += &format!("\n\nThe page is the website that the user named. What the user wrote before, oldest first:\n{}\nIf the website is the user's own, speak of it as theirs: \"your robots\", not \"their robots\". End with one useful question or idea of your own that goes on with what the user wants to talk about.", earlier.join("\n"));
+    }
     let words: Vec<Words> = pages.iter().map(|p| Words::of(&format!("{} {} {}", p.title, p.url, p.text))).collect();
     let (mut answer, mut best) = (String::new(), None::<proof::Checked>);
     for again in [false, true] {
@@ -249,6 +287,18 @@ mod tests {
         let tool = crate::tools::find("read_web_page").unwrap();
         for q in ["short".to_owned(), "a long question ".repeat(100), "తెలుగు ప్రశ్న ".repeat(100)] {
             assert!(tool.arguments(&reading("https://a.example/", &q)).is_ok(), "{q}");
+        }
+    }
+
+    #[test]
+    fn the_website_that_the_user_named() {
+        let of = |said: &[&str]| site(&said.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+        let real = "bussiness model can you just look on the website for context then we can discuss\\";
+        assert_eq!(of(&["can you help me work on my own company", "we are just vyuhrobotics.in other is not ours", real]).as_deref(), Some("https://vyuhrobotics.in/"));
+        assert_eq!(of(&["see https://a.example/shop?x=1.", "what does the site sell"]).as_deref(), Some("https://a.example/shop?x=1"));
+        assert_eq!(of(&["a.com and then b.com/x", "check my website"]).as_deref(), Some("https://b.com/x"));
+        for none in [&["check my website"][..], &["we are a.com", "which is the best website for shoes"], &["mail me at me@a.com", "look at the site"], &["we are a.com", "compare the website b.com"], &["we are a.com", "what is the weather"]] {
+            assert_eq!(of(none), None, "{none:?}");
         }
     }
 

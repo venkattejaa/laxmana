@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.4.1 (not released yet)
+## 0.4.1 (29 December 2026)
+
+Open **About** and press **Update now**.
 
 What the Python version could do and 0.4.0 could not:
 
 - **Work inside other apps** (Windows). Laxmana lists the open windows, reads what is in one, presses its buttons, fills in its fields, types and
-  presses keys. You see the exact window and every step before anything happens, and Esc or **Stop** ends it. Terminals, code editors, password
+  presses keys. You see the exact window and every step before anything happens (in autonomous mode it goes ahead), and Esc or **Stop** ends it. Terminals, code editors, password
   managers and Laxmana's own page stay off limits. On Linux with X11 it can list windows, type and press keys.
 - **Python scripts**, with the Python that is on your computer.
 - **Notifications** of the system. Reminders use them too, so you see one when Laxmana's window is closed.
@@ -13,7 +15,8 @@ What the Python version could do and 0.4.0 could not:
 - `import-keys` and `serve --lan` in the terminal.
 
 Also better: if you ask for two things, such as "check my notes and save them", and a small model does only the first, Laxmana sends it back for the
-rest. If it still doesn't do it, the answer says so.
+rest. If it still doesn't do it, the answer says so. And "look on the website" opens the website you named in the chat, instead of searching for
+pages about it.
 
 ## 0.4.0 (29 December 2026)
 
