@@ -321,7 +321,7 @@ pub async fn serve(s: Arc<Laxmana>, listener: tokio::net::TcpListener, stop: imp
 // ---------------------------------------------------------------- what is going on
 
 async fn status(State(s): App, Extension(you): Extension<You>) -> Json<Value> {
-    let mut names: Vec<&str> = tools::all().iter().map(|t| t.name).collect();
+    let mut names: Vec<&str> = tools::everything().map(|t| t.name).collect();
     names.sort_unstable();
     Json(json!({"you": {"name": you.name, "owner": you.owner}, "version": env!("CARGO_PKG_VERSION"), "autonomous": s.world().settings().autonomous, "model": services::describe(&s.world().settings()), "tools": names,
         "phone_access": s.lan.read().unwrap_or_else(|e| e.into_inner()).is_some(), "busy": s.assistant.busy_chats(), "voice": crate::voice::describe(&s.world().settings())}))

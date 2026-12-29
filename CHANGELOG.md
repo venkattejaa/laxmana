@@ -1,9 +1,20 @@
 # Changelog
 
+## 0.4.1 (not released yet)
+
+What the Python version could do and 0.4.0 could not:
+
+- **Work inside other apps** (Windows). Laxmana lists the open windows, reads what is in one, presses its buttons, fills in its fields, types and
+  presses keys. You see the exact window and every step before anything happens, and Esc or **Stop** ends it. Terminals, code editors, password
+  managers and Laxmana's own page stay off limits. On Linux with X11 it can list windows, type and press keys.
+- **Python scripts**, with the Python that is on your computer.
+- **Notifications** of the system. Reminders use them too, so you see one when Laxmana's window is closed.
+- **Your own tools** in `tools.json`. The file is the same as before.
+- `import-keys` and `serve --lan` in the terminal.
+
 ## 0.4.0 (29 December 2026)
 
-On Windows, open **About** and press **Update now**. Your chats, settings, memory and paired phones stay. **The file for Macs
-comes later**, when it has been tried on one. Windows may ask once more whether phones may connect, because the program is a new one.
+Open **About** and press **Update now**. Your chats, settings, memory and paired phones stay. Windows may ask once more whether phones may connect, because the program is a new one.
 
 **Laxmana is written anew, in Rust.** One small program takes the place of a whole Python with its packages. The window, the page and
 the phone app are the same.

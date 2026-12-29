@@ -47,6 +47,41 @@ fn known() -> Vec<Service> {
     ]
 }
 
+/// The built-in service that the name of a key belongs to, such as nvidia for NVIDIA_NIM_KEY_3.
+pub fn owner_of(name: &str) -> Option<String> {
+    let numbered = |key: &str| name.strip_prefix(key.trim_end_matches("_1")).and_then(|r| r.strip_prefix('_')).is_some_and(|n| (1..=2).contains(&n.len()) && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()));
+    known().into_iter().find(|s| s.key == name || numbered(&s.key)).map(|s| s.id)
+}
+
+/// The names and values of these keys in an old .env, and nothing else from it.
+pub fn keys_in(text: &str) -> Vec<(String, String)> {
+    static LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:export\s+)?(\w+)\s*=\s*(.*?)\s*$").expect("a fixed pattern"));
+    text.trim_start_matches('\u{feff}').lines().filter_map(|l| LINE.captures(l)).filter(|c| owner_of(&c[1]).is_some())
+        .map(|c| (c[1].to_owned(), c[2].trim_matches(['"', '\'']).to_owned())).filter(|(_, v)| !v.is_empty()).collect()
+}
+
+/// Copies them into the system's password store, and remembers which there are. Gives their names, never a value.
+pub fn import(s: &mut Settings, text: &str) -> Result<Vec<String>, String> {
+    let found = keys_in(text);
+    for (name, key) in &found {
+        vault::save(name, key)?;
+    }
+    let names: Vec<String> = found.into_iter().map(|(n, _)| n).collect();
+    remember(s, &names);
+    s.save(&["keys"]).map_err(|e| e.to_string())?;
+    Ok(names)
+}
+
+fn remember(s: &mut Settings, names: &[String]) {
+    for name in names {
+        let Some(id) = owner_of(name) else { continue };
+        let known = s.keys.entry(id).or_default();
+        if !known.contains(name) {
+            known.push(name.clone());
+        }
+    }
+}
+
 /// The services above and the ones the user added.
 pub fn all(s: &Settings) -> Vec<Service> {
     static OWN: LazyLock<Regex> = LazyLock::new(|| Regex::new("^own-[a-z0-9-]{1,60}$").expect("a fixed pattern"));
@@ -162,6 +197,19 @@ pub fn describe(s: &Settings) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_from_an_old_env_file() {
+        let found = keys_in("\u{feff}# mine\nexport NVIDIA_NIM_KEY_3=\"a b\"\nNVIDIA_NIM_KEY_1 = one \nSUDO_PASSWORD=never\nGROQ_API_KEY=\nGROQ_API_KEY_2='two'\nGROQ_API_KEY_X=no\nGROQ_API_KEY_0=no\n");
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(found, [pair("NVIDIA_NIM_KEY_3", "a b"), pair("NVIDIA_NIM_KEY_1", "one"), pair("GROQ_API_KEY_2", "two")]);
+        let mut s = Settings::default();
+        let names: Vec<String> = found.into_iter().map(|(n, _)| n).collect();
+        remember(&mut s, &names);
+        remember(&mut s, &names);
+        assert_eq!(key_names(&s, &find(&s, "nvidia").unwrap()), ["NVIDIA_NIM_KEY_1", "NVIDIA_NIM_KEY_3"]);
+        assert_eq!(key_names(&s, &find(&s, "groq").unwrap()), ["GROQ_API_KEY", "GROQ_API_KEY_2"]);
+    }
 
     #[test]
     fn own_services_need_a_plain_https_address() {

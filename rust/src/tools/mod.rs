@@ -7,8 +7,10 @@ pub mod apps;
 pub mod commands;
 pub mod desktop;
 pub mod files;
+pub mod inside;
 pub mod little;
 pub mod notes;
+pub mod own;
 pub mod pages;
 pub mod search;
 pub mod system;
@@ -64,9 +66,9 @@ impl Kind {
             Kind::Web => "search the internet, research a topic, news, prices, weather, read a web page, play a video or music",
             Kind::Files => "find, read, write, change or delete the user's files and folders",
             Kind::Notes => "notes in the Notepad app that are open and not saved yet",
-            Kind::Apps => "open, close or use a program or a window",
-            Kind::Computer => "how the computer is doing, why it is slow, settings, volume, clipboard, screenshot, commands",
-            Kind::Reminders => "remind the user later, timers",
+            Kind::Apps => "open or close a program, see which windows are open, read, click or type in the window of an app",
+            Kind::Computer => "how the computer is doing, why it is slow, settings, volume, clipboard, screenshot, commands, Python scripts",
+            Kind::Reminders => "remind the user later, timers, show a notification",
             Kind::Memory => "remember a fact about the user, or what is known about them",
         }
     }
@@ -222,6 +224,8 @@ pub enum Step<T> {
     Here(fn(&Job, &Value) -> T),
     /// Waits for the network or for a program.
     Waits(fn(Arc<Job>, Value) -> BoxFuture<'static, T>),
+    /// Made while the program runs, from the user's own tools.
+    Made(Box<dyn Fn(Arc<Job>, Value) -> BoxFuture<'static, T> + Send + Sync>),
 }
 
 impl<T: Send + 'static> Step<T> {
@@ -232,6 +236,7 @@ impl<T: Send + 'static> Step<T> {
                 tokio::task::spawn_blocking(move || f(&job, &exact)).await.map_err(|_| "this step crashed".to_owned())
             }
             Step::Waits(f) => Ok(f(job, exact).await),
+            Step::Made(f) => Ok(f(job, exact).await),
         }
     }
 }
@@ -314,7 +319,7 @@ impl Tool {
     }
 }
 
-/// All tools of this computer.
+/// All tools that Laxmana brings.
 pub fn all() -> &'static [Tool] {
     static ALL: std::sync::LazyLock<Vec<Tool>> = std::sync::LazyLock::new(|| {
         let mut all = vec![];
@@ -322,6 +327,7 @@ pub fn all() -> &'static [Tool] {
         all.extend(web::tools());
         all.extend(notes::tools());
         all.extend(apps::tools());
+        all.extend(inside::tools());
         all.extend(system::tools());
         all.extend(desktop::tools());
         all.extend(commands::tools());
@@ -331,8 +337,17 @@ pub fn all() -> &'static [Tool] {
     &ALL
 }
 
-pub fn find(name: &str) -> Option<&'static Tool> {
+fn built_in(name: &str) -> Option<&'static Tool> {
     all().iter().find(|t| t.name == name)
+}
+
+/// With the user's own.
+pub fn everything() -> impl Iterator<Item = &'static Tool> {
+    all().iter().chain(own::all())
+}
+
+pub fn find(name: &str) -> Option<&'static Tool> {
+    everything().find(|t| t.name == name)
 }
 
 /// Words that are close to a name, for an error that helps: the longest common part first.
@@ -365,7 +380,7 @@ mod tests {
         }
         for k in &Kind::ALL[1..] {
             let n = all().iter().filter(|t| t.kind == *k).count();
-            assert!((1..=9).contains(&n), "{}: {n} tools", k.name());
+            assert!((1..=10).contains(&n), "{}: {n} tools", k.name());
         }
     }
 

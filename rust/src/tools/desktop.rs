@@ -23,8 +23,44 @@ pub fn tools() -> Vec<Tool> {
         t("media_control", "Control the music or video that is playing now.", vec![needs("action", "play, pause, next, previous or stop", 20)], false, Step::Here(plan_media), Step::Waits(|j, e| media(j, e).boxed())),
         Tool { outside: true, ..t("read_clipboard", "Read the text that the user copied.", vec![], false, Step::Here(plan_read), Step::Waits(|j, e| read_clipboard(j, e).boxed())) },
         Tool { note: "Replaces what is on the clipboard now.", ..t("copy_to_clipboard", "Put a text on the clipboard, so that the user can paste it.", vec![needs("text", "the text", 20_000)], true, Step::Here(as_given), Step::Waits(|j, e| copy(j, e).boxed())) },
+        Tool { kind: Kind::Reminders, ..t("notify", "Show a notification on the screen now. For later, use set_reminder.", vec![needs("title", "a few words", 100), needs("message", "the text", 500)], false, Step::Here(as_given),
+          Step::Waits(|_, e| async move { notify(e["title"].as_str().unwrap_or_default(), e["message"].as_str().unwrap_or_default()).await?; did(json!({}), "Showed a notification") }.boxed())) },
         Tool { outside: true, ..t("look_at_screen", "Take a screenshot and look at it.", vec![], true, Step::Here(plan_look), Step::Waits(|j, e| look(j, e).boxed())) },
     ]
+}
+
+/// A message of the system, also when Laxmana's window is closed.
+#[cfg(windows)]
+pub async fn notify(title: &str, message: &str) -> Result<(), String> {
+    if std::env::var_os("LAXMANA_TEST_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::core::HSTRING;
+    let safe = |t: &str| t.chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let xml = format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>", safe(title), safe(message));
+    let show = || -> windows::core::Result<()> {
+        let doc = XmlDocument::new()?;
+        doc.LoadXml(&HSTRING::from(xml))?;
+        // Windows shows them only for programs that it knows. This one is on every Windows.
+        let app = HSTRING::from(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe");
+        ToastNotificationManager::CreateToastNotifierWithId(&app)?.Show(&ToastNotification::CreateToastNotification(&doc)?)
+    };
+    show().map_err(|e| format!("Windows did not show it ({})", e.message()))
+}
+
+#[cfg(not(windows))]
+pub async fn notify(title: &str, message: &str) -> Result<(), String> {
+    if std::env::var_os("LAXMANA_TEST_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    if cfg!(target_os = "macos") {
+        // The word "show" ends osascript's own options, so a title like -e can't become AppleScript.
+        must(&["osascript", "-e", "on run argv", "-e", "display notification (item 3 of argv) with title (item 2 of argv)", "-e", "end run", "show", title, message], 15).await
+    } else {
+        must(&["notify-send", "--", title, message], 15).await
+    }.map(|_| ())
 }
 
 /// A program that has to work. Its output is the result.
@@ -485,6 +521,12 @@ mod windows_only {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "shows a notification"]
+    async fn a_real_notification() {
+        notify("Laxmana test", "A <test> & \"nothing\" else").await.unwrap();
+    }
 
     #[test]
     fn levels_as_people_and_models_write_them() {

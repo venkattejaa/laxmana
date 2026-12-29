@@ -13,6 +13,9 @@ pub async fn run(a: Arc<Assistant>) {
     loop {
         match a.store.deliver_due(now(), in_words) { // now they are also in the main chat
             Ok(due) => for text in due {
+                if let Err(e) = crate::tools::desktop::notify("Reminder", &text).await { // the window may be closed
+                    eprintln!("a reminder could not be shown by the system: {e}");
+                }
                 a.bus.send(json!({"type": "notice", "alert": true, "detail": text}));
             },
             Err(e) => eprintln!("reminders could not be read: {e}"),

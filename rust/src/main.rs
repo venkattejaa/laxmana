@@ -9,29 +9,35 @@ use laxmana::{clock, tools};
 
 const HELP: &str = "Laxmana, a personal assistant that runs on your computer.
 
-laxmana serve [--data FOLDER] [--port NUMBER] [--open]
+laxmana serve [--data FOLDER] [--port NUMBER] [--open] [--lan [ADDRESS]]
+    --lan: also allow paired phones, at this address or the likely one. The page can do this too, under Pair phone
+laxmana import-keys FILE [--data FOLDER]
+    copies the API keys of the known services from an old .env into the system's password store
 laxmana --version";
 
 struct Start {
     data: PathBuf,
     port: Option<u16>,
     open: bool,
+    /// Phone access from the start: an address, or "" for the likely one.
+    lan: Option<String>,
     /// Laxmana.exe or Laxmana.app started this (packaging/). They read what is printed: LINK, WAITING, UPDATE and ERROR.
     launcher: bool,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
     match args.next().as_deref() {
         Some("--version") => println!("Laxmana {}", env!("CARGO_PKG_VERSION")),
         Some("serve") => {
-            let mut s = Start { data: usual_data_dir(), port: None, open: false, launcher: false };
+            let mut s = Start { data: usual_data_dir(), port: None, open: false, lan: None, launcher: false };
             while let Some(a) = args.next() {
                 match a.as_str() {
                     "--data" => s.data = PathBuf::from(args.next().context("--data needs a folder")?),
                     "--port" => s.port = Some(args.next().and_then(|p| p.parse().ok()).context("--port needs a number")?),
                     "--open" => s.open = true,
+                    "--lan" => s.lan = Some(args.next_if(|a| !a.starts_with("--")).unwrap_or_default()),
                     "--launcher" => s.launcher = true,
                     other => bail!("{other} is not known.\n\n{HELP}"),
                 }
@@ -46,6 +52,17 @@ async fn main() -> Result<()> {
                 }
                 return Err(e);
             }
+        }
+        Some("import-keys") => {
+            let file = args.next().context("import-keys needs the .env file")?;
+            let data = match (args.next().as_deref(), args.next()) {
+                (None, _) => usual_data_dir(),
+                (Some("--data"), Some(folder)) => PathBuf::from(folder),
+                _ => bail!("{HELP}"),
+            };
+            let text = String::from_utf8_lossy(&std::fs::read(&file).with_context(|| format!("{file} can't be read"))?).into_owned();
+            let names = laxmana::services::import(&mut Settings::load(&data)?, &text).map_err(anyhow::Error::msg)?;
+            println!("Saved to the system's password store: {}", if names.is_empty() { "nothing found".into() } else { names.join(", ") });
         }
         _ => println!("{HELP}"),
     }
@@ -151,8 +168,14 @@ async fn run(s: Start) -> Result<()> {
     if s.launcher {
         background.push(tokio::spawn(tell_launcher(laxmana.clone())));
     }
-    let l = laxmana.clone();
-    background.push(tokio::spawn(async move { println!("Phone access: {}", start_phones(&l).await) }));
+    if let Some(address) = &s.lan {
+        laxmana.phones.open(&laxmana, address).await.map_err(|e| anyhow::anyhow!("Phone access is not possible: {e}"))?;
+        laxmana.phones.follow(&laxmana);
+        println!("Phone access: {}", phone_url(&laxmana));
+    } else {
+        let l = laxmana.clone();
+        background.push(tokio::spawn(async move { println!("Phone access: {}", start_phones(&l).await) }));
+    }
     if s.open && let Err(why) = tools::apps::open_link(&link) {
         println!("No browser could be started ({why}), so open the link yourself.");
     }
@@ -162,6 +185,10 @@ async fn run(s: Start) -> Result<()> {
     laxmana.engine.stop().await; // gives the memory back
     Ok(())
 }
+fn phone_url(laxmana: &Laxmana) -> String {
+    laxmana.lan.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.url.clone()).unwrap_or_default()
+}
+
 /// If it was on the last time. Without a network it waits for one.
 async fn start_phones(laxmana: &Arc<Laxmana>) -> String {
     let settings = laxmana.assistant.gate.world.settings();
@@ -171,7 +198,7 @@ async fn start_phones(laxmana: &Arc<Laxmana>) -> String {
     match laxmana.phones.open(laxmana, &settings.phone_address).await {
         Ok(_) => {
             laxmana.phones.follow(laxmana);
-            laxmana.lan.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.url.clone()).unwrap_or_default()
+            phone_url(laxmana)
         }
         Err(why) => {
             laxmana.phones.wait_for(laxmana, &settings.phone_address).await;

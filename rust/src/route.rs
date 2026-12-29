@@ -37,16 +37,17 @@ macro_rules! patterns {
 }
 
 patterns! {
-    REMINDERS = r"\b(remind(er|ers)?|timer|alarm|wake me)\b|\b(do not|don't|dont) let me forget\b|\b(tell|ping|call|alert|nudge|notify) me (again )?((in|after) .{1,12}\b(sec(ond)?|min(ute)?|hour|hr|day)s?|at \d)\b";
+    REMINDERS = r"\b(remind(er|ers)?|timer|alarm|wake me|(show|send) (me )?(a |an )?(test )?notification)\b|\b(do not|don't|dont) let me forget\b|\b(tell|ping|call|alert|nudge|notify) me (again )?((in|after) .{1,12}\b(sec(ond)?|min(ute)?|hour|hr|day)s?|at \d)\b";
     MEMORY = r"\b(remember (that|this|my|i|me)|(know|remember|saved) about me|forget (that|my|what)|keep (that|this|it) in mind)\b";
     NOTES = r"\bunsaved\b|\bnotes?\b.{0,40}\b(in|from|on|of) (the |my )?(windows )?notepad\b|\bnotepad\b.{0,30}\b(notes?|tabs?|text|says?|written|save)\b|\b(read|check|save|see)\b.{0,30}\bnotepad\b";
     OPEN = r"\b(?:open|launch|close|quit|exit)\s+(?:up\s+)?(?:(?:the|my|a|an|this|that)\s+)?(.{1,80})";
+    INSIDE = r"\bclick (?:on )?(?:the|that|this)\b|^\W*(?:(?:please|pls|hey|bro|can you|could you|now|then|laxmana)\W+)*(?:click (?:on )?\w+ .{0,60}\b(?:in|on)\b|type .{1,200}\b(?:in|into) (?:the |my )?\w+)|\band type\b|\bpress (?:enter|esc(?:ape)?|tab|ctrl|alt|shift|f\d{1,2})\b|\bpress the .{1,40}\b(?:button|key)\b|\b(?:which|what) (?:\w+ )?windows (?:are|do i have) (?:\w+ )?open\b|\b(?:list|show)(?: me)?(?: all)?(?: the| my)? open windows\b|\blist (?:all )?(?:the |my )?windows\W*$|\bread (?:the |my )?[\w.-]+ window\b|\b(?:what is|what's) in (?:the |my )?(?:[\w.-]+ ){1,3}window\b|\bfill (?:in |out )?(?:the|this|that) (?:\w+ )?form\b";
     LINK = r"https?://|\bwww\.|\b[\w-]+\.(?:com|org|net|in|io|dev|ai|edu|gov|co|app|info)\b";
     SITE = r"\b(websites?|web ?(page|site)s?|youtube|gmail|browser tab)\b";
     WEB = r"\b(research|google|internet|online|(on|in|from) the web|web search|news|weather|forecast|temperature (in|outside)|(price|cost) of|how much (is|does|are)|stock price|exchange rate|latest|release date|who won|score|search (for|about|on|up)|should i (buy|get)|best .{1,40} (under|below)|(under|below) \d[\d,]* ?(k|rs|rupees|dollars|lakhs?|inr)|rain(ing)? .{0,40}(today|tomorrow|tonight)|look(ing)? (it |this |that )?up|play (me )?(a |an |the |some )?(song|video|music|track)|song|trailer)\b";
     FILES = r"\b(files?|folders?|director(y|ies)|documents|downloads|on my desktop|project folder)\b";
     FILE_NAME = r"\b([\w-]+)\.(txt|md|pdf|docx?|xlsx?|pptx?|csv|json|py|js|jsx|ts|tsx|html|css|rs|java|cpp|kt|log|png|jpe?g|zip|ini|ya?ml|toml|bat|ps1|sh)\b";
-    COMPUTER = r"\b(battery|lag(s|gy|ging)?|ram|cpu|processor|disk( space)?|storage|(lock|unlock) (the |my )?(screen|laptop|computer|pc)|(laptop|computer|pc|system)\b.{0,30}\b(slow|hot|heat\w*|freez\w*|hang\w*|status|doing|specs?)|slow.{0,30}\b(laptop|computer|pc|system)|(run|execute) .{0,30}\bcommands?|terminal|powershell|volume|brightness|screenshot|clipboard|shut ?down|restart|install|uninstall|(un)?mute|louder|quieter|fans? .{0,25}(loud|noisy|noise|spinning))\b";
+    COMPUTER = r"\b(battery|lag(s|gy|ging)?|ram|cpu|processor|disk( space)?|storage|(lock|unlock) (the |my )?(screen|laptop|computer|pc)|(laptop|computer|pc|system)\b.{0,30}\b(slow|hot|heat\w*|freez\w*|hang\w*|status|doing|specs?)|slow.{0,30}\b(laptop|computer|pc|system)|(run|execute) .{0,30}\b(commands?|scripts?|python)|terminal|powershell|volume|brightness|screenshot|clipboard|shut ?down|restart|install|uninstall|(un)?mute|louder|quieter|fans? .{0,25}(loud|noisy|noise|spinning))\b";
     HELLO = r"^(hi+|hey+|hello+|yo|namaste|thanks?( you)?( so much| a lot)?|thx|good (morning|evening|night|afternoon)|bye|how are you( doing)?|cool|nice|great|awesome|lol)( (bro|man|dude|there|laxmana|buddy|again|today|and|hi|hello|how are you))*[\s!.?,]*$";
     CORRECTION = r"\b(not what i (meant|mean|asked|said|want(ed)?)|i (meant|mean|said|asked|wanted)|i was (asking|talking)|(that's|thats|that is|you are|you're) (wrong|not)|wrong (one|app|file|thing)|like see|you (didn't|did not|don't|did say|misunderst\w+)|not (this|that|it))\b";
     OFFER = r"(?i)\b(would you like me to|do you want me to|shall i|should i|want me to|may i|can i go ahead)\b";
@@ -90,6 +91,7 @@ fn kinds_in(low: &str) -> Vec<Kind> {
     if let Some(m) = OPEN.captures(low) {
         add(Kind::Apps, !notes && !file && !LINK.is_match(&m[1]) && !SITE.is_match(&m[1]));
     }
+    add(Kind::Apps, INSIDE.is_match(low));
     out
 }
 
@@ -253,7 +255,7 @@ mod tests {
     #[test]
     fn clear_requests() {
         for (said, kinds) in [
-            ("open notepad", vec![Apps]), ("can you close chrome?", vec![Apps]), ("open youtube.com", vec![Web]), ("open my downloads folder", vec![Files]), ("open the file notes.txt", vec![Files]),
+            ("open notepad", vec![Apps]), ("which windows are open?", vec![Apps]), ("click the Save button in the Paint window", vec![Apps]), ("type hello into notepad", vec![Apps]), ("press ctrl+s in word", vec![Apps]), ("what's in the settings window", vec![Apps]), ("list my open windows", vec![Apps]), ("open notepad and type hello", vec![Apps]), ("run this python script", vec![Computer]), ("show a notification", vec![Reminders]), ("can you close chrome?", vec![Apps]), ("open youtube.com", vec![Web]), ("open my downloads folder", vec![Files]), ("open the file notes.txt", vec![Files]),
             ("what's the weather in Hyderabad", vec![Web]), ("latest news about ISRO", vec![Web]), ("play a song by Anirudh", vec![Web]), ("read https://example.org/a", vec![Web]),
             ("remind me to call mom at 6", vec![Reminders]), ("set a timer for 10 minutes", vec![Reminders]), ("why is my laptop so slow", vec![Computer]), ("how much battery is left", vec![Computer]),
             ("remember that I like tea", vec![Memory]), ("delete old.txt", vec![Files]), ("find the folder with my photos", vec![Files]), ("hi", vec![Talk]), ("thanks bro!", vec![Talk]), ("hey laxmana how are you", vec![Talk]),
@@ -264,7 +266,8 @@ mod tests {
         ] {
             assert_eq!(first(said), kinds, "{said}");
         }
-        for unclear in ["What is the capital of France?", "what is node.js", "tell me about yourself", "make it shorter", "use your tools and find my resume", "why don't you just save them", "are you able to find my resume", "what can you do with eggs", "tell me in short what happened", "write a poem and save it"] {
+        for unclear in ["What is the capital of France?", "what is node.js", "tell me about yourself", "make it shorter", "use your tools and find my resume", "why don't you just save them", "are you able to find my resume", "what can you do with eggs", "tell me in short what happened", "write a poem and save it",
+            "what version of windows do i have", "which windows is better", "how big is the context window", "what type of fuel goes into a jet engine", "what is click bait", "read about the context window", "how do I clean windows"] {
             assert!(clear(unclear, &none(), "").is_none(), "{unclear}");
         }
     }

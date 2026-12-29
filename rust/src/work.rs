@@ -313,7 +313,16 @@ impl<'a> Turn<'a> {
                 },
             }
         };
+        let mut route = route;
         let world = &self.assistant.gate.world;
+        if let Err(why) = tools::own::refresh(&world.settings().data_dir) {
+            self.assistant.bus.send(json!({"type": "notice", "alert": true, "detail": why}));
+        }
+        if tools::own::named_in(&text) && !route.kinds.contains(&Kind::Computer) {
+            route.kinds.retain(|k| *k != Kind::Talk);
+            route.kinds.insert(0, Kind::Computer);
+            route.search = None;
+        }
         world.goals.lock().unwrap_or_else(|e| e.into_inner()).insert(self.session.into(), route.goal.clone());
         if route.kinds != [Kind::Talk] {
             let kinds = if self.model.strong() { vec![] } else { route.kinds.iter().map(|k| k.name().to_owned()).collect() };
@@ -427,7 +436,7 @@ impl<'a> Turn<'a> {
     /// Only the tools for this kind of request. A small model chooses badly among thirty.
     fn tools(&self) -> Vec<Value> {
         let autonomous = self.assistant.gate.world.settings().autonomous;
-        let mut out: Vec<Value> = tools::all().iter().filter(|t| self.kinds.contains(&t.kind)).map(|t| t.for_model(autonomous)).collect();
+        let mut out: Vec<Value> = tools::everything().filter(|t| self.kinds.contains(&t.kind)).map(|t| t.for_model(autonomous)).collect();
         let others: Vec<Kind> = Kind::ALL[1..].iter().copied().filter(|k| !self.kinds.contains(k)).collect();
         if !others.is_empty() {
             let about: Vec<String> = others.iter().map(|k| format!("{} ({})", k.name(), k.about())).collect();
@@ -445,7 +454,7 @@ impl<'a> Turn<'a> {
                     self.kinds.push(k);
                     self.messages[0] = Message::system(self.system(self.messages.iter().any(|m| !m.pictures.is_empty())));
                 }
-                let names: Vec<&str> = tools::all().iter().filter(|t| t.kind == k).map(|t| t.name).collect();
+                let names: Vec<&str> = tools::everything().filter(|t| t.kind == k).map(|t| t.name).collect();
                 json!({"ok": true, "note": format!("You have these tools now: {}. Call the one you need.", names.join(", "))})
             }
             _ => json!({"ok": false, "error": "kind must be one of: web, files, notes, apps, computer, reminders, memory"}),

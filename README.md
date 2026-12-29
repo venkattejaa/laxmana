@@ -210,7 +210,7 @@ computer is never replaced by a cloud unless you add one. Keys of the same accou
 more than a second key. Please keep to each service's own rules about accounts.
 
 Answers appear while the model writes them, and **Stop** ends one early. The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
-With the Python version, you can copy keys from an existing `.env` file: run `uv run python -m laxmana import-keys path/to/.env`. It takes the keys of the services above,
+You can copy keys from an existing `.env` file: in the folder `rust`, run `cargo run --release -- import-keys path/to/.env`. It takes the keys of the services above,
 also numbered ones such as `NVIDIA_NIM_KEY_2` and `GROQ_API_KEY_3`, and nothing else.
 
 ## Pictures and videos
@@ -269,7 +269,7 @@ writes down what you say, and **Menu** has reading answers aloud. Both use what 
 phone's own offline speech. Android's online speech service is used only if you choose it. The app reconnects by itself, also
 when the laptop's address has changed and the network can find the laptop by its name. If not, pair again.
 
-In the Python version, `uv run python -m laxmana serve --lan` does the same without a screen, and `--lan 192.168.1.20` picks the address.
+Without a screen, `laxmana serve --lan` in a terminal does the same, and `--lan 192.168.1.20` picks the address.
 
 ## Build the apps
 
@@ -282,20 +282,20 @@ On your own computer, `python packaging/build.py` makes the Windows
 installer (with Rust and [Inno Setup](https://jrsoftware.org/isinfo.php)) or the Mac app (with Rust and Xcode's command line tools). For the phone app you need JDK 17,
 Gradle 9.6.0 and the Android SDK. `android/build.ps1` builds it on Windows and shows where it expects them.
 
-## Add your own tools (Python version only, for now)
+## Add your own tools
 
-Create `data/tools.json`. It is re-read when it changes, with no restart:
+Create `tools.json` in Laxmana's data folder. It is re-read when it changes, with no restart:
 
 ```json
 [{ "name": "git_status", "description": "Show changes in a git repository",
    "params": { "folder": 500 }, "run": ["git", "-C", "{folder}", "status", "--short"] }]
 ```
 
-The number is the longest value allowed. Each item in `run` is passed as one argument and no shell reads it.
-These tools always ask for approval and show the exact command line. A mistake in the file is reported
+Ask for one by its name, like "git status of my project folder". The number is the longest value allowed. Each item in `run` is passed as one argument and no shell reads it.
+These tools always ask for approval, unless you turned on autonomous mode, and show the exact command line. A mistake in the file is reported
 in the chat and the whole file is ignored.
 
-## Work inside other apps (Windows, Python version only, for now)
+## Work inside other apps (Windows)
 
 With an AI model connected, ask for something like "in the Settings window, show me where Bluetooth is" or
 "fill in this form". You see the exact steps and the exact window before anything happens. Hold Esc or press
