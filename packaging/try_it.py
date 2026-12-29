@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -330,7 +331,7 @@ def follows_the_python_version(key):
     old = [PYTHON, "-E", "-s", "-B", "-X", "utf8", INSIDE / "app" / "start.py"]
     r = run(*old[:-1], "-c", f"import sys; sys.path.insert(0, {str(INSIDE / 'app')!r}); from pathlib import Path; from laxmana.store import Store; "
             f"p = Path({str(DATA)!r}); p.mkdir(parents=True, exist_ok=True); s = Store(p / 'laxmana.db'); "
-            "s.db.execute(\"INSERT INTO memory VALUES('Likes masala dosa')\"); s.db.commit(); s.close()")
+            "s._db.execute(\"INSERT INTO memory VALUES('Likes masala dosa')\"); s._db.commit(); s.close()")
     assert r.returncode == 0, r.stderr
     with Server(old, DATA, PORT) as s:
         s.ask("hello from before")
@@ -465,4 +466,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException as e:  # as a note on the run, because the whole log can only be read by who is signed in
+        where = " < ".join(f"{f.name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__)[-4:]))
+        print(f"::error::{type(e).__name__} at {where}: {str(e)[-3000:]}".replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
+        raise

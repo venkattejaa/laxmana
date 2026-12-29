@@ -18,7 +18,7 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>Laxmana uses this for actions you allowed, such as closing an app.</string>
     <key>NSMicrophoneUsageDescription</key><string>Laxmana listens only while you press the microphone button.</string>
-    <key>NSDocumentsFolderUsageDescription</key><string>Laxmana reads and changes files in Documents. It asks you before every change.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Laxmana reads and changes files in Documents. It asks you before every change, unless you turned that off.</string>
     <key>NSDesktopFolderUsageDescription</key><string>Laxmana uses the Desktop only if you added it, or in a command you allowed.</string>
     <key>NSDownloadsFolderUsageDescription</key><string>Laxmana uses Downloads only if you added it, or in a command you allowed.</string>
 </dict>
