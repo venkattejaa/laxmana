@@ -98,7 +98,9 @@ fn wanted_letters(asked: &str) -> Option<(&'static str, &'static str, u32, u32)>
         ("Kannada", "ಕನ್ನಡ", 0xC80, 0xCFF), ("Malayalam", "മലയാളം", 0xD00, 0xD7F), ("Bengali", "বাংলা", 0x980, 0x9FF), ("Gujarati", "ગુજરાતી", 0xA80, 0xAFF), ("Punjabi", "ਪੰਜਾਬੀ", 0xA00, 0xA7F), ("Urdu", "اردو", 0x600, 0x6FF)];
     static WANTED: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:write|translate|say|answer|reply|tell|give|explain|sentence|poem|story)\b.*\b(?:in|into|to) (telugu|hindi|marathi|sanskrit|tamil|kannada|malayalam|bengali|gujarati|punjabi|urdu)\b"));
     static OUR_LETTERS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:english|roman|latin|transliterat\w*|pronounc\w*|pronunciation|romani[sz]ed|learn\w*|how to)\b"));
-    let name = &WANTED.captures(asked).filter(|_| !OUR_LETTERS.is_match(asked))?[1];
+    // "Good movies in Telugu" are movies, and the answer can be in English.
+    static WORKS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:movies?|films?|cinema|songs?|music|albums?|books?|novels?|series|serials?|shows?|channels?|newspapers?|actors?|singers?|podcasts?|videos?)\b"));
+    let name = &WANTED.captures(asked).filter(|_| !OUR_LETTERS.is_match(asked) && !WORKS.is_match(asked))?[1];
     LETTERS.iter().find(|l| l.0.eq_ignore_ascii_case(name)).copied()
 }
 
@@ -322,7 +324,8 @@ mod tests {
         assert!(f.hint(&l, &[]).contains("తెలుగు") && f.truth(&l).unwrap().contains("Telugu letters"));
         assert_eq!(of("translate good morning to hindi", "Shubh prabhat."), Some(Fault::Letters("Hindi", "हिन्दी")));
         for (asked, answer) in [("write one sentence about the sea in Telugu", "సముద్రం చాలా అందంగా ఉంది."), ("translate good morning to Hindi", "\"Good morning\" is सुप्रभात (suprabhat)."), ("write hello in Telugu in English letters", "Namaskaram"),
-                                ("translate this from Telugu to English", "Hello, how are you today?"), ("how to say hello in Telugu", "Namaskaram"), ("tell me about films in India", "They are popular."), ("translate it to Hindi", "Which text should I translate?")] {
+                                ("translate this from Telugu to English", "Hello, how are you today?"), ("how to say hello in Telugu", "Namaskaram"), ("tell me about films in India", "They are popular."), ("translate it to Hindi", "Which text should I translate?"),
+                                ("tell me good movies in Telugu", "Baahubali and Eega."), ("give me songs in Hindi", "Kal Ho Naa Ho.")] {
             assert_eq!(of(asked, answer), None, "{asked}");
         }
         let wrote = ledger(&[("write_file", true, None)]);

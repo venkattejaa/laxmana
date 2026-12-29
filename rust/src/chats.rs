@@ -185,6 +185,11 @@ async fn the_website_is_opened() {
     assert!(cards.len() == 1 && cards[0]["tool"] == "read_web_page" && cards[0]["args"]["also reads"].as_str().unwrap().contains("same website"), "{cards:?}");
     assert!(m.content.starts_with("Your models learn from text [1]") && m.content.contains("https://p1.invalid/llm") && m.content.contains("[2] Shop - https://p1.invalid/shop"), "{}", m.content);
     assert!(!m.content.contains("privacy"));
+    // With competitors, the search is what matters, so the site gets only its front page.
+    p.then(vec![plan(), text("Your models learn from text [1]. Others use LoRA [2].")]);
+    let (m, cards) = p.say("compare our website with competitors", true).await;
+    assert!(cards.len() == 2 && cards[0]["args"]["also reads"].is_null() && cards[1]["tool"] == "web_search", "{cards:?}");
+    assert!(m.content.contains("[1] Page 1") && m.content.contains("[2] Page 2"), "{}", m.content);
     p.then(vec![plan()]);
     let (m, cards) = p.say("look at the website again", false).await;
     assert!(cards.len() == 1 && m.content.starts_with("Okay, I did not open the website"), "{}", m.content);

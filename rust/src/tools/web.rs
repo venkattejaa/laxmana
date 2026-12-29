@@ -144,7 +144,7 @@ async fn run_read(job: Arc<Job>, exact: Value) -> Outcome {
         let more = best_of_site(&page, &about);
         let read = futures_util::future::join_all(more.iter().map(|u| fetch(u))).await;
         let more: Vec<Value> = more.iter().zip(read).filter_map(|(u, p)| p.ok().map(|p| (u, p))).filter(|(_, p)| !p.text.trim().is_empty() && p.text != page.text) // some sites answer everything with their front page
-            .map(|(u, p)| json!({"url": u, "title": p.title, "text": pages::passages(&p.text, &about, PART / 2)})).collect();
+            .map(|(u, p)| json!({"url": u, "title": p.title, "text": pages::passages(&p.text, &about, PART / 3)})).collect();
         out["pages"] = json!(more);
     }
     Ok(out.into())

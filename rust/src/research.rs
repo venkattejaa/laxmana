@@ -138,6 +138,18 @@ fn wants_more(goal: &str) -> bool {
     MORE.is_match(goal)
 }
 
+/// How much room each page gets. What a short one does not need is for the longer ones, wherever they are in the list.
+fn shares(needs: &[usize], room: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..needs.len()).collect();
+    order.sort_by_key(|i| needs[*i]);
+    let (mut out, mut left) = (vec![0; needs.len()], room);
+    for (n, i) in order.into_iter().enumerate() {
+        out[i] = needs[i].min(left / (needs.len() - n));
+        left -= out[i];
+    }
+    out
+}
+
 /// What the tool gets for one page. It takes only a short text to look for.
 fn reading(url: &str, question: &str) -> Value {
     json!({"url": url, "find": start(question, 200)})
@@ -163,7 +175,9 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     let mut pages: Vec<Page> = vec![];
     if let Some(url) = site(&said, goal) {
         let mut args = reading(&url, &question);
-        args["part"] = json!("site");
+        if !deep && !wants_more(goal) { // otherwise the room is for what the search finds
+            args["part"] = json!("site");
+        }
         let r = assistant.gate.run(&session, "read_web_page", &args, &mut turn.ledger).await;
         if turn.has_new() {
             return Ok(End::NewMessage);
@@ -229,16 +243,14 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
 
     let room = assistant.model().room().await?.saturating_sub(700 + context::tokens(goal) + context::tokens(&question) + context::tokens(&had)).clamp(1200, 30_000);
     pages.truncate((room / 350).max(3)); // a few with enough text are better than many with a line each
-    let mut left = room;
-    for i in 0..pages.len() { // what a short page does not need is for the others
-        let part = left / (pages.len() - i);
-        let head = context::tokens(&pages[i].title) + context::tokens(&pages[i].url) + 8;
+    let heads: Vec<usize> = pages.iter().map(|p| context::tokens(&p.title) + context::tokens(&p.url) + 8).collect();
+    let needs: Vec<usize> = pages.iter().zip(&heads).map(|(p, head)| context::tokens(&p.text) + head).collect();
+    for ((page, head), part) in pages.iter_mut().zip(heads).zip(shares(&needs, room)) {
         let mut size = part.saturating_sub(head) * 3;
-        while size > 200 && context::tokens(&passages(&pages[i].text, &question, size)) + head > part {
+        while size > 200 && context::tokens(&passages(&page.text, &question, size)) + head > part {
             size = size * 4 / 5;
         }
-        pages[i].text = passages(&pages[i].text, &question, size.max(200));
-        left = left.saturating_sub(context::tokens(&pages[i].text) + head);
+        page.text = passages(&page.text, &question, size.max(200));
     }
 
     let mut messages = writing(&question, goal, &pages, deep, &today, &owner, &had);
@@ -315,6 +327,14 @@ mod tests {
         for q in ["short".to_owned(), "a long question ".repeat(100), "తెలుగు ప్రశ్న ".repeat(100)] {
             assert!(tool.arguments(&reading("https://a.example/", &q)).is_ok(), "{q}");
         }
+    }
+
+    #[test]
+    fn short_pages_leave_their_room_to_long_ones() {
+        assert_eq!(shares(&[1600, 90, 560, 70], 1200), [520, 90, 520, 70]); // a front page, a shop, a workshop and lessons
+        assert_eq!(shares(&[100, 200], 1200), [100, 200]);
+        assert_eq!(shares(&[5000, 5000, 5000], 1200), [400, 400, 400]);
+        assert!(shares(&[], 1200).is_empty());
     }
 
     #[test]
