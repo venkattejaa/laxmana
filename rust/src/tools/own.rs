@@ -32,9 +32,13 @@ pub fn all() -> &'static [Tool] {
 
 /// Reads the file if it is another one than before. Err: what is wrong with it, said once. Then none of its tools can be used.
 pub fn refresh(data: &Path) -> Result<(), String> {
+    read_again(&NOW, data)
+}
+
+fn read_again(now: &RwLock<Read>, data: &Path) -> Result<(), String> {
     let path = data.join("tools.json");
     let changed = path.metadata().and_then(|m| m.modified()).ok();
-    if NOW.read().unwrap_or_else(|e| e.into_inner()).changed == changed {
+    if now.read().unwrap_or_else(|e| e.into_inner()).changed == changed {
         return Ok(());
     }
     let read = if changed.is_some() { std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| parse(&t)) } else { Ok(vec![]) };
@@ -43,7 +47,7 @@ pub fn refresh(data: &Path) -> Result<(), String> {
         Err(why) => (vec![], Err(format!("Your own tools can't be used: {why}. The file is {}", path.display()))),
     };
     // They stay in memory until the end, like the built-in ones. That is a few hundred bytes for each time somebody edits the file.
-    *NOW.write().unwrap_or_else(|e| e.into_inner()) = Read { changed, tools: tools.leak() };
+    *now.write().unwrap_or_else(|e| e.into_inner()) = Read { changed, tools: tools.leak() };
     end
 }
 
@@ -108,8 +112,12 @@ async fn run_it(what: String, job: Arc<super::Job>, exact: Value) -> Outcome {
 
 /// Whether a message names one of them, so that it gets them.
 pub fn named_in(text: &str) -> bool {
+    names(all(), text)
+}
+
+fn names(tools: &[Tool], text: &str) -> bool {
     let low = format!(" {} ", text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")); // whole words
-    all().iter().any(|t| low.contains(&format!(" {} ", t.name.replace('_', " "))))
+    tools.iter().any(|t| low.contains(&format!(" {} ", t.name.replace('_', " "))))
 }
 
 #[cfg(test)]
@@ -141,17 +149,19 @@ mod tests {
     }
 
     #[test]
-    fn the_file_is_read_again_when_it_changes() { // the only test that sets them for the whole program
+    fn the_file_is_read_again_when_it_changes() {
+        let now = RwLock::new(Read { changed: None, tools: &[] });
+        let tools = || now.read().unwrap().tools;
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("tools.json");
         std::fs::write(&f, GOOD).unwrap();
-        refresh(dir.path()).unwrap();
-        assert!(super::super::find("git_status").is_some() && named_in("show me the git status of laxmana") && !named_in("hello") && !named_in("git statuses"));
+        read_again(&now, dir.path()).unwrap();
+        assert!(tools().len() == 2 && names(tools(), "show me the git status of laxmana") && !names(tools(), "hello") && !names(tools(), "git statuses"));
         std::fs::write(&f, "oops").unwrap();
         std::fs::File::options().write(true).open(&f).unwrap().set_modified(SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
-        assert!(refresh(dir.path()).unwrap_err().contains("not JSON") && super::super::find("git_status").is_none());
-        assert!(refresh(dir.path()).is_ok(), "said once");
+        assert!(read_again(&now, dir.path()).unwrap_err().contains("not JSON") && tools().is_empty());
+        assert!(read_again(&now, dir.path()).is_ok(), "said once");
         std::fs::remove_file(&f).unwrap();
-        assert!(refresh(dir.path()).is_ok() && all().is_empty());
+        assert!(read_again(&now, dir.path()).is_ok() && tools().is_empty());
     }
 }

@@ -280,8 +280,12 @@ fn plan_key(job: &Job, _: &Value) -> Planned {
 
 /// In a browser the same window can switch to another tab, so there the title must stay the same too.
 fn still(now: &Window, w: &Window) -> bool {
+    now.id == w.id && now.pid == w.pid && !off_limits(now) && (now.title == w.title || !browser(now))
+}
+
+fn browser(w: &Window) -> bool {
     static BROWSERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(google[- ])?(chrome|msedge|microsoft[- ]edge|firefox|brave|opera|vivaldi|arc|chromium|librewolf|safari|epiphany|zen)(\.exe|[- ]browser|-stable|-esr|-bin)?$").expect("a fixed pattern"));
-    now.id == w.id && now.pid == w.pid && !off_limits(now) && (now.title == w.title || !BROWSERS.is_match(&now.program.to_lowercase()))
+    BROWSERS.is_match(&w.program.to_lowercase())
 }
 
 fn in_front(w: &Window) -> bool {
@@ -290,7 +294,9 @@ fn in_front(w: &Window) -> bool {
 
 /// After a yes, Laxmana's own window is in front. Windows does not always let another one take its place.
 fn bring(job: &Job, w: &Window) -> Result<(), String> {
-    system::no_page_of_ours(w)?;
+    if browser(w) {
+        system::no_page_of_ours(w)?;
+    }
     for i in 0..100 {
         if in_front(w) {
             std::thread::sleep(Duration::from_millis(150));
@@ -970,8 +976,6 @@ mod tests {
             press_key(&job, &exact("delete")).map(|_| ()).unwrap();
             std::thread::sleep(Duration::from_millis(300));
             assert!(!text().contains("Delhi"), "{}", text());
-            made("Test of another window", true);
-            std::thread::sleep(Duration::from_millis(500));
             let stopped = Job { session: "a".into(), args: Default::default(), world: job.world.clone(), cancel: Cancel::default() };
             stopped.cancel.set();
             assert!(type_text(&stopped, &exact("x")).is_err());

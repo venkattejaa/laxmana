@@ -48,7 +48,7 @@ static CAN_NOT: LazyLock<Regex> = LazyLock::new(|| re(concat!(
     r"\b(?:your|this (?:computer|laptop)|(?:local|the) files?|the (?:internet|web)|real[- ]time)\b")));
 static TO_DO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:save|create|make|write|put|add|move|rename|copy|change|replace|open|launch|close|play|set|remind|run|lock|mute|turn)\b"));
 /// An order that changes something, at the start or after "and". "The file I saved" is none.
-static ORDER: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^\W*(?:(?:please|pls|bro|hey|can you|could you|laxmana|just)\W+)*|\b(?:and|then|also)\s+(?:then\s+|also\s+|please\s+)?)(?:save|delete|remove|rename|move|copy|write)\s+(?:them|it|this|that|these|those|all|everything|my|the|both)\b"));
+static ORDER: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^\W*(?:(?:please|pls|bro|hey|can you|could you|laxmana|just)\W+)*|\b(?:and|then|also)\s+(?:then\s+|also\s+|please\s+)?)(?:save|delete|remove|rename|move|copy)\s+(?:them|it|this|that|these|those|all|everything|my|the|both)\b"));
 /// "How do I make dosa?" wants an answer, not an action.
 static QUESTION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\W*(?:(?:hey|hi|bro|ok|please|so|and|but|laxmana|can you tell me|tell me)\W+)*(?:how|what|why|which|when|who|where|is|are|does|did|should|explain)\b"));
 static ASKS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:would you like|do you want|want me to|shall i|should i|may i|can i|where (?:would|should|do|shall)|which folder|ready to|confirm|go ahead|proceed)\b"));
@@ -281,7 +281,7 @@ mod tests {
         let real = "Here are your unsaved notes:\n\n1.  **Shopping list**\n    *   milk\n    *   eggs\n\n2.  **Ideas for the robot arm:** use an ESP32"; // Qwen 3.5 2B
         assert_eq!(of("can you check my unsaved notes and save them?", real, &read), Some(Fault::Half));
         assert!(Fault::Half.truth(&read).unwrap().contains("nothing was saved"));
-        for asked in ["what is in my unsaved notes", "how do I check my notes and save them?", "read the file I saved and tell me what it says", "read a.txt and write a summary"] {
+        for asked in ["what is in my unsaved notes", "how do I check my notes and save them?", "read the file I saved and tell me what it says", "read a.txt and write a summary", "read a.txt and write the main points", "read a.txt and write it in simple English"] {
             assert_eq!(of(asked, real, &read), None, "{asked}");
         }
         assert_eq!(of("check my notes and save them", "There are no notes, so there is nothing to save.", &read), None);
