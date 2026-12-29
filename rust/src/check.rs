@@ -19,6 +19,8 @@ pub enum Fault {
     Blind,
     /// "Where would you like to save them?", when the user said to save them and a tool has a usual place for that.
     Asks,
+    /// Chinese or Italian, to a question in English.
+    Tongue,
 }
 
 fn re(p: &str) -> Regex {
@@ -58,6 +60,30 @@ pub fn only_promises(text: &str) -> bool {
 
 fn claims(text: &str, what: &Regex) -> Option<String> {
     SENTENCES.find_iter(text).map(|m| m.as_str().trim()).find(|s| !s.ends_with('?') && what.is_match(s) && !NOT.is_match(s)).map(str::to_owned)
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+}
+
+const ENGLISH: &[&str] = &["the", "is", "are", "was", "what", "which", "who", "how", "why", "when", "where", "you", "your", "my", "it", "this", "that", "and", "of", "to", "in", "on", "for", "with", "can", "do", "does", "did", "have", "has", "i", "not",
+                           "from", "about", "please", "be", "tell", "write", "create", "change", "open", "find", "show", "give", "make", "by", "at", "as", "or", "will"];
+const OTHERS: &[&str] = &["la", "le", "les", "el", "los", "las", "il", "di", "della", "che", "de", "del", "des", "du", "der", "die", "das", "und", "ist", "est", "une", "un", "una", "ein", "eine", "que", "es", "en", "het", "een", "o", "os", "da", "do", "é", "è", "et", "y", "e"];
+
+/// Written in English, and no other language is wanted or shown in it.
+pub fn english(text: &str) -> bool {
+    static NAMES: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:translat\w*|languages?|telugu|hindi|tamil|kannada|malayalam|marathi|bengali|urdu|gujarati|punjabi|sanskrit|chinese|mandarin|japanese|korean|arabic|russian|spanish|french|german|italian|portuguese|dutch|turkish|latin|greek|thai|vietnamese)\b"));
+    text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii()) && !NAMES.is_match(text) && words(text).iter().filter(|w| ENGLISH.contains(&w.as_str())).count() >= 2
+}
+
+/// Certainly not English. A name or a list of things is not enough.
+fn not_english(text: &str) -> bool {
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    let far = text.chars().filter(|c| c.is_alphabetic() && *c as u32 >= 0x370).count(); // Greek and everything after it
+    let words = words(text);
+    let ours = words.iter().filter(|w| ENGLISH.contains(&w.as_str())).count();
+    let theirs = text.split(|c: char| !c.is_alphabetic()).filter(|w| OTHERS.contains(w)).count(); // small letters only: Los Angeles and Las Vegas are names
+    far * 3 > letters || words.len() >= 4 && theirs >= 2 && theirs > 2 * ours
 }
 
 /// How much two texts have in common, from 0 to 1.
@@ -106,6 +132,9 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if case.tools && end.ends_with('?') && answer.len() < 1500 && ASKS.is_match(end) && TO_DO.is_match(case.goal) && !QUESTION.is_match(case.goal) && l.did().is_empty() && l.trouble().is_none() {
         return Some(Fault::Asks);
     }
+    if english(case.asked) && not_english(answer) {
+        return Some(Fault::Tongue);
+    }
     let wants_it_again = ["again", "repeat"].iter().any(|w| case.asked.to_lowercase().contains(w));
     if nothing_ran && !wants_it_again && answer.len() > 60 && alike(answer, case.before) > 0.6 {
         return Some(Fault::Again);
@@ -125,6 +154,7 @@ impl Fault {
             Fault::Again => "This is what you said before, and the user was not content with it. Do something else: use a tool, or answer what the new message asks.".to_owned(),
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
             Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
+            Fault::Tongue => "The user wrote in English, and your answer is in another language. Give the same answer in English. Do not call a tool again for that.".to_owned(),
         };
         format!("<background>\n{text}\n</background>")
     }
@@ -136,7 +166,7 @@ impl Fault {
             Fault::Promise if ledger.is_empty() => Some("(Nothing was done yet: the model said what it would do, and then did not do it. Say \"go ahead\", or press the Model button to try another model.)".into()),
             Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
             Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
-            Fault::Again | Fault::Blind | Fault::Asks => None,
+            Fault::Again | Fault::Blind | Fault::Asks | Fault::Tongue => None,
         }
     }
 }
@@ -236,5 +266,21 @@ mod tests {
     fn invented_links() {
         let seen = "results: https://a.example/llm and more";
         assert_eq!(unknown_links("See https://a.example/llm/ and https://b.example/made/up. Or https://python.org", seen), ["https://b.example/made/up"]);
+    }
+
+    #[test]
+    fn an_english_question_gets_an_english_answer() {
+        let l = Ledger::default();
+        let of = |asked, answer| look(answer, &Case { asked, goal: asked, tools: false, before: "", ledger: &l, changed_before: false });
+        let france = "What is the capital of France?";
+        for bad in ["La capitale della Francia è Parigi.", "法国的首都是巴黎。", "La capital de Francia es París.", "文件 `todo.txt` 已成功创建，内容为：\n- milk\n- eggs\n- rice"] {
+            assert_eq!(of(france, bad), Some(Fault::Tongue), "{bad}");
+        }
+        for good in ["Paris", "The capital of France is Paris.", "Paris is on the Île de la Cité.", "milk\neggs", "Los Angeles, Las Vegas, San Diego", "The word 你好 means hello in Chinese, and people use it every day."] {
+            assert_eq!(of(france, good), None, "{good}");
+        }
+        for asked in ["write one sentence about the sea in Telugu", "what is hello to you in French", "భారత రాజధాని ఏది?", "capital france"] {
+            assert_eq!(of(asked, "సముద్రం చాలా అందంగా ఉంది."), None, "{asked}");
+        }
     }
 }

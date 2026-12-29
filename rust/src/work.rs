@@ -402,6 +402,9 @@ impl<'a> Turn<'a> {
         if route.goal != self.asked && !self.model.strong() {
             text += &format!("This message goes on with the request before. The whole request:\n{}\n", route.goal);
         }
+        if check::english(&self.asked) {
+            text += "The user writes in English, so answer in English.\n";
+        }
         text + "</background>\n\n"
     }
 
