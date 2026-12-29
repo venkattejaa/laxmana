@@ -4,14 +4,16 @@
 [![mac](https://github.com/venkattejaa/laxmana/actions/workflows/mac.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/mac.yml)
 [![android](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml/badge.svg)](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml)
 
-A personal assistant for your computer and phone that **asks before every action that changes anything**.
+A personal assistant for your computer and phone that **asks before every action that changes anything**, unless you tell it not to.
 
 In the Ramayana, Lakshmana draws a line that no one should cross. Here that line is the approval step: you see the exact
-command, file change or click, and it runs once, only if you say yes. No answer counts as no.
+command, or file change, and it runs once, only if you say yes. No answer counts as no.
 
 ![Laxmana waiting for permission to run a command](docs/approval.jpg)
 
-- **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes. There is no "always allow".
+- **Exact approvals.** A yes covers one action with exactly the text you saw, for two minutes.
+- **Autonomous mode, if you want it.** Off by default. Turned on in **Settings > Autonomy**, Laxmana does everything without asking, also
+  when a file or web page tricks the model into something bad. An orange sign shows that it is on.
 - **Undo.** File changes show a before and after first, and can be restored.
 - **A model inside, ready with one press.** Laxmana downloads a model that suits your computer and runs it itself, with
   [llama.cpp](https://github.com/ggml-org/llama.cpp). No other app, no account and no key, and nothing you write leaves the computer.
@@ -36,14 +38,13 @@ Reports from Linux and Mac users are very welcome:
 
 You ask for something, for example "put my trip notes into one file".
 
-1. **It thinks.** The AI model you chose reads your message and picks a tool, such as `search_files` or `write_file`.
+1. **It thinks.** The AI model you chose reads your message and picks a tool, such as finding or writing a file.
 2. **It looks around by itself.** Reading files, but only inside your Documents folder and never ones that look like
    passwords or keys, needs no permission.
-3. **It stops at the line.** Before it writes a file, runs a command, opens an app or web page, or reads your clipboard
-   or windows, a card shows exactly what will happen. You press **Allow once** or **Deny**.
+3. **It stops at the line.** Before it writes a file, runs a command, opens an app or web page, or reads your clipboard, a card shows exactly what will happen. You press **Allow once** or **Deny**.
 4. **It does that one thing**, writes it in the audit log, and tells you how it went. A no is final until you ask again.
 
-Everything runs on your computer: a small Python server, its page (in a window of its own on Windows and Macs, in your browser on Linux), and a
+Everything runs on your computer: a small program written in Rust, its page (in a window of its own on Windows and Macs, in your browser on Linux), and a
 database in its data folder.
 Only your computer can open the page. What leaves the computer depends on the model you choose: **test mode** and a
 **local model** send nothing, and a **cloud service** gets your messages and whatever the tools read for them.
@@ -91,12 +92,12 @@ It starts in **test mode**, with no AI. Type these to see how it behaves:
 
 | Type this | What should happen |
 |---|---|
-| `hello` | It repeats your message. |
-| `run: echo hello` | A card asks first. After **Allow once** you see `hello`. |
-| `run: ping -n 30 localhost` on Windows, `run: sleep 30` elsewhere | Allow it, then press Esc twice. It stops. |
-| `read: notes.txt` | It shows that file from Documents without asking, or says there is none. |
+| `write notes.txt: hello` | A card asks first. After **Allow once** the file is in Documents. |
+| `read notes.txt` | It shows that file without asking, or says there is none. |
+| `open Notepad` | A card asks first. |
+| `search for dosa recipes` | It searches the web. |
 
-For a real assistant, [connect a model](#connect-a-model). Test mode only understands `run:` and `read:`.
+For a real assistant, [connect a model](#connect-a-model). Test mode only understands these four.
 
 **A Mac asks for permissions too.** Expect questions about the Documents folder, Screen Recording (only for screenshots) and
 notifications, in the name of Laxmana, or of Terminal if you started it there. You can say no; only that feature stops working.
@@ -105,14 +106,26 @@ notifications, in the name of Laxmana, or of Terminal if you started it there. Y
 |---|---|
 | Works in the tests on a real Mac | Chat, files with undo, commands, opening and closing apps, web pages, volume, clipboard, screenshots |
 | Should work, please test | Notifications and reminders, admin commands, locking the screen, and everything above in everyday use |
-| Not built yet | Typing or clicking inside other apps, and media keys |
+| Not built yet | Typing or clicking inside other apps |
 
 Something broke? [Open an issue](https://github.com/venkattejaa/laxmana/issues) with your system's version, what you typed and the message
 you saw. `laxmana.log` in the data folder may say more. Leave out the link to your page and any keys.
 
 ## Start it from the source
 
-This works on Windows, Linux and every Mac, and needs no admin password.
+With [Rust](https://rustup.rs) 1.101 or newer, and on Linux `libdbus-1-dev` and `pkg-config`:
+
+```
+git clone https://github.com/venkattejaa/laxmana.git
+cd laxmana/rust
+cargo run --release -- serve --open
+```
+
+It uses a data folder of its own, so it does not disturb an installed Laxmana.
+
+### The older version in Python
+
+0.3.4 can work inside other apps on Windows, which the Rust version can't yet. It works on Windows, Linux and every Mac, and needs no admin password.
 
 1. Install [uv](https://docs.astral.sh/uv/), which fetches the right Python by itself, and [Git](https://git-scm.com/downloads) if you
    don't have it. On Windows, in PowerShell:
@@ -168,8 +181,8 @@ soon as it is here. There are three to choose from in **Settings > Models**, all
   exactly the ones Laxmana expects. A download that broke goes on where it stopped.
 - After 15 minutes without a question the model leaves the memory completely. The next question loads it again.
 - Do you have a `.gguf` file already? Choose **Use a model file you already have**. It stays where it is. Only use files from people you trust.
-- The installers bring llama.cpp along. If you start Laxmana from the source, run `uv run python packaging/llama.py` once. There is
-  none for Macs with an Intel chip.
+- The installers bring llama.cpp along. From the source, get it with `uv run python packaging/llama.py`. The Rust version looks for the folder
+  `llama` next to its program. There is none for Macs with an Intel chip.
 
 **With another app on this computer.** Laxmana also looks for [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM, Jan, GPT4All
 and KoboldCpp, and lists the models they have. Pick one. If your server uses another port, type its address. Only this
@@ -197,7 +210,7 @@ computer is never replaced by a cloud unless you add one. Keys of the same accou
 more than a second key. Please keep to each service's own rules about accounts.
 
 Answers appear while the model writes them, and **Stop** ends one early. The choice is remembered. On a computer with no password store, set `NVIDIA_NIM_KEY_1` as an environment variable instead.
-To copy keys from an existing `.env` file, run `uv run python -m laxmana import-keys path/to/.env`. It takes the keys of the services above,
+With the Python version, you can copy keys from an existing `.env` file: run `uv run python -m laxmana import-keys path/to/.env`. It takes the keys of the services above,
 also numbered ones such as `NVIDIA_NIM_KEY_2` and `GROQ_API_KEY_3`, and nothing else.
 
 ## Pictures and videos
@@ -231,6 +244,8 @@ So far this was tested with stand-ins for these apps and services, and with the 
 
 ## Test how good a model is
 
+This is a part of the Python version.
+
 ```powershell
 uv run python -m evals --provider nvidia
 ```
@@ -254,7 +269,7 @@ writes down what you say, and **Menu** has reading answers aloud. Both use what 
 phone's own offline speech. Android's online speech service is used only if you choose it. The app reconnects by itself, also
 when the laptop's address has changed and the network can find the laptop by its name. If not, pair again.
 
-Without a screen, `uv run python -m laxmana serve --lan` does the same, and `--lan 192.168.1.20` picks the address.
+In the Python version, `uv run python -m laxmana serve --lan` does the same without a screen, and `--lan 192.168.1.20` picks the address.
 
 ## Build the apps
 
@@ -263,11 +278,11 @@ GitHub builds everything after each change. For the version of the last change, 
 [android](https://github.com/venkattejaa/laxmana/actions/workflows/android.yml) and download it from there. The phone app from there is
 signed with a throwaway key, so Android asks you to remove another version first.
 
-These are the next version, 0.4, which is written in Rust. On your own computer, `python packaging/build.py` makes the Windows
+On your own computer, `python packaging/build.py` makes the Windows
 installer (with Rust and [Inno Setup](https://jrsoftware.org/isinfo.php)) or the Mac app (with Rust and Xcode's command line tools). For the phone app you need JDK 17,
 Gradle 9.6.0 and the Android SDK. `android/build.ps1` builds it on Windows and shows where it expects them.
 
-## Add your own tools
+## Add your own tools (Python version only, for now)
 
 Create `data/tools.json`. It is re-read when it changes, with no restart:
 
@@ -280,7 +295,7 @@ The number is the longest value allowed. Each item in `run` is passed as one arg
 These tools always ask for approval and show the exact command line. A mistake in the file is reported
 in the chat and the whole file is ignored.
 
-## Work inside other apps (Windows)
+## Work inside other apps (Windows, Python version only, for now)
 
 With an AI model connected, ask for something like "in the Settings window, show me where Bluetooth is" or
 "fill in this form". You see the exact steps and the exact window before anything happens. Hold Esc or press
@@ -300,6 +315,11 @@ audio online.
 ```
 
 ## Tests
+
+The Rust version: `cargo test` in the folder `rust`. GitHub runs it on Windows and Linux after every change, installs the finished packages on
+Windows and a Mac, uses, updates and removes them, and tries the built-in models on real tasks.
+
+The Python version:
 
 ```
 uv run pytest -q

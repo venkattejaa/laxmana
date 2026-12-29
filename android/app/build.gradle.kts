@@ -4,7 +4,7 @@ plugins {
 }
 
 // The same version as the laptop. 0.2.0 becomes 200, and Android only installs a higher number over a lower one.
-val version = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)""").find(rootDir.resolve("../pyproject.toml").readText())!!.groupValues.drop(1)
+val version = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)""").find(rootDir.resolve("../rust/Cargo.toml").readText())!!.groupValues.drop(1)
 
 android {
     namespace = "app.laxmana"

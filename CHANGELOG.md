@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.0 (29 December 2026)
+
+On Windows, open **About** and press **Update now**. Your chats, settings, memory and paired phones stay. **The file for Macs
+comes later**, when it has been tried on one. Windows may ask once more whether phones may connect, because the program is a new one.
+
+**Laxmana is written anew, in Rust.** One small program takes the place of a whole Python with its packages. The window, the page and
+the phone app are the same.
+
+- **A new way of working.** Laxmana first finds out what a message needs, gives the model only the tools for that, and checks the answer before
+  you see it: whether it really did what it says, and whether numbers and sources are really in what it read.
+- **Search the web.** It searches, reads several pages and names its sources. This needs no key.
+- **Notepad.** It can read notes that you have not saved yet, and save them as files after your yes.
+- **Autonomous mode**, in Settings under **Autonomy**. Laxmana then does everything without asking. It is off until you turn it on, only this computer can
+  do that, and an orange sign shows it all the time. Every action is still in the audit log.
+- **Brightness**, and a look at your screen: a model that can see gets the picture.
+- The built-in model also starts on a new Windows that does not have Microsoft's C++ files.
+
+**Not in it yet.** If you need one of these, stay with 0.3.4 for now:
+
+- reading, clicking and typing inside the windows of other apps
+- running Python scripts, and notifications of their own (reminders work)
+- your own tools in `tools.json`, `import-keys`, and `--lan` in the terminal
+
+This is the first version in Rust, so expect mistakes, and please [report them](https://github.com/venkattejaa/laxmana/issues).
+
 ## 0.3.4 (28 December 2026)
 
 On Windows, open **About** and press **Update now**. (0.3.3 was never published, because a check failed.)
