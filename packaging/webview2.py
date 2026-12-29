@@ -5,9 +5,10 @@ draws the page, WebView2 itself, is a part of Windows and gets its updates from 
 
 import hashlib
 import io
-import urllib.request
 import zipfile
 from pathlib import Path
+
+from download import download
 
 VERSION = "1.0.4402.50"
 SHA256 = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
@@ -19,8 +20,7 @@ FILES = {"lib/net462/Microsoft.Web.WebView2.Core.dll": "Microsoft.Web.WebView2.C
 def fetch(target: Path):
     name = "microsoft.web.webview2"
     print(f"Getting WebView2's files {VERSION} from nuget.org ...", flush=True)
-    with urllib.request.urlopen(f"https://api.nuget.org/v3-flatcontainer/{name}/{VERSION}/{name}.{VERSION}.nupkg", timeout=60) as r:
-        data = r.read()
+    data = download(f"https://api.nuget.org/v3-flatcontainer/{name}/{VERSION}/{name}.{VERSION}.nupkg")
     if hashlib.sha256(data).hexdigest() != SHA256:
         raise SystemExit("The file is not the one it should be, so it was not used.")
     with zipfile.ZipFile(io.BytesIO(data)) as z:

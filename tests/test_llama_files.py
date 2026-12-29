@@ -5,11 +5,14 @@ import importlib.util
 import io
 import sys
 import tarfile
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 
 import pytest
 
+sys.path.append(str(Path(__file__).parent.parent / "packaging"))  # llama.py uses download.py, which is next to it
 spec = importlib.util.spec_from_file_location("get_llama", Path(__file__).parent.parent / "packaging" / "llama.py")
 llama = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(llama)
@@ -26,7 +29,7 @@ def github(monkeypatch):
     monkeypatch.setattr(llama, "FILES", {kind: ("a.zip", hashlib.sha256(data).hexdigest()) for kind in llama.FILES} | {
         (sys.platform, m): ("a.zip", hashlib.sha256(data).hexdigest()) for m in ("x64", "arm64")})
     asked = []
-    monkeypatch.setattr(llama.urllib.request, "urlopen", lambda url, timeout: asked.append(url) or io.BytesIO(github.data))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: asked.append(url) or io.BytesIO(github.data))
     github.data = data
     return asked
 
@@ -41,12 +44,29 @@ def test_only_what_is_needed(github, tmp_path):
 
 
 def test_another_file_is_not_used(tmp_path, monkeypatch):
-    monkeypatch.setattr(llama.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"something else"))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"something else"))
     monkeypatch.setitem(llama.FILES, (sys.platform, "x64"), ("a.zip", "0" * 64))
     monkeypatch.setitem(llama.FILES, (sys.platform, "arm64"), ("a.zip", "0" * 64))
     with pytest.raises(SystemExit, match="not the one it should be"):
         llama.fetch(tmp_path / "llama")
     assert not list(tmp_path.iterdir())
+
+
+def test_a_bad_moment_of_github_is_not_the_end(github, tmp_path, monkeypatch):
+    good, answers, slept = urllib.request.urlopen, [502, 503], []
+    def urlopen(url, timeout):
+        if answers:
+            raise urllib.error.HTTPError(url, answers.pop(0), "Bad Gateway", {}, None)
+        return good(url, timeout)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr("time.sleep", slept.append)
+    llama.fetch(tmp_path / "llama")
+    assert (tmp_path / "llama" / PROGRAM).is_file() and slept == [5, 15]
+    for code, waits in ((404, 0), (502, 4)):  # what is not there is not asked for again, and it ends some time
+        answers[:], slept[:] = [code] * 9, []
+        with pytest.raises(urllib.error.HTTPError):
+            llama.fetch(tmp_path / "other")
+        assert len(slept) == waits
 
 
 def test_a_folder_of_somebody_else_stays(github, tmp_path):

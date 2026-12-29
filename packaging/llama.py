@@ -13,9 +13,10 @@ import platform
 import shutil
 import sys
 import tarfile
-import urllib.request
 import zipfile
 from pathlib import Path
+
+from download import download
 
 VERSION = "b13368"  # the same as v1.2.0
 PAGE = "https://github.com/ggml-org/llama.cpp/releases/download/"
@@ -64,8 +65,7 @@ def fetch(target: Path = TARGET):
         raise SystemExit(f"There is no llama.cpp for this computer here ({' '.join(kind)}). Use Ollama, or a model in the cloud.")
     name, sha256 = FILES[kind]
     print(f"Getting llama.cpp {VERSION} from github.com ...", flush=True)
-    with urllib.request.urlopen(f"{PAGE}{VERSION}/llama-{VERSION}-{name}", timeout=60) as r:
-        data = r.read()
+    data = download(f"{PAGE}{VERSION}/llama-{VERSION}-{name}")
     if hashlib.sha256(data).hexdigest() != sha256:
         raise SystemExit("The file is not the one it should be, so it was not used.")
     new = target.with_name(target.name + ".new")
