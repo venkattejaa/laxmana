@@ -23,6 +23,8 @@ pub enum Fault {
     Half,
     /// Chinese or Italian, to a question in English.
     Tongue,
+    /// Asked for Telugu, and wrote something in English letters. The language, and its name in its own letters.
+    Letters(&'static str, &'static str),
 }
 
 fn re(p: &str) -> Regex {
@@ -90,6 +92,16 @@ fn not_english(text: &str) -> bool {
     far * 3 > letters || words.len() >= 4 && theirs >= 2 && theirs > 2 * ours
 }
 
+/// The language that the user wants something written in, if it has its own letters: its name, the name in those letters, and where they are in Unicode.
+fn wanted_letters(asked: &str) -> Option<(&'static str, &'static str, u32, u32)> {
+    const LETTERS: &[(&str, &str, u32, u32)] = &[("Telugu", "తెలుగు", 0xC00, 0xC7F), ("Hindi", "हिन्दी", 0x900, 0x97F), ("Marathi", "मराठी", 0x900, 0x97F), ("Sanskrit", "संस्कृतम्", 0x900, 0x97F), ("Tamil", "தமிழ்", 0xB80, 0xBFF),
+        ("Kannada", "ಕನ್ನಡ", 0xC80, 0xCFF), ("Malayalam", "മലയാളം", 0xD00, 0xD7F), ("Bengali", "বাংলা", 0x980, 0x9FF), ("Gujarati", "ગુજરાતી", 0xA80, 0xAFF), ("Punjabi", "ਪੰਜਾਬੀ", 0xA00, 0xA7F), ("Urdu", "اردو", 0x600, 0x6FF)];
+    static WANTED: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:write|translate|say|answer|reply|tell|give|explain|sentence|poem|story)\b.*\b(?:in|into|to) (telugu|hindi|marathi|sanskrit|tamil|kannada|malayalam|bengali|gujarati|punjabi|urdu)\b"));
+    static OUR_LETTERS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:english|roman|latin|transliterat\w*|pronounc\w*|pronunciation|romani[sz]ed|learn\w*|how to)\b"));
+    let name = &WANTED.captures(asked).filter(|_| !OUR_LETTERS.is_match(asked))?[1];
+    LETTERS.iter().find(|l| l.0.eq_ignore_ascii_case(name)).copied()
+}
+
 /// How much two texts have in common, from 0 to 1.
 fn alike(a: &str, b: &str) -> f64 {
     let parts = |t: &str| -> HashSet<String> {
@@ -142,6 +154,9 @@ pub fn look(answer: &str, case: &Case) -> Option<Fault> {
     if english(case.asked) && not_english(answer) {
         return Some(Fault::Tongue);
     }
+    if nothing_ran && let Some((name, own, from, to)) = wanted_letters(case.asked) && !answer.trim().ends_with('?') && !answer.chars().any(|c| (from..=to).contains(&(c as u32))) {
+        return Some(Fault::Letters(name, own));
+    }
     let wants_it_again = ["again", "repeat"].iter().any(|w| case.asked.to_lowercase().contains(w));
     if nothing_ran && !wants_it_again && answer.len() > 60 && alike(answer, case.before) > 0.6 {
         return Some(Fault::Again);
@@ -164,6 +179,7 @@ impl Fault {
             Fault::Blind => "You have not looked yet. You can look with your tools, and other_tools gives you more of them. Look now, then answer. If it really can't be found with them, say so.".to_owned(),
             Fault::Asks => "The user already said what to do, so do not ask back. Call the tool now, and leave out what is optional: there is a usual place for everything, and the program shows the user what will happen before it happens. Only if something is missing without which no tool can work, ask for exactly that.".to_owned(),
             Fault::Half => format!("That is only a part of what the user asked for. Nothing was saved or changed yet, and the user asked for that too. Do not write that it is done. Call {tool} now. If it is not possible, say so and why."),
+            Fault::Letters(name, own) => format!("The user asked for {name}, and you wrote it in English letters. Write it again in real {name}, in its own letters, like {own}."),
             Fault::Tongue => "The user wrote in English, and your answer is in another language. Give the same answer in English. Do not call a tool again for that.".to_owned(),
         };
         format!("<background>\n{text}\n</background>")
@@ -177,6 +193,7 @@ impl Fault {
             Fault::Promise => Some(format!("(It stopped here, before it was finished.{})", why.unwrap_or_default())),
             Fault::Claim(_) => Some(format!("(This is not right: nothing was saved, sent or changed.{})", why.unwrap_or_default())),
             Fault::Half => Some("(Only a part is done: nothing was saved or changed yet. Say \"go ahead\" for the rest.)".into()),
+            Fault::Letters(name, _) => Some(format!("(This is not written in {name} letters, so it may be wrong. A bigger model writes better {name}.)")),
             Fault::Again | Fault::Blind | Fault::Asks | Fault::Tongue => None,
         }
     }
@@ -293,6 +310,23 @@ mod tests {
     fn invented_links() {
         let seen = "results: https://a.example/llm and more";
         assert_eq!(unknown_links("See https://a.example/llm/ and https://b.example/made/up. Or https://python.org", seen), ["https://b.example/made/up"]);
+    }
+
+    #[test]
+    fn a_language_is_written_in_its_own_letters() {
+        let l = Ledger::default();
+        let of = |asked, answer| look(answer, &Case { asked, goal: asked, tools: false, before: "", ledger: &l, changed_before: false });
+        let real = "Tello naa telikule, muddu chennaakalidhu gundalu seyye."; // Qwen 3.5 2B
+        let f = of("write one sentence about the sea in Telugu", real).unwrap();
+        assert_eq!(f, Fault::Letters("Telugu", "తెలుగు"));
+        assert!(f.hint(&l, &[]).contains("తెలుగు") && f.truth(&l).unwrap().contains("Telugu letters"));
+        assert_eq!(of("translate good morning to hindi", "Shubh prabhat."), Some(Fault::Letters("Hindi", "हिन्दी")));
+        for (asked, answer) in [("write one sentence about the sea in Telugu", "సముద్రం చాలా అందంగా ఉంది."), ("translate good morning to Hindi", "\"Good morning\" is सुप्रभात (suprabhat)."), ("write hello in Telugu in English letters", "Namaskaram"),
+                                ("translate this from Telugu to English", "Hello, how are you today?"), ("how to say hello in Telugu", "Namaskaram"), ("tell me about films in India", "They are popular."), ("translate it to Hindi", "Which text should I translate?")] {
+            assert_eq!(of(asked, answer), None, "{asked}");
+        }
+        let wrote = ledger(&[("write_file", true, None)]);
+        assert_eq!(look("Created the file.", &Case { asked: "write a poem in Telugu to a file", goal: "x", tools: true, before: "", ledger: &wrote, changed_before: false }), None);
     }
 
     #[test]
