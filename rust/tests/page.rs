@@ -185,7 +185,7 @@ async fn the_page_gets_the_answers_it_was_made_for() {
     same!("pairing while off", &owner, "POST", "/api/pair/start", "");
     same!("model without a name", &owner, "POST", "/api/model", r#"{"provider": "nvidia"}"#);
     same!("POST /api/model", &owner, "POST", "/api/model", r#"{"provider": "fake"}"#);
-    left.retain(|n| !matches!(n.as_str(), "wrong host" | "GET /api/update")); // the first was checked above, the second is not built yet
+    left.retain(|n| !matches!(n.as_str(), "wrong host" | "GET /api/update")); // the first was checked above, the second is only there in the program itself
     assert!(left.is_empty(), "not compared: {left:?}");
 }
 

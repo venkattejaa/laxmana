@@ -149,6 +149,9 @@ impl Settings {
         if s.roots.is_empty() {
             s.roots = vec![documents()];
         }
+        if s.model.is_empty() && let Some(service) = crate::services::find(&s, &s.provider) {
+            s.model = service.asks.into(); // the Python version did not write its usual model down
+        }
         Ok(s)
     }
 

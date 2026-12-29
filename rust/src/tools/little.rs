@@ -149,7 +149,7 @@ fn recall(job: &Job, _: &Value) -> Outcome {
 
 fn lock(_: &Job, _: &Value) -> Outcome {
     let (program, args): (&str, &[&str]) = if cfg!(windows) { ("rundll32.exe", &["user32.dll,LockWorkStation"]) } else if cfg!(target_os = "macos") { ("pmset", &["displaysleepnow"]) } else { ("loginctl", &["lock-session"]) };
-    match std::process::Command::new(program).args(args).status() {
+    match std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).status() {
         Ok(s) if s.success() => did(json!({}), "Locked the screen"),
         _ => Err("the screen could not be locked".into()),
     }

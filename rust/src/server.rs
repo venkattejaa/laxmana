@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -32,6 +32,7 @@ use crate::shelf::Shelf;
 use crate::phones::Phones;
 use crate::store::{Store, now, random, sha256};
 use crate::tools::{self, World};
+use crate::updates::Updates;
 use crate::work::Assistant;
 use crate::{pictures, safe, services};
 
@@ -70,6 +71,8 @@ pub struct Laxmana {
     pub hosts: RwLock<HashSet<String>>,
     pub lan: RwLock<Option<Lan>>,
     pub phones: Phones,
+    /// Looks for newer versions. Tests have none.
+    pub updates: OnceLock<Arc<Updates>>,
     pairing: Mutex<Pairing>,
     pub engine: Arc<Engine>,
     shelf: Arc<Shelf>,
@@ -113,7 +116,7 @@ impl Laxmana {
         let gate = Arc::new(Gate::new(world, bus));
         Ok(Arc::new(Laxmana {
             engine, shelf, rests, graphics: Mutex::default(), looked: AtomicBool::new(false), wanted: Mutex::default(),
-            assistant: Assistant::new(gate, model), token, hosts: RwLock::new(["127.0.0.1", "localhost"].map(str::to_owned).into()), lan: RwLock::default(), phones: Phones::default(), pairing: Mutex::default(),
+            assistant: Assistant::new(gate, model), token, hosts: RwLock::new(["127.0.0.1", "localhost"].map(str::to_owned).into()), lan: RwLock::default(), phones: Phones::default(), updates: OnceLock::new(), pairing: Mutex::default(),
         }))
     }
 
@@ -286,6 +289,9 @@ pub fn router(s: Arc<Laxmana>) -> Router {
         .merge(models::routes())
         .merge(voice::routes())
         .route("/api/update", get(update))
+        .route("/api/update/look", post(look_for_update))
+        .route("/api/update/automatic", post(look_every_day))
+        .route("/api/update/install", post(install_update))
         .route("/api/phone", get(phone).post(set_phone))
         .route("/api/devices", get(devices))
         .route("/api/devices/{id}", delete(remove_device))
@@ -329,7 +335,10 @@ struct Live {
 }
 
 /// Everything that happens, as it happens.
-async fn events(State(s): App, Extension(you): Extension<You>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
+async fn events(State(s): App, Extension(you): Extension<You>, Query(q): Query<HashMap<String, String>>, headers: axum::http::HeaderMap) -> impl IntoResponse {
+    if you.owner && headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.ends_with(" Laxmana")) {
+        eprintln!("Laxmana's own window opened the page"); // for the log, if somebody sees an empty window
+    }
     let drafts = q.get("drafts").is_some_and(|d| d == "1" || d == "true");
     let events = s.assistant.bus.listen(drafts);
     let mut first = VecDeque::from(["event: ready\ndata: {}\n\n".to_owned()]);
@@ -524,8 +533,42 @@ async fn set_autonomous(State(s): App, _: Owner, In(a): In<Switch>) -> Answer {
     Ok(Json(json!({"on": a.on})))
 }
 
-async fn update(_: Owner) -> Fail {
-    not_now("updates are not possible here")
+fn newest(s: &Laxmana) -> Result<Arc<Updates>, Fail> {
+    s.updates.get().cloned().ok_or_else(|| not_now("updates are not possible here"))
+}
+
+async fn update(State(s): App, _: Owner) -> Answer {
+    Ok(Json(newest(&s)?.describe()))
+}
+
+async fn look_for_update(State(s): App, _: Owner) -> Answer {
+    let u = newest(&s)?;
+    u.look().await.map_err(not_now)?;
+    Ok(Json(u.describe()))
+}
+
+async fn look_every_day(State(s): App, _: Owner, In(a): In<Switch>) -> Answer {
+    let u = newest(&s)?;
+    s.world().change(&["check_updates"], |x| x.check_updates = a.on)?;
+    u.automatic(a.on);
+    Ok(Json(u.describe()))
+}
+
+#[derive(Deserialize)]
+struct Version {
+    version: String,
+}
+
+/// Only the owner's button gets here, never the model. The page shows how far it is.
+async fn install_update(State(s): App, _: Owner, In(v): In<Version>) -> Answer {
+    let u = newest(&s)?;
+    if !s.assistant.busy_chats().is_empty() || !s.assistant.gate.open_requests().is_empty() {
+        return Err(not_now("wait for the current answer first"));
+    }
+    let job = u.clone();
+    // On its own, so that it goes on when the page is closed.
+    tokio::spawn(async move { job.install(&v.version).await }).await.map_err(|e| Fail::from(anyhow::anyhow!(e)))?.map_err(not_now)?;
+    Ok(Json(u.describe()))
 }
 
 // ---------------------------------------------------------------- phones
