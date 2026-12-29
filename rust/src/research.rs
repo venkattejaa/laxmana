@@ -162,12 +162,17 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let mut pages: Vec<Page> = vec![];
     if let Some(url) = site(&said, goal) {
-        let r = assistant.gate.run(&session, "read_web_page", &reading(&url, &question), &mut turn.ledger).await;
+        let mut args = reading(&url, &question);
+        args["part"] = json!("site");
+        let r = assistant.gate.run(&session, "read_web_page", &args, &mut turn.ledger).await;
         if turn.has_new() {
             return Ok(End::NewMessage);
         }
         match r["error"].as_str() {
-            _ if r["ok"] == true => pages.push(Page { title: text(&r["title"]), url, text: text(&r["text"]) }),
+            _ if r["ok"] == true => {
+                pages.push(Page { title: text(&r["title"]), url, text: text(&r["text"]) });
+                pages.extend(r["pages"].as_array().into_iter().flatten().map(|p| Page { title: text(&p["title"]), url: text(&p["url"]), text: text(&p["text"]) }));
+            }
             Some(NEW_MESSAGE) => return Ok(End::NewMessage),
             Some(crate::gate::SAID_NO) => return Ok(End::Answer("Okay, I did not open the website. Tell me about it here, or ask something else.".into())),
             Some(crate::gate::NO_ANSWER) => return Ok(End::Answer("I wanted to open the website and waited for your yes, but it did not come in time. Say \"go ahead\" and I ask again.".into())),
@@ -175,7 +180,8 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
             _ => {}
         }
     }
-    let own_site = !pages.is_empty();
+    let of_site = pages.len();
+    let own_site = of_site > 0;
     if searches.is_empty() && !own_site {
         return Ok(End::NotNeeded);
     }
@@ -201,8 +207,7 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     // The searches gave parts of the pages. For a research, or if that is little, the best pages are read as a whole, all at the same time.
     let little = pages.iter().map(|p| p.text.len()).sum::<usize>() < 1500;
     if !only_site && (deep || little) {
-        let first = usize::from(own_site); // that one is read already
-        let mut next = first..pages.len().min(first + READ);
+        let mut next = of_site..pages.len().min(of_site + READ); // those of the site are read already
         for _ in 0..2 { // some sites let no program in. Then the pages after them get a turn
             let reads = pages[next.clone()].iter().map(|p| {
                 let (args, session) = (reading(&p.url, &question), &session);
@@ -239,7 +244,7 @@ pub async fn run(turn: &mut Turn<'_>, goal: &str, depth: Depth, must: bool) -> R
     let mut messages = writing(&question, goal, &pages, deep, &today, &owner, &had);
     if own_site && let Some(m) = messages.last_mut() {
         let earlier: Vec<String> = said.iter().rev().skip(1).take(4).rev().map(|s| format!("- {}", start(&s.split_whitespace().collect::<Vec<_>>().join(" "), 200))).collect();
-        m.text += &format!("\n\nPage [1] is the website that the user named. What the user wrote before, oldest first:\n{}\nIf the website is the user's own, speak of it as theirs: \"your robots\", not \"their robots\".{}", earlier.join("\n"), if only_site { " End with one useful question or idea of your own that goes on with what the user wants to talk about." } else { "" });
+        m.text += &format!("\n\n{} the website that the user named. What the user wrote before, oldest first:\n{}\nIf the website is the user's own, speak of it as theirs: \"your robots\", not \"their robots\".{}", if of_site == 1 { "Page [1] is from".to_owned() } else { format!("Pages [1] to [{}] are from", of_site.min(pages.len())) }, earlier.join("\n"), if only_site { " End with one useful question or idea of your own that goes on with what the user wants to talk about." } else { "" });
     }
     let words: Vec<Words> = pages.iter().map(|p| Words::of(&format!("{} {} {}", p.title, p.url, p.text))).collect();
     let (mut answer, mut best) = (String::new(), None::<proof::Checked>);

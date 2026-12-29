@@ -109,7 +109,8 @@ async fn one(query: &str, goal: &str, key: Option<&str>) -> Result<Vec<Found>, S
 pub async fn all(queries: &[String], goal: &str, key: Option<&str>, most: usize) -> Result<Vec<Found>, String> {
     if let Some(file) = std::env::var_os("LAXMANA_TEST_SEARCH") {
         let found: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
-        return Ok(list(&found, |r| r["text"].as_str().unwrap_or_default().to_owned()));
+        let found = if found.is_array() { &found } else { &found["results"] };
+        return Ok(list(found, |r| r["text"].as_str().unwrap_or_default().to_owned()));
     }
     all_live(queries, goal, key, most).await
 }

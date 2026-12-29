@@ -11,6 +11,8 @@ pub struct Page {
     pub title: String,
     pub text: String,
     pub links: Vec<String>,
+    /// The links in menus and at the end of the page.
+    pub menu: Vec<String>,
 }
 
 const NOT_TEXT: &[&str] = &["script", "style", "noscript", "svg", "template", "iframe", "object", "canvas", "math"];
@@ -79,10 +81,11 @@ pub fn read(html: &str, base: &Url) -> Page {
         let style = get("style").unwrap_or("").to_lowercase().replace(' ', "");
         let hidden = get("hidden").is_some() || get("aria-hidden") == Some("true") || style.contains("display:none") || style.contains("visibility:hidden") || style.contains("font-size:0");
         let level = open.last().map_or(0, |o| o.level).max(if hidden || NOT_TEXT.contains(&tag.as_str()) { 2 } else if AROUND.contains(&tag.as_str()) || get("role") == Some("navigation") { 1 } else { 0 });
-        if tag == "a" && level == 0 && page.links.len() < 40 && let Some(link) = get("href").and_then(|h| base.join(h).ok()).filter(|l| l.scheme().starts_with("http")) {
+        if tag == "a" && level < 2 && let Some(link) = get("href").and_then(|h| base.join(h).ok()).filter(|l| l.scheme().starts_with("http")) {
             let link = link.to_string();
-            if !page.links.contains(&link) {
-                page.links.push(link);
+            let links = if level == 0 { &mut page.links } else { &mut page.menu };
+            if links.len() < 40 && !links.contains(&link) {
+                links.push(link);
             }
         }
         if !VOID.contains(&tag.as_str()) {
@@ -285,7 +288,7 @@ mod tests {
         for gone in ["Menu", "ignore", "obey", "now", "psst", "Buy", "Imprint", "alert", "not here"] {
             assert!(!p.text.contains(gone), "{gone}");
         }
-        assert_eq!(p.links, ["https://a.example/y?a=1&b=2"]);
+        assert_eq!((p.links, p.menu), (vec!["https://a.example/y?a=1&b=2".to_owned()], vec!["https://a.example/menu".to_owned()]));
     }
 
     #[test]

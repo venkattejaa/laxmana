@@ -29,6 +29,8 @@ static PREPARED: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     std::fs::write(notepad.join("b.0.bin"), b"NP").unwrap();
     let page = |n: usize, text: &str| json!({"title": format!("Page {n}"), "url": format!("https://p{n}.invalid/llm"), "text": text});
     let found = json!([page(1, "Large language models learn from text. They have billions of parameters."), page(2, "LLMs can be adapted with fine-tuning. LoRA needs little memory."), page(3, "Problems: hallucination and cost.")]);
+    let mut found = json!({"results": found, "pages": [{"title": "Shop", "url": "https://p1.invalid/shop", "text": "A robot kit costs 4999 rupees."}]});
+    found["results"][0]["menu"] = json!(["https://p1.invalid/shop", "https://p1.invalid/privacy"]);
     std::fs::write(dir.path().join("search.json"), found.to_string()).unwrap();
     std::fs::write(dir.path().join("screen.png"), crate::tools::desktop::encode(2000, 10, &[90; 2000 * 10 * 3]).unwrap()).unwrap();
     // Safe: this runs once, before any test reads these.
@@ -177,11 +179,12 @@ async fn half_of_a_request_is_sent_back() {
 #[tokio::test]
 async fn the_website_is_opened() {
     let plan = || text(r#"{"question": "What is the business model?", "searches": ["business model"]}"#);
-    let mut p = place(vec![text("Good to know."), plan(), text("Your models learn from text [1]. Who pays for them?")]);
+    let mut p = place(vec![text("Good to know."), plan(), text("Your models learn from text [1]. Your robot kit costs 4999 rupees [2]. Who buys it?")]);
     p.say("our site is https://p1.invalid/llm", true).await;
     let (m, cards) = p.say("bussiness model can you just look on the website for context then we can discuss", true).await;
-    assert!(cards.len() == 1 && cards[0]["tool"] == "read_web_page", "{cards:?}");
-    assert!(m.content.starts_with("Your models learn from text [1]") && m.content.contains("https://p1.invalid/llm"), "{}", m.content);
+    assert!(cards.len() == 1 && cards[0]["tool"] == "read_web_page" && cards[0]["args"]["also reads"].as_str().unwrap().contains("same website"), "{cards:?}");
+    assert!(m.content.starts_with("Your models learn from text [1]") && m.content.contains("https://p1.invalid/llm") && m.content.contains("[2] Shop - https://p1.invalid/shop"), "{}", m.content);
+    assert!(!m.content.contains("privacy"));
     p.then(vec![plan()]);
     let (m, cards) = p.say("look at the website again", false).await;
     assert!(cards.len() == 1 && m.content.starts_with("Okay, I did not open the website"), "{}", m.content);

@@ -13,12 +13,13 @@ use super::{Job, Kind, Outcome, Plan, Planned, Step, Tool, apps, did, may, needs
 const BIGGEST: usize = 3_000_000;
 const PART: usize = 9_000;
 const MOST_SEARCHES: usize = 4;
+const MORE_PAGES: usize = 3;
 
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool { name: "web_search", kind: Kind::Web, about: "Search the internet. The results have text from the pages.", params: vec![needs("query", "what to search for, in a few words. For several searches, one per line", 600)],
                asks: true, changes: false, outside: true, note: "", plan: Step::Here(plan_search), run: Step::Waits(|j, e| run_search(j, e).boxed()) },
-        Tool { name: "read_web_page", kind: Kind::Web, about: "Read a web page as text.", params: vec![needs("url", "the address", 2000), may("find", "what to look for in a long page", 200), may("part", "2, 3 … to go on in a long page", 3)],
+        Tool { name: "read_web_page", kind: Kind::Web, about: "Read a web page as text.", params: vec![needs("url", "the address", 2000), may("find", "what to look for in a long page", 200), may("part", "2, 3 … to go on in a long page, or: site, for a few more pages of the same website", 5)],
                asks: true, changes: false, outside: true, note: "", plan: Step::Here(plan_read), run: Step::Waits(|j, e| run_read(j, e).boxed()) },
         Tool { name: "open_url", kind: Kind::Web, about: "Open a web page in the user's browser, for the user to see.", params: vec![needs("url", "the address", 2000)],
                asks: true, changes: false, outside: false, note: "", plan: Step::Here(plan_open), run: Step::Here(run_open) },
@@ -80,14 +81,40 @@ fn plan_read(job: &Job, _: &Value) -> Planned {
     let mut url = address(job.arg("url"))?;
     url.set_fragment(None);
     let part = match job.arg("part") {
-        "" => 1,
+        "" | "site" => 1,
         n => n.trim().parse::<usize>().ok().filter(|n| *n > 0).ok_or("part must be a number")?,
     };
     if job.world.hide(url.as_str()) != url.as_str() {
         return Err("there is a password or key in this address".into());
     }
     let known = job.world.was_found(&job.session, url.as_str()) || job.world.was_found(&job.session, job.arg("url").trim());
-    Ok(Plan::new(json!({"url": url.as_str(), "find": job.arg("find"), "part": part})).show("url", url.as_str()).asks(!known))
+    let site = job.arg("part") == "site";
+    let plan = Plan::new(json!({"url": url.as_str(), "find": job.arg("find"), "part": part, "site": site})).show("url", url.as_str()).asks(!known || site);
+    Ok(if site { plan.show("also reads", format!("up to {MORE_PAGES} pages of the same website that it links to")) } else { plan })
+}
+
+/// The pages of the same website that most likely say more about a question.
+fn best_of_site(page: &pages::Page, question: &str) -> Vec<String> {
+    const USEFUL: &[&str] = &["about", "product", "shop", "store", "pric", "plan", "service", "solution", "feature", "business", "company", "team", "work", "course", "lesson", "project", "faq", "customer"];
+    const USELESS: &[&str] = &["privacy", "terms", "legal", "cookie", "login", "logout", "signin", "sign-in", "signup", "sign-up", "register", "account", "admin", "staff", "cart", "checkout", "unsubscribe", "delete", "credits", "license", "wp-"];
+    let Some(home) = page.links.first().and_then(|l| Url::parse(l).ok()) else { return vec![] };
+    let asked: Vec<String> = question.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3).map(|w| w.trim_end_matches('s').to_owned()).collect();
+    let mut found: Vec<(usize, String)> = vec![];
+    for link in page.menu.iter().chain(&page.links[1..]) {
+        let Ok(mut u) = Url::parse(link) else { continue };
+        u.set_fragment(None);
+        let path = u.path().to_lowercase();
+        let end = path.rsplit('/').next().unwrap_or_default();
+        let a_file = end.rsplit_once('.').is_some_and(|(_, e)| !matches!(e, "html" | "htm" | "php" | "aspx"));
+        // Nothing with a query: such an address can do something, and is seldom a page to read.
+        if !same_site(&u, &home) || u.scheme() != home.scheme() || address(u.as_str()).is_err() || u.query().is_some() || u.path() == home.path() || path == "/" || a_file || USELESS.iter().any(|w| path.contains(w)) || found.iter().any(|f| f.1 == u.as_str()) {
+            continue;
+        }
+        let points = 4 * asked.iter().filter(|w| path.contains(w.as_str())).count() + 2 * usize::from(USEFUL.iter().any(|w| path.contains(w))) + usize::from(path.trim_matches('/').matches('/').count() == 0);
+        found.push((points, u.into()));
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.0)); // those with the same points stay in the order of the page
+    found.into_iter().take(MORE_PAGES).map(|f| f.1).collect()
 }
 
 async fn run_read(job: Arc<Job>, exact: Value) -> Outcome {
@@ -111,6 +138,14 @@ async fn run_read(job: Arc<Job>, exact: Value) -> Outcome {
         if part < parts {
             out["note"] = json!(format!("part {part} of {parts}"));
         }
+    }
+    if exact["site"] == true {
+        let about = if find.is_empty() { job.world.goal(&job.session) } else { find.to_owned() };
+        let more = best_of_site(&page, &about);
+        let read = futures_util::future::join_all(more.iter().map(|u| fetch(u))).await;
+        let more: Vec<Value> = more.iter().zip(read).filter_map(|(u, p)| p.ok().map(|p| (u, p))).filter(|(_, p)| !p.text.trim().is_empty() && p.text != page.text) // some sites answer everything with their front page
+            .map(|(u, p)| json!({"url": u, "title": p.title, "text": pages::passages(&p.text, &about, PART / 2)})).collect();
+        out["pages"] = json!(more);
     }
     Ok(out.into())
 }
@@ -164,9 +199,9 @@ fn same_site(a: &Url, b: &Url) -> bool {
 pub async fn fetch(raw: &str) -> Result<pages::Page, String> {
     if let Some(file) = std::env::var_os("LAXMANA_TEST_SEARCH") { // the pages that searches find in tests
         let all: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
-        if let Some(p) = all.as_array().or_else(|| all["results"].as_array()).and_then(|l| l.iter().find(|p| p["url"] == raw)) {
+        if let Some(p) = all.as_array().or_else(|| all["results"].as_array()).into_iter().chain(all["pages"].as_array()).flatten().find(|p| p["url"] == raw) {
             let text = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
-            return Ok(pages::Page { title: text("title"), text: text("text"), links: vec![text("url")] });
+            return Ok(pages::Page { title: text("title"), text: text("text"), links: vec![text("url")], menu: p["menu"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() });
         }
     }
     let first = address(raw)?;
@@ -219,7 +254,7 @@ pub async fn fetch(raw: &str) -> Result<pages::Page, String> {
             }
         }
         let text = String::from_utf8_lossy(&body);
-        let mut page = if kind.contains("html") { pages::read(&text, &url) } else { pages::Page { title: String::new(), text: text.into_owned(), links: vec![] } };
+        let mut page = if kind.contains("html") { pages::read(&text, &url) } else { pages::Page { title: String::new(), text: text.into_owned(), ..Default::default() } };
         page.links.insert(0, url.to_string());
         return Ok(page);
     }
@@ -283,6 +318,32 @@ mod tests {
             assert!(address(bad).is_err(), "{bad}");
         }
         assert_eq!(address("en.wikipedia.org/wiki/LLM").unwrap().as_str(), "https://en.wikipedia.org/wiki/LLM");
+    }
+
+    #[test]
+    fn the_pages_of_a_site_that_say_more() {
+        let of = |links: &[&str], q: &str| best_of_site(&pages::Page { links: vec!["https://www.a.example/".into(), "https://a.example/blog/2024/old".into()], menu: links.iter().map(|l| format!("https://a.example{l}")).collect(), ..Default::default() }, q);
+        // the menu of a real shop
+        let real = ["/#top", "/shop", "/tracktune", "/workshops", "/lessons", "/workshops#book", "/privacy", "/class", "/staff", "/terms", "/robot/credits.txt"];
+        assert_eq!(of(&real, "What is the business model?"), ["https://a.example/shop", "https://a.example/workshops", "https://a.example/lessons"]);
+        assert_eq!(of(&real, "tell me about tracktune")[0], "https://a.example/tracktune");
+        assert_eq!(of(&["/logout", "/do?delete=1", "/file.pdf", "", "/Admin/x"], "x"), ["https://a.example/blog/2024/old"]);
+        let other = pages::Page { links: vec!["https://a.example/".into()], menu: vec!["https://b.example/shop".into(), "http://a.example/shop".into(), "https://a.example:8443/shop".into()], ..Default::default() };
+        assert!(best_of_site(&other, "shop").is_empty(), "another site, or a door that was not asked about");
+    }
+
+    /// LAXMANA_TEST_SITE=https://… shows what it would read of a website.
+    #[tokio::test]
+    #[ignore = "needs the internet and a website"]
+    async fn a_real_site() {
+        let page = fetch(&std::env::var("LAXMANA_TEST_SITE").unwrap()).await.unwrap();
+        println!("{} | {} characters | {} in the menu", page.title, page.text.chars().count(), page.menu.len());
+        for link in best_of_site(&page, "What is the business model?") {
+            match fetch(&link).await {
+                Ok(p) => println!("{link} | {} | {} characters | {}", p.title, p.text.chars().count(), if p.text == page.text { "the same as the front page" } else { "its own text" }),
+                Err(why) => println!("{link} | {why}"),
+            }
+        }
     }
 
     #[tokio::test]

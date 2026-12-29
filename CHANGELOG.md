@@ -15,8 +15,8 @@ What the Python version could do and 0.4.0 could not:
 - `import-keys` and `serve --lan` in the terminal.
 
 Also better: if you ask for two things, such as "check my notes and save them", and a small model does only the first, Laxmana sends it back for the
-rest. If it still doesn't do it, the answer says so. And "look on the website" opens the website you named in the chat, instead of searching for
-pages about it. If you ask for something in Telugu, Hindi or another Indian language and a small model answers in English letters, it has to write it
+rest. If it still doesn't do it, the answer says so. And "look on the website" opens the website you named in the chat, and up to three
+of its pages such as the shop or the lessons, instead of searching for pages about it. If you ask for something in Telugu, Hindi or another Indian language and a small model answers in English letters, it has to write it
 again in the right ones.
 
 ## 0.4.0 (29 December 2026)
