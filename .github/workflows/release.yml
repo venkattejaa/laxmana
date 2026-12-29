@@ -33,6 +33,7 @@ jobs:
     uses: ./.github/workflows/android.yml
   draft:
     needs: [check, windows, android]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -68,6 +69,7 @@ jobs:
   # GitHub often has no Mac free, so nothing waits for it. Its file comes into the release when it has passed. Then sign again.
   add-mac:
     needs: [draft, mac]
+    if: ${{ !cancelled() && needs.draft.result == 'success' && needs.mac.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
