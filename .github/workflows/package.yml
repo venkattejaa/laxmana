@@ -6,13 +6,18 @@ on:
     paths: ["packaging/**", ".github/workflows/package.yml", "rust/**", "laxmana/web/**"]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      system:
+        description: windows or mac, or nothing for both
+        type: string
 permissions:
   contents: read
 concurrency:  # a newer push makes an unfinished run pointless
-  group: package-${{ github.ref }}
+  group: package-${{ github.ref }}-${{ inputs.system }}
   cancel-in-progress: true
 jobs:
   windows:
+    if: ${{ inputs.system != 'mac' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -38,6 +43,7 @@ jobs:
           if-no-files-found: error
       - run: uv run --frozen --group page python packaging/try_it.py
   mac:
+    if: ${{ inputs.system != 'windows' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

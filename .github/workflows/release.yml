@@ -21,23 +21,29 @@ jobs:
           grep -q "^## ${GITHUB_REF_NAME#v} (" CHANGELOG.md
       - run: pip install uv
       - run: uv run --frozen pytest -q
-  package:
+  windows:
     uses: ./.github/workflows/package.yml
+    with:
+      system: windows
+  mac:
+    uses: ./.github/workflows/package.yml
+    with:
+      system: mac
   android:
     uses: ./.github/workflows/android.yml
   draft:
-    needs: [check, package, android]
-    # GitHub often has no Mac free. Then the draft comes without that file, and "Re-run failed jobs" makes it later.
-    if: ${{ !cancelled() && needs.check.result == 'success' && needs.android.result == 'success' }}
+    needs: [check, windows, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
-    steps:
+    env:
+      READY: windows
+    steps: &prepare
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          pattern: laxmana-*
+          pattern: ${{ env.READY == 'mac' && 'laxmana-*' || 'laxmana-{windows,android}' }}
           path: files
       - name: Prepare the release
         env:
@@ -48,7 +54,7 @@ jobs:
           awk -v title="## $version " 'index($0, title) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
           printf '\n**New here?** The [README](https://github.com/%s#get-laxmana) says which file you need and what to expect the first time. **Updating?** Quit Laxmana and install the new version over the old one. From the source: stop it, run `git pull` and start it again.\n' "$GITHUB_REPOSITORY" >> notes.md
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Laxmana $version" --notes-file notes.md
-          gh release upload "$GITHUB_REF_NAME" --clobber $(find files/laxmana-windows files/laxmana-mac -type f 2> /dev/null)
+          gh release upload "$GITHUB_REF_NAME" --clobber $(find "files/laxmana-$READY" -type f)
       - name: Leave what has to be signed where packaging/sign_release.py fetches it
         run: |  # not a branch, so a clone does not get it
           sha256sum files/laxmana-android/laxmana-unsigned.apk
@@ -59,3 +65,13 @@ jobs:
           tree=$(printf '100644 blob %s\tfiles.json\n100644 blob %s\tlaxmana-unsigned.apk\n' "$files" "$blob" | git mktree)
           commit=$(git -c user.name=release -c user.email=release@localhost commit-tree "$tree" -m "Phone app without a signature, built from $GITHUB_SHA")
           git push --force origin "$commit:refs/unsigned/$GITHUB_REF_NAME"
+  # GitHub often has no Mac free, so nothing waits for it. Its file comes into the release when it has passed. Then sign again.
+  add-mac:
+    needs: [draft, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      READY: mac
+    steps: *prepare

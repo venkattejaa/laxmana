@@ -8,7 +8,7 @@ It writes two files to dist/, which then go into the draft of the release:
 
 - the phone app. Android installs an update only if it has the same key as the version before.
 - laxmana-update.json, the signed names, sizes and SHA-256 of the Windows and Mac files. Laxmana installs an update only with it.
-  GitHub often has no Mac free. Then the Mac file comes later: "Re-run failed jobs", sign again and replace this file in the release.
+  GitHub often has no Mac free. Then the Mac file comes into the release later: sign again and replace this file there.
 
 Keep a backup somewhere safe. If a key is lost, everybody has to install the next version by hand, and pair the phone again.
 Anybody who has the keys can make updates that Laxmana accepts.
